@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -11,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 from tools import gate_stamp
@@ -880,13 +881,33 @@ class TestVerifyMalformedInputs(SFCase):
                  patch.object(evidence, "manifest", side_effect=ValueError("bad artifact")):
                 return evidence.verify(evidence.ROOT, record, base, manifest_path)
 
+    def test_verify_rejects_artifact_source_not_bound_to_current_source(self):
+        record = copy.deepcopy(self.record)
+        record["artifact_fingerprint"]["source"] = "forged-source"
+        errors = self._verify(record)
+        self.assertTrue(any("artifact_fingerprint.source" in item for item in errors), errors)
+
+        errors = self._verify()
+        self.assertTrue(any("manifest" in item for item in errors))
+
     def test_missing_manifest_is_reported_not_raised(self):
         errors = self._verify()
+        self.assertTrue(any("manifest" in item for item in errors))
+
+        errors = self._verify(manifest_value="[]")
         self.assertTrue(any("manifest" in item for item in errors))
 
     def test_malformed_manifest_is_reported_not_raised(self):
         errors = self._verify(manifest_value="[]")
         self.assertTrue(any("manifest" in item for item in errors))
+
+        record = dict(self.record)
+        record["verification_evidence"] = [{
+            "command": "/usr/bin/true", "exit_code": 0, "receipt": "../escape.json"
+        }]
+        errors = self._verify(record)
+        self.assertTrue(errors)
+        self.assertTrue(any("receipt" in item for item in errors))
 
     def test_bad_receipt_reference_is_reported_not_raised(self):
         record = dict(self.record)
@@ -897,6 +918,10 @@ class TestVerifyMalformedInputs(SFCase):
         self.assertTrue(errors)
         self.assertTrue(any("receipt" in item for item in errors))
 
+        record = dict(self.record)
+        record["scenarios"] = ["not-an-object"]
+        errors = self._verify(record)
+        self.assertTrue(any("场景" in item for item in errors))
     def test_non_object_scenario_is_reported_not_raised(self):
         record = dict(self.record)
         record["scenarios"] = ["not-an-object"]
@@ -1063,6 +1088,51 @@ class TestVerifyIntegration(SFCase):
                 signal: True for signal in evidence.SCENARIO_SIGNALS[name]}
         self.seal()
         return archive
+
+    def test_empty_receipt_source_is_rejected_by_schema(self):
+        record = copy.deepcopy(self.record)
+        record["verification_evidence"][0]["source"] = ""
+        errors = evidence.validate(record)
+        self.assertTrue(any("source 必须是非空字符串" in item for item in errors), errors)
+
+    def test_receipt_source_must_be_frozen_or_current_maintenance_tree(self):
+        record = copy.deepcopy(self.record)
+        record["verification_evidence"][0]["source"] = "untrusted"
+        errors = evidence.verify(self.root, record, self.base, self.manifest_path,
+                                 evidence_source="frozen",
+                                 manifest_source={"fingerprint": "frozen"})
+        self.assertTrue(any("执行凭据来源不属于冻结候选或当前维护树" in item for item in errors), errors)
+
+    def test_empty_frozen_evidence_source_is_rejected(self):
+        errors = evidence.verify(self.root, self.record, self.base, self.manifest_path,
+                                 evidence_source="", manifest_source={"fingerprint": "frozen"})
+        self.assertEqual(["冻结凭据来源指纹无效"], errors)
+
+    def test_unmapped_change_is_reported_for_current_tree_review(self):
+        with patch.object(evidence, "source_snapshot", return_value={"fingerprint": "maintenance"}), \
+                patch.object(evidence, "impact", return_value={"unmapped_changes": ["maintenance.py"]}), \
+                patch.object(evidence, "check_receipt", return_value=[]), \
+                patch.object(evidence, "manifest", return_value=evidence.load(self.manifest_path)):
+            errors = evidence.verify(self.root, self.record, self.base, self.manifest_path,
+                                     evidence_source="frozen",
+                                     manifest_source={"fingerprint": "frozen"})
+        self.assertIn("存在未申报改动: maintenance.py", errors)
+
+    def test_frozen_evidence_source_accepts_clean_maintenance_tree(self):
+        with patch.object(evidence, "source_snapshot", return_value={"fingerprint": "maintenance"}), \
+                patch.object(evidence, "impact", return_value={"unmapped_changes": []}):
+            errors = evidence.verify(self.root, self.record, self.base, self.manifest_path,
+                                     evidence_source="frozen",
+                                     manifest_source={"fingerprint": "frozen"})
+        self.assertFalse(any("未申报改动" in item for item in errors), errors)
+
+    def test_frozen_evidence_source_keeps_current_tree_change_review(self):
+        with patch.object(evidence, "source_snapshot", return_value={"fingerprint": "maintenance"}), \
+                patch.object(evidence, "impact", return_value={"unmapped_changes": ["maintenance.py"]}):
+            errors = evidence.verify(self.root, self.record, self.base, self.manifest_path,
+                                     evidence_source="frozen",
+                                     manifest_source={"fingerprint": "frozen"})
+        self.assertTrue(any("未申报改动: maintenance.py" in item for item in errors), errors)
 
     def test_closed_policy_rejects_missing_policy_and_false_exemption_status(self):
         record = evidence.template()
@@ -1376,23 +1446,232 @@ class TestPublishLogAgainstARealRelease(SFCase):
     def test_real_log_excerpt_still_satisfies_the_reader(self):
         self._assert_reader_accepts(REAL_LOG_EXCERPT.format(version=EXCERPT_VERSION), EXCERPT_VERSION)
 
+    def test_archived_log_selector_skips_malformed_and_mismatched_newer_records(self):
+        app = Path("/Applications/Skyrocket.app")
+
+        def receipt(version, text, *, markers=None, digest=None):
+            return json.dumps({
+                "version": version,
+                "historical_publish_log": {
+                    "path": "publish.log",
+                    "sha256": digest or hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    "matched_markers": markers or evidence.publish_log_markers(app, version),
+                },
+            })
+
+        valid_text = "\n".join(evidence.publish_log_markers(app, "1.4.118"))
+        with tempfile.TemporaryDirectory(prefix="publish-log-golden-") as directory:
+            archive = Path(directory)
+            malformed = archive / "v1.4.121"
+            malformed.mkdir()
+            malformed_receipt = malformed / "post_release.json"
+            malformed_receipt.write_text("{", encoding="utf-8")
+            (malformed / "publish.log").write_text(valid_text, encoding="utf-8")
+            unreadable = archive / "v1.4.120"
+            unreadable.mkdir()
+            unreadable_receipt = unreadable / "post_release.json"
+            unreadable_receipt.write_text(receipt("1.4.120", valid_text), encoding="utf-8")
+            (unreadable / "publish.log").write_text(valid_text, encoding="utf-8")
+            mismatched = archive / "v1.4.119"
+            mismatched.mkdir()
+            mismatched_text = "only one marker"
+            (mismatched / "publish.log").write_text(mismatched_text, encoding="utf-8")
+            (mismatched / "post_release.json").write_text(
+                receipt("1.4.119", mismatched_text), encoding="utf-8")
+            replaced = archive / "v1.4.117"
+            replaced.mkdir()
+            replaced_text = "\n".join(evidence.publish_log_markers(app, "1.4.117"))
+            (replaced / "publish.log").write_text(replaced_text, encoding="utf-8")
+            (replaced / "post_release.json").write_text(
+                receipt("1.4.117", replaced_text, digest="0" * 64), encoding="utf-8")
+            valid = archive / "v1.4.118"
+            valid.mkdir()
+            (valid / "publish.log").write_text(valid_text, encoding="utf-8")
+            (valid / "post_release.json").write_text(receipt("1.4.118", valid_text), encoding="utf-8")
+            original_read = Path.read_text
+
+            def read_text(path, *args, **kwargs):
+                if path == unreadable_receipt:
+                    raise OSError("fixture unreadable")
+                return original_read(path, *args, **kwargs)
+
+            with patch.object(Path, "read_text", new=read_text):
+                selected = self._complete_archived_publish_logs(archive, (1, 4, 122), app)
+
+        self.assertEqual(selected, [((1, 4, 118), valid / "publish.log")])
+
+    def test_archived_log_selector_accepts_split_publish_and_followup_logs(self):
+        app = Path("/Applications/Skyrocket.app")
+        version = "1.4.121"
+        markers = evidence.publish_log_markers(app, version)
+        publish_text = "\n".join(markers[:3])
+        followup_text = "\n".join(markers[3:])
+        with tempfile.TemporaryDirectory(prefix="publish-log-split-") as directory:
+            archive = Path(directory) / "v1.4.121"
+            archive.mkdir()
+            publish = archive / "publish.log"
+            followup = archive / "followup.log"
+            publish.write_text(publish_text, encoding="utf-8")
+            followup.write_text(followup_text, encoding="utf-8")
+            (archive / "post_release.json").write_text(json.dumps({
+                "version": version,
+                "historical_publish_log": {
+                    "path": "publish.log",
+                    "sha256": hashlib.sha256(publish_text.encode("utf-8")).hexdigest(),
+                    "matched_markers": markers[:3],
+                },
+                "followup_log": {
+                    "path": "followup.log",
+                    "sha256": hashlib.sha256(followup_text.encode("utf-8")).hexdigest(),
+                    "matched_markers": markers[3:],
+                },
+            }), encoding="utf-8")
+            selected = self._complete_archived_publish_logs(
+                Path(directory), (1, 4, 122), app)
+
+        self.assertEqual(selected, [((1, 4, 121), publish)])
+
+    def test_archived_log_selector_rejects_malformed_followup_when_publish_is_complete(self):
+        app = Path("/Applications/Skyrocket.app")
+        version = "1.4.121"
+        markers = evidence.publish_log_markers(app, version)
+        with tempfile.TemporaryDirectory(prefix="publish-log-bad-followup-") as directory:
+            archive = Path(directory) / "v1.4.121"
+            archive.mkdir()
+            publish = archive / "publish.log"
+            publish.write_text("\n".join(markers), encoding="utf-8")
+            (archive / "post_release.json").write_text(json.dumps({
+                "version": version,
+                "historical_publish_log": {
+                    "path": "publish.log",
+                    "sha256": hashlib.sha256(publish.read_bytes()).hexdigest(),
+                    "matched_markers": markers,
+                },
+                "followup_log": {"path": "../outside.log", "sha256": "0" * 64,
+                                 "matched_markers": []},
+            }), encoding="utf-8")
+            selected = self._complete_archived_publish_logs(
+                Path(directory), (1, 4, 122), app)
+
+        self.assertEqual(selected, [])
+
+    def test_archived_log_selector_rejects_followup_reusing_publish_log(self):
+        app = Path("/Applications/Skyrocket.app")
+        version = "1.4.121"
+        markers = evidence.publish_log_markers(app, version)
+        with tempfile.TemporaryDirectory(prefix="publish-log-reused-") as directory:
+            archive = Path(directory) / "v1.4.121"
+            archive.mkdir()
+            publish = archive / "publish.log"
+            text = "\n".join(markers)
+            publish.write_text(text, encoding="utf-8")
+            (archive / "post_release.json").write_text(json.dumps({
+                "version": version,
+                "historical_publish_log": {
+                    "path": "publish.log",
+                    "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    "matched_markers": markers,
+                },
+                "followup_log": {"path": "publish.log", "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                                 "matched_markers": markers},
+            }), encoding="utf-8")
+            selected = self._complete_archived_publish_logs(
+                Path(directory), (1, 4, 122), app)
+
+        self.assertEqual(selected, [])
+
+    def test_public_regression_does_not_skip_existing_broken_archives(self):
+        with tempfile.TemporaryDirectory(prefix="publish-log-public-") as directory:
+            archive_root = Path(directory) / "outputs/release-candidates"
+            archive = archive_root / "v1.4.121"
+            archive.mkdir(parents=True)
+            (archive / "publish.log").write_text("partial", encoding="utf-8")
+            (archive / "post_release.json").write_text("{", encoding="utf-8")
+            selected = self._complete_archived_publish_logs(
+                archive_root, (1, 4, 122), Path("/Applications/Skyrocket.app"))
+
+        self.assertEqual(selected, [])
+
+    @staticmethod
+    def _complete_archived_publish_logs(archive, current, app):
+        candidates = []
+        for folder in archive.glob("v*"):
+            match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", folder.name)
+            log = folder / "publish.log"
+            receipt = folder / "post_release.json"
+            if not match or not log.is_file() or not receipt.is_file():
+                continue
+            version = tuple(int(part) for part in match.groups())
+            if version >= current:
+                continue
+            try:
+                value = json.loads(receipt.read_text(encoding="utf-8"))
+                text = log.read_text(encoding="utf-8")
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(value, dict):
+                continue
+            text_version = ".".join(str(part) for part in version)
+            if value.get("version") != text_version:
+                continue
+            historical = value.get("historical_publish_log")
+            if not isinstance(historical, dict) or historical.get("path") != "publish.log":
+                continue
+            if historical.get("sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
+                continue
+            markers = evidence.publish_log_markers(app, text_version)
+            recorded = historical.get("matched_markers")
+            if not isinstance(recorded, list) or recorded != markers[:len(recorded)]:
+                continue
+            combined_text = text
+            followup = value.get("followup_log")
+            if followup is not None:
+                if not isinstance(followup, dict):
+                    continue
+                followup_name = followup.get("path")
+                followup_path = PurePosixPath(followup_name) if isinstance(followup_name, str) else None
+                if (followup_path is None or followup_path.is_absolute()
+                        or followup_path.as_posix() != followup_name
+                        or len(followup_path.parts) != 1
+                        or followup_name in {
+                            "publish.log", "post_release.json", "online-manifest.json",
+                            f"quality-v{text_version}.json",
+                            f"quality-v{text_version}.manifest.json",
+                            f"quality-v{text_version}-complete.json",
+                            f"quality-v{text_version}-complete.manifest.json",
+                        }):
+                    continue
+                followup_file = folder / followup_name
+                try:
+                    followup_text = followup_file.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    continue
+                if followup.get("sha256") != hashlib.sha256(followup_text.encode("utf-8")).hexdigest():
+                    continue
+                followup_markers = followup.get("matched_markers")
+                if not isinstance(followup_markers, list) or followup_markers != markers[len(recorded):]:
+                    continue
+                combined_text += followup_text
+            elif len(recorded) < len(markers):
+                continue
+            if all(marker in combined_text for marker in markers):
+                candidates.append((version, log))
+        return candidates
+
     def test_archived_real_publish_log_still_satisfies_the_reader(self):
         from sf_constants import APP_VERSION
         # 未发布版本没有自己的 publish.log；取最新、且低于当前版本的已归档真实日志。
         # 不能按目录名的字典序挑（1.4.100 会排在 1.4.99 前），按三段整数比较。
         current = tuple(int(part) for part in APP_VERSION.lstrip("v").split("."))
-        candidates = []
-        for folder in (evidence.ROOT / "outputs/release-candidates").glob("v*"):
-            match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", folder.name)
-            log = folder / "publish.log"
-            if match and log.is_file():
-                version = tuple(int(part) for part in match.groups())
-                if version < current:
-                    candidates.append((version, log))
+        archive_root = evidence.ROOT / "outputs/release-candidates"
+        candidates = self._complete_archived_publish_logs(
+            archive_root, current, Path("/Applications/Skyrocket.app"))
         if not candidates and os.environ.get("SF_PUBLIC_REGRESSION") == "1":
-            # 只有公开快照允许没有归档：outputs/ 按设计不对外，金标由上面的摘录用例承担。
-            # 私有树里没有归档仍然是红 —— 那说明归档被误删了。
-            self.skipTest("公开快照不含 outputs/ 归档；金标由 test_real_log_excerpt 承担")
+            version_folders = [path for path in archive_root.glob("v*") if path.is_dir()] \
+                if archive_root.is_dir() else []
+            if not version_folders:
+                # 只有公开快照不含 outputs/ 归档时才允许跳过；金标由上面的摘录用例承担。
+                self.skipTest("公开快照不含 outputs/ 归档；金标由 test_real_log_excerpt 承担")
         self.assertTrue(candidates, "缺少已归档的真实发布日志金标；不要改成跳过，先恢复归档或给出替代金标")
         version_tuple, log = max(candidates)
         version = ".".join(str(part) for part in version_tuple)

@@ -167,6 +167,17 @@ class TestSearchCache(QuoteCase):
         self.assertEqual(sf_quote._search_cache_get("kw"),
                          [("sh600519", "贵州茅台")])
 
+    def test_search_stocks_sends_the_shared_name_fold_key_to_the_provider(self):
+        seen = []
+        with mock.patch.object(sf_quote, "http_get", side_effect=lambda url, **_kw:
+                               seen.append(url) or 'v_hint="sh~600519~贵州茅台~~GP-A~;"'), \
+                mock.patch.object(sf_quote, "_eastmoney_bj_worker"):
+            result = sf_quote.search_stocks(" Ｔ C L\t科技 ")
+
+        self.assertEqual(result, [("sh600519", "贵州茅台")])
+        self.assertEqual(len(seen), 1)
+        self.assertIn("q=tcl%E7%A7%91%E6%8A%80", seen[0])
+
 
 class TestSearchStocksWithCache(QuoteCase):
     # smartbox 真实字段序：市场~代码~名称(\uXXXX 转义)~拼音~类型

@@ -21,7 +21,7 @@ class BundleModules(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         self.archive = archive
 
     def find_spec(self, fullname, path=None, target=None):
-        if not fullname.startswith("sf_"):
+        if not (fullname.startswith("sf_") or fullname == "targets"):
             return None
         if fullname not in self.archive.toc:
             raise ImportError("应用包缺少模块，拒绝回退到源码: " + fullname)

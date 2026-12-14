@@ -228,7 +228,7 @@ const CLIP = Uint8Array.from({ length: 100 }, (_, index) => index);
 
 // headLength：静态层对 HEAD 给出 content-length（真实的 Pages 会给），且 HEAD 不带正文；
 // bodies：按路径给不同大小的内容；failFirst：第一次 GET 返回 500，用来证明失败不会被缓存。
-function videoContext({ etag = '"clip-v1"', missing = false, headLength = false, bodies = {}, failFirst = false, gate = null } = {}) {
+function videoContext({ etag = '"clip-v1"', missing = false, headLength = false, getLength = false, bodies = {}, failFirst = false, gate = null } = {}) {
   resetVideoMemo(); // 缓存活在模块里，每个用例从空开始，互不影响
   const seen = [];
   let failed = false;
@@ -238,8 +238,9 @@ function videoContext({ etag = '"clip-v1"', missing = false, headLength = false,
     if (failFirst && req.method === "GET" && !failed) { failed = true; return new Response("boom", { status: 500 }); }
     if (gate) await gate();
     const data = bodies[new URL(req.url).pathname] || CLIP;
-    const headers = { "content-type": "application/octet-stream", ...(etag ? { etag } : {}) };
-    if (req.method === "HEAD") return new Response(null, { status: 200, headers: headLength ? { ...headers, "content-length": String(data.byteLength) } : headers });
+    const headers = { "content-type": "application/octet-stream", ...(etag ? { etag } : {}),
+      ...((req.method === "HEAD" ? headLength : getLength) ? { "content-length": String(data.byteLength) } : {}) };
+    if (req.method === "HEAD") return new Response(null, { status: 200, headers });
     return new Response(data, { status: 200, headers });
   } } };
 }
@@ -413,6 +414,50 @@ test("HEAD asks only for metadata when the static layer reports a length, and fa
   assert.equal(gets(headUnsupported), 1, "静态层不支持 HEAD 时退回完整读取，而不是把正常视频报成 502");
 });
 
+test("video hard limit gives the same public 502 contract for HEAD, declared GET and streaming GET", async () => {
+  const oversized = new Uint8Array(8 * 1024 * 1024 + 1);
+  const headContext = videoContext({ headLength: true, bodies: { "/assets/too-large.webm": oversized } });
+  const head = await worker.fetch(request(`/assets/too-large.webm${FP}`, { method: "HEAD" }), headContext);
+  assert.equal(head.status, 502);
+  assert.equal(gets(headContext), 0, "可信 HEAD 长度超限时不读正文");
+
+  const declared = videoContext({ getLength: true, bodies: { "/assets/too-large.webm": oversized } });
+  const declaredResponse = await worker.fetch(request(`/assets/too-large.webm${FP}`, { headers: { range: "bytes=0-1" } }), declared);
+  assert.equal(declaredResponse.status, 502);
+  assert.equal(gets(declared), 1);
+
+  const streaming = videoContext({ bodies: { "/assets/too-large.webm": oversized } });
+  const streamed = await worker.fetch(request(`/assets/too-large.webm`, { headers: { range: "bytes=0-1" } }), streaming);
+  assert.equal(streamed.status, 502);
+  assert.equal(gets(streaming), 1, "GET 没有 content-length 时仍按流式上限拒绝");
+});
+
+test("streaming video limit ignores a rejected cancellation", async () => {
+  resetVideoMemo();
+  const oversized = new Uint8Array(8 * 1024 * 1024 + 1);
+  const context = { ...env("secret"), ASSETS: { fetch: async () => ({ ok: true, status: 200,
+    headers: new Headers({ "content-type": "video/webm" }), body: { getReader: () => ({
+      read: async () => ({ done: false, value: oversized }), cancel: async () => { throw new Error("cancel failed"); }, releaseLock() {},
+    }) },
+  }) } };
+  const response = await worker.fetch(request("/assets/too-large.webm", { headers: { range: "bytes=0-1" } }), context);
+  assert.equal(response.status, 502);
+});
+
+test("streaming video limit does not wait indefinitely for cancellation", async () => {
+  resetVideoMemo();
+  const oversized = new Uint8Array(8 * 1024 * 1024 + 1);
+  const context = { ...env("secret"), ASSETS: { fetch: async () => ({ ok: true, status: 200,
+    headers: new Headers({ "content-type": "video/webm" }), body: { getReader: () => ({
+      read: async () => ({ done: false, value: oversized }), cancel: () => new Promise(() => {}), releaseLock() {},
+    }) },
+  }) } };
+  const started = Date.now();
+  const response = await worker.fetch(request("/assets/too-large.webm", { headers: { range: "bytes=0-1" } }), context);
+  assert.equal(response.status, 502);
+  assert.ok(Date.now() - started < 250, "an upstream cancellation must not keep the request alive");
+});
+
 test("the in-memory copy is bounded: an oversized file is not kept, and old entries are dropped when the total is exceeded", async () => {
   const MB = 1024 * 1024;
   const context = videoContext({ bodies: {
@@ -427,7 +472,7 @@ test("the in-memory copy is bounded: an oversized file is not kept, and old entr
   for (const name of ["a", "b", "c"]) await hit(`/assets/${name}.webm`);
   for (const name of ["a", "b", "c"]) await hit(`/assets/${name}.webm`);
   assert.equal(gets(context), 3, "总量刚好在上限内：三份都留在缓存里");
-  await hit("/assets/d.webm"); // 第四份让总量超限，最早的 a 被淘汰
+  await hit("/assets/d.webm");
   context.seen.length = 0;
   await hit("/assets/d.webm"); await hit("/assets/c.webm");
   assert.equal(gets(context), 0, "较新的仍在缓存里");

@@ -460,11 +460,9 @@ def prepare_diagnostics(window, temp_out, sources: DiagnosticSources, *,
             import sf_run_session as sessions
             root = os.path.join(str(sf_constants.APP_SUPPORT_DIR), "feedback")
             database = os.path.join(root, "outbox.sqlite3")
-            home = os.path.expanduser("~")
-            shown = ("~" + root[len(home):]) if root.startswith(home + os.sep) else root
             payload: dict[str, Any] = {
                 "schema": "feedback.v1",
-                "storage_dir": shown,
+                "storage_dir": root,
                 "queue": {"present": os.path.exists(database), "recent": 0, "by_status": {},
                           "last_errors": [], "awaiting_cleanup": 0, "archive_missing": 0,
                           "orphan_objects": None},

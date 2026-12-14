@@ -6,6 +6,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -71,6 +72,38 @@ def screen_warnings(state: dict[str, bool | None]) -> list[str]:
     if state.get("locked") is None or state.get("display_asleep") is None:
         warnings.append("screen_state_unreadable")
     return warnings
+
+
+def archived_whitespace_exemptions(root: Path, staged: list[str]) -> set[str]:
+    """Permit only receipt-hashed archive logs that must retain their original bytes."""
+    staged_set = set(staged)
+    candidates = [path for path in staged if re.fullmatch(
+        r"outputs/release-candidates/v[0-9]+\.[0-9]+\.[0-9]+/post_release\.json", path)]
+    if len(candidates) != 1:
+        return set()
+    try:
+        receipt_path = root / candidates[0]
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        version = receipt.get("version")
+        if not isinstance(version, str):
+            return set()
+        wrapup = importlib.import_module("tools.release_wrapup")
+        strict = set(wrapup.archive_commit_paths(root, version))
+        publish_log = str(PurePosixPath(candidates[0]).parent / "publish.log")
+        if staged_set == strict and publish_log in strict:
+            return {publish_log}
+    except (OSError, TypeError, ValueError, RuntimeError):
+        pass
+    return set()
+
+
+def whitespace_errors_are_archived_logs(output: bytes, exemptions: set[str]) -> bool:
+    if not exemptions:
+        return False
+    text = output.decode("utf-8", "replace")
+    paths = {line.split(":", 1)[0].lstrip("+") for line in text.splitlines()
+             if ": trailing whitespace." in line}
+    return bool(paths) and paths <= exemptions
 
 
 def inspect_repo(root: Path, paths: list[str], *, expected_head: str | None = None,
@@ -200,8 +233,10 @@ def inspect_repo(root: Path, paths: list[str], *, expected_head: str | None = No
             issue("scope_paths_not_staged", paths=sorted(set(paths) - set(staged)))
         if not quiet("diff", "--no-ext-diff", "--no-textconv", "--exit-code", "--name-only", "--"):
             issue("unstaged_tracked_changes")
-        if run("diff", "--no-ext-diff", "--no-textconv", "--cached", "--check",
-               allowed=(0, 2)).returncode != 0:
+        whitespace = run("diff", "--no-ext-diff", "--no-textconv", "--cached", "--check",
+                         allowed=(0, 2))
+        if whitespace.returncode != 0 and not whitespace_errors_are_archived_logs(
+                whitespace.stdout, archived_whitespace_exemptions(root, staged)):
             issue("staged_whitespace_errors")
         untracked = [os.fsdecode(name) for name in query(
             "ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if name]

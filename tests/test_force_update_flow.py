@@ -195,10 +195,16 @@ class ForcedUpdateFlowMatrixTest(SFCase):
 
     def test_automatic_force_start_prompt_failure_preserves_start_error(self):
         update = self.update_for_gap(8)
-        self.port.start_download = Mock(side_effect=RuntimeError("start failed"))
-        self.port.prompt_update = Mock(side_effect=RuntimeError("dialog failed"))
-        with self.assertRaisesRegex(RuntimeError, "start failed"):
+        start_error = RuntimeError("start failed")
+        prompt_error = RuntimeError("dialog failed")
+        swallowed = Mock()
+        self.flow = UpdateFlowController(port=self.port, cache=self.cache, swallow=swallowed)
+        self.port.start_download = Mock(side_effect=start_error)
+        self.port.prompt_update = Mock(side_effect=prompt_error)
+        with self.assertRaises(RuntimeError) as raised:
             self.flow.on_manifest_verified(update, automatic=True)
+        self.assertIs(raised.exception, start_error)
+        swallowed.assert_called_once_with("sf_update_flow.force_prompt_after_auto_start", prompt_error)
 
     def test_force_manual_start_failure_restores_prompt(self):
         update = self.update_for_gap(8)

@@ -18,6 +18,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt6.QtWidgets import QApplication
 
+try:
+    from _base import MinuteLoopClock, SFCase
+except ImportError:
+    from tests._base import MinuteLoopClock, SFCase
+
 import stock_float_window as m
 import sf_quote
 
@@ -180,105 +185,85 @@ class TestFetchMinuteReturn(_WinBase):
                 self.win._minute_busy.release()
 
 
-class _ControlledLoopMixin:
-    """可控时钟下驱动 _minute_loop，返回每次 fetch 的时间戳序列。
+class TestMinuteLoopClock(SFCase):
+    def test_sleep_advances_from_a_nonzero_monotonic_start(self):
+        clock = MinuteLoopClock()
+        start = clock.monotonic()
+        self.assertGreater(start, 0.0)
+        self.assertTrue(clock.sleep(2.5))
+        self.assertEqual(clock.monotonic(), start + 2.5)
+        clock.stop()
+        self.assertFalse(clock.sleep(1.0))
 
-    用迭代式假时钟精确模拟秒表：time.monotonic() 每轮从 times 序列取下一时间点，
-    fetch 次数达到 len(results) 即停止。points 间隔即是调用时刻间隔，
-    可直接区分常规周期（如 1.0s）与快速重试窗口（2.5s）。
 
-    v1.2.72：假时钟目标由 time.time() 改为 time.monotonic() —— 到期判定已换用
-    单调时钟（墙钟会被 NTP/改表拨回，回拨时 `now-last` 为负会静默停拉）。
-    本夹具驱动的是循环内的到期判定，故必须打在循环实际读取的那个时钟上。
-    """
-
-    def _drive_minute_loop(self, win, times, results, minute_interval=1.0):
-        it = iter(times)
-        cur = {"v": times[0]}
-        fetch_times = []
-        slept = {"n": 0}
-
-        def fake_now():
-            try:
-                cur["v"] = next(it)
-            except StopIteration:
-                pass  # 时钟点用尽：停在末值（由 fetch 数控制退出）
-            return cur["v"]
-
-        res_q = list(results)
-        _boolify = {"ok": True, "fail": False}
+class TestMinuteLoopFastRetry(_WinBase):
+    def _drive_minute_loop(self, results, minute_interval=1.0):
+        clock = MinuteLoopClock()
 
         def fake_fetch():
-            fetch_times.append(cur["v"])
-            idx = len(fetch_times) - 1
-            scalar = res_q[idx] if idx < len(res_q) else True
-            # 统一映射为布尔：避免 "fail" 为真值字符串被 if result: 判为成功
-            return _boolify.get(scalar, False) if scalar is not None else False
-
-        def fake_sleep(sec):
-            slept["n"] += 1
-            if len(fetch_times) >= len(res_q) or slept["n"] > 5000:
-                win.running = False
+            clock.fetches.append(clock.t)
+            index = len(clock.fetches) - 1
+            if index >= len(results):
+                clock.stop()
                 return False
-            return True
+            value = {"ok": True, "fail": False}.get(results[index], False)
+            if len(clock.fetches) >= len(results):
+                clock.stop()
+            return value
 
-        win._minute_interval = minute_interval
-        win.running = True
-        with patch.object(m.time, "monotonic", side_effect=fake_now), \
-             patch.object(win, "_is_trading_time", return_value=True), \
-             patch.object(win, "_fetch_minute", side_effect=fake_fetch), \
-             patch.object(win, "_sleep", side_effect=fake_sleep):
-            win._minute_loop()
-        return fetch_times
+        self.win._minute_interval = minute_interval
+        with patch.object(m.time, "monotonic", side_effect=clock.monotonic), \
+             patch.object(self.win, "_is_trading_time", return_value=True), \
+             patch.object(self.win, "_fetch_minute", side_effect=fake_fetch), \
+             patch.object(self.win, "_sleep", side_effect=clock.sleep):
+            self.win.running = True
+            try:
+                self.win._minute_loop()
+            finally:
+                self.win.running = False
+        return clock.fetches
 
-
-class TestMinuteLoopFastRetry(_WinBase, _ControlledLoopMixin):
     def test_failure_fast_retry_then_recover(self):
         """常规 10s 周期失败后进入 2.5s 快速重试，成功即恢复 10s 常规周期。"""
-        times = [1000.0, 1010.0, 1020.0, 1022.5, 1025.0, 1027.5,
-                 1060.0, 1070.0, 1080.0]
         results = ["ok", "fail", "fail", "fail", "fail", "ok",
                    "ok", "ok", "ok"]
-        fetch_times = self._drive_minute_loop(self.win, times, results)
+        fetch_times = self._drive_minute_loop(results, minute_interval=10.0)
         self.assertEqual(len(fetch_times), len(results))
         deltas = [round(b - a, 2) for a, b in zip(fetch_times, fetch_times[1:])]
         self.assertEqual(deltas[0], 10.0, "常规周期首拉 10s")
-        self.assertEqual(deltas[1:5], [10.0, 2.5, 2.5, 2.5],
-                         "失败后进入 2.5s 快速重试窗口")
+        self.assertEqual(deltas[1:5], [2.5, 2.5, 2.5, 2.5],
+                         "失败后应按 min(MINUTE_RETRY_INTERVAL, base) 进入快速重试窗口")
         self.assertGreaterEqual(deltas[5], 10.0,
                                 "成功恢复后回落常规周期（不再 2.5s 快速重试）")
         self.assertEqual(deltas[6], 10.0, "恢复正常 10s 常规周期")
 
     def test_failure_exhausts_retry_then_exponential_backoff(self):
         """持续失败耗尽快速重试窗口后按 2/4/8/16 秒退避，避免连接空转。"""
-        # 前 6 次在 2.5s 快速重试窗口内（1 次触发 + 5 次重试），随后进入日内退避。
-        times = [1000.0, 1002.5, 1005.0, 1007.5, 1010.0, 1012.5,
-                 1014.5, 1018.5, 1026.5, 1042.5]
+        # 失败窗口取 min(2.5s, base)：展开态 base=1s 时每拍仍为 1s；
+        # 收起态 30s 的 2.5s 节奏由 test_minute_recovery_latency 守住。
         results = ["fail"] * 10
-        fetch_times = self._drive_minute_loop(self.win, times, results)
+        fetch_times = self._drive_minute_loop(results)
         deltas = [round(b - a, 2) for a, b in zip(fetch_times, fetch_times[1:])]
-        # 快速重试窗口内（触发 + MINUTE_RETRY_MAX 次重试）：间隔 2.5s。
-        self.assertEqual(deltas[0:5], [2.5, 2.5, 2.5, 2.5, 2.5],
-                         "快速重试窗口间隔应为 2.5s")
+        # 展开态 base=1s 的快速窗口（触发 + MINUTE_RETRY_MAX 次重试）保持 1s。
+        self.assertEqual(deltas[0:5], [1.0, 1.0, 1.0, 1.0, 1.0],
+                         "展开态快速重试不得慢于 1s 常规周期")
         self.assertEqual(deltas[5:9], [2.0, 4.0, 8.0, 16.0],
                          "超过快速重试上限后应进入日内指数退避")
 
     def test_success_resets_retry_state(self):
         """断连恢复后：持续失败状态清零，下一次失败可再次进入快速重试窗口。"""
-        # 失败*3 → 成功*2(常规1s) → 失败*4 → 成功：恢复后再次失败可重入 2.5s 窗口
-        times = [1000.0, 1002.5, 1005.0, 1007.5, 1008.5, 1009.5,
-                 1012.0, 1014.5, 1017.0, 1019.5]
+        # 失败*3 → 成功*2(常规1s) → 失败*4 → 成功：展开态再次失败仍保持 1s。
         results = ["fail", "fail", "fail", "ok", "ok",
                    "fail", "fail", "fail", "fail", "ok"]
-        fetch_times = self._drive_minute_loop(self.win, times, results)
+        fetch_times = self._drive_minute_loop(results)
         deltas = [round(b - a, 2) for a, b in zip(fetch_times, fetch_times[1:])]
-        # 第一段快速重试窗口（失败后）2.5s
-        self.assertEqual(deltas[0:3], [2.5, 2.5, 2.5], "首段快速重试窗口")
+        # 第一段展开态快速窗口（失败后）遵循 1s 常规周期。
+        self.assertEqual(deltas[0:3], [1.0, 1.0, 1.0], "展开态快速重试应保持 1s")
         # 成功恢复后回到常规周期
         self.assertEqual(deltas[3], 1.0, "成功后恢复常规周期（1s）")
         self.assertEqual(deltas[4], 1.0, "常规周期保持 1s")
         # 再次失败可重新进入快速重试窗口
-        self.assertEqual(deltas[5:7], [2.5, 2.5], "再次失败重新进入快速重试窗口")
+        self.assertEqual(deltas[5:7], [1.0, 1.0], "再次失败在展开态仍保持 1s")
 
     def test_long_pause_backoff_is_interruptible(self):
         """长暂停退避收到退出信号后不得再拉取分时数据。"""

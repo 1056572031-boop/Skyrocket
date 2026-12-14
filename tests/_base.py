@@ -68,6 +68,27 @@ def wait_until_false(cond, timeout=2.0, tick=0.01, msg=""):
     return False
 
 
+class MinuteLoopClock:
+    """按分钟循环请求的睡眠量推进的虚拟单调时钟。"""
+
+    def __init__(self, start=1000.0):
+        self.t = float(start)
+        self.fetches = []
+        self.stopped = False
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, seconds):
+        if self.stopped:
+            return False
+        self.t += float(seconds)
+        return True
+
+    def stop(self):
+        self.stopped = True
+
+
 class SFCase(unittest.TestCase):
     """新用例建议继承的基类。
 

@@ -153,8 +153,13 @@ for arg in "$@"; do
   esac
 done
 
-if [ "$USE_PREPARED" -eq 1 ] && { [ "$PREPARE_ONLY" -eq 1 ] || [ "$SKIP_TESTS" -eq 1 ] || [ "$LOCAL_ONLY" -eq 1 ]; }; then
-  echo "!! --publish-prepared 不可混用候选生成、本机模式或跳过测试；已有候选只能核验后发布" >&2
+if [ "$SKIP_TESTS" -eq 1 ] && { [ "$DO_BUILD" -eq 1 ] || [ "$LOCAL_ONLY" -eq 1 ] || [ "$PREPARE_ONLY" -eq 1 ] || [ "$USE_PREPARED" -eq 0 ]; }; then
+  echo "!! --skip-tests 仅允许 --publish-prepared 对已冻结候选重做 DMG/OTA：必须同时 --skip-build，且不能是 --local-only/--prepare-only" >&2
+  exit 2
+fi
+
+if [ "$USE_PREPARED" -eq 1 ] && { [ "$PREPARE_ONLY" -eq 1 ] || [ "$LOCAL_ONLY" -eq 1 ]; }; then
+  echo "!! --publish-prepared 不可混用候选生成或本机模式；已有候选只能核验后发布" >&2
   exit 2
 fi
 if [ "$PREPARE_ONLY" -eq 1 ] && [ "$LOCAL_ONLY" -eq 1 ]; then
@@ -185,8 +190,55 @@ if [ ! -x "$VENV_PY" ]; then
   exit 1
 fi
 
-# 质量记录是发布资格的输入，不应等到 3.75 的昂贵产物核验之后才发现缺失。
-# 发布重试必须显式绑定本轮同源记录；只允许复用已固定候选，不允许用旧记录冒充。
+ensure_clean_build_inputs() {
+  local dirty
+  dirty="$($VENV_PY - <<'PY'
+import subprocess
+from pathlib import Path
+from tools.gate_stamp import build_input_paths, git_env
+root = Path.cwd()
+inputs = set(build_input_paths(str(root)))
+tracked = subprocess.run(["git", "diff", "HEAD", "--name-only", "-z"],
+                         cwd=root, env=git_env(), capture_output=True, check=True).stdout
+untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "-z"],
+                           cwd=root, env=git_env(), capture_output=True, check=True).stdout
+found = {item for raw in (tracked, untracked)
+         for item in raw.decode("utf-8", "surrogateescape").split("\0") if item}
+print("\n".join(sorted(inputs & found)))
+PY
+)"
+  if [ -n "$dirty" ]; then
+    echo "!! 构建输入未提交，当前只证明构建输入不干净；这不等于整个发布输入或候选同源已核验：" >&2
+    printf '   %s\n' $dirty >&2
+    echo "!! 请先提交构建输入，或使用已冻结候选流程；公开资料、诊断清单和质量记录由后续门禁分别核验。" >&2
+    return 1
+  fi
+}
+
+restore_coverage_environment() {
+  local assignments
+  [ -f "$PROJ/build/.coverage-provenance.json" ] || return 0
+  assignments="$($VENV_PY - "$PROJ/build/.coverage-provenance.json" <<'PY'
+import json
+import shlex
+import sys
+from pathlib import Path
+value = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+config = value["begin"]["config"]
+rcfile = config.get("rcfile_env")
+data_file = config.get("file_env")
+if rcfile and data_file:
+    print("export COVERAGE_RCFILE=" + shlex.quote(rcfile))
+    print("export COVERAGE_FILE=" + shlex.quote(data_file))
+PY
+)"
+  [ -n "$assignments" ] || return 0
+  eval "$assignments"
+}
+
+# coverage_provenance records the exact environment used by run_tests.sh. The
+# parent shell must restore those paths before checking the child-run receipt.
+restore_coverage_environment
 VERSION="$("$VENV_PY" -c "import sf_constants as c; print(c.APP_VERSION)")"
 echo "== 版本号: v$VERSION =="
 RELEASE_STATE="${SF_RELEASE_STATE:-$PROJ/build/release-state-v${VERSION}.json}"
@@ -207,6 +259,9 @@ if [ ! -f "$QUALITY_RECORD" ]; then
 fi
 "$VENV_PY" tools/quality_evidence.py validate "$QUALITY_RECORD" \
   || { echo "!! SF_QUALITY_RECORD 结构无效，未进入发布前置核验" >&2; exit 1; }
+if [ "$USE_PREPARED" -eq 0 ]; then
+  ensure_clean_build_inputs
+fi
 
 # 3.9 诊断覆盖闸门要的发布基线也在这里先查，不等到圆角、二进制兼容和首装路线三道昂贵核验之后。
 # 区间必须由真实发布基线给定，不许按版本号推断。实测（v1.4.101 之后一轮）：同一条命令
@@ -334,6 +389,28 @@ fi
 # 判据实现见 tools/gate_stamp.py（内容指纹而非 HEAD，带 11 项变异自检）。
 step_begin "0 回归关卡（核验时间戳，不同源则补跑整轮）"
 GATE_STAMP_VALID=0
+# Restore the child run's exact coverage environment before checking its receipt.
+PROJ="$(pwd)"
+restore_coverage_environment() {
+  local assignments
+  [ -f "$PROJ/build/.coverage-provenance.json" ] || return 0
+  assignments="$($VENV_PY - "$PROJ/build/.coverage-provenance.json" <<'PY'
+import json
+import shlex
+import sys
+from pathlib import Path
+value = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+config = value["begin"]["config"]
+rcfile = config.get("rcfile_env")
+data_file = config.get("file_env")
+if rcfile and data_file:
+    print("export COVERAGE_RCFILE=" + shlex.quote(rcfile))
+    print("export COVERAGE_FILE=" + shlex.quote(data_file))
+PY
+)"
+  [ -n "$assignments" ] && eval "$assignments"
+}
+restore_coverage_environment
 if [ "$SKIP_TESTS" -eq 1 ]; then
   echo "!! WARNING: --skip-tests 生效 —— 本轮**没有**核验回归关卡，直接进打包。" >&2
   echo "!!          这个开关只用于同一份代码重做 DMG/OTA；改了代码还用它，等于回到 S7-②。" >&2
@@ -348,6 +425,7 @@ else
     echo "!! 回归关卡未过 —— 中止发版（不覆盖桌面 DMG、不动 /Applications、不切 OTA）" >&2
     echo "!!   若上面写的是「检测到正在运行的正式版」：先退出 Skyrocket 再重跑。" >&2
     exit 1; }
+  restore_coverage_environment
   # 退出码 0 不代表落下了完整回归的关卡戳和覆盖率凭据，所有发版路径都必须复验。
   "$VENV_PY" tools/gate_stamp.py check \
     && "$VENV_PY" tools/coverage_provenance.py check \

@@ -310,13 +310,9 @@ class _ForcedUpdateFlowController:
                 try:
                     self._start_download(update, prompt_when_ready=False, show_progress=False)
                 except Exception:
-                    if (self.is_current(identity=identity_before, generation=generation_before)
-                            and self.state is PolicyState.FORCE_PENDING):
-                        self._prompted.discard((identity_before, "force_pending"))
-                        try:
-                            self._prompt_once("force_pending")
-                        except Exception as exc:
-                            self.swallow("sf_update_flow.force_prompt_after_auto_start", exc)
+                    self._recover_force_pending_prompt(
+                        identity_before, generation_before,
+                        "sf_update_flow.force_prompt_after_auto_start")
                     raise
             self._prompt_once("force_pending")
         elif decision.state is PolicyState.FORCE_READY:
@@ -460,6 +456,15 @@ class _ForcedUpdateFlowController:
         return True
 
 
+    def _recover_force_pending_prompt(self, identity_before, generation_before, swallow_label):
+        if (self.is_current(identity=identity_before, generation=generation_before)
+                and self.state is PolicyState.FORCE_PENDING):
+            self._prompted.discard((identity_before, "force_pending"))
+            try:
+                self._prompt_once("force_pending")
+            except Exception as exc:
+                self.swallow(swallow_label, exc)
+
     def handle_force_action(self, action, *, identity=None, generation=None):
         if (self._update is None or self._decision is None or
                 (identity is not None and identity != self._identity(self._update)) or
@@ -473,13 +478,9 @@ class _ForcedUpdateFlowController:
                 try:
                     self._start_download(self._update, prompt_when_ready=False, show_progress=True)
                 except Exception:
-                    if (self.is_current(identity=identity_before, generation=generation_before)
-                            and self.state is PolicyState.FORCE_PENDING):
-                        self._prompted.discard((identity_before, "force_pending"))
-                        try:
-                            self._prompt_once("force_pending")
-                        except Exception as exc:
-                            self.swallow("sf_update_flow.force_prompt_after_start", exc)
+                    self._recover_force_pending_prompt(
+                        identity_before, generation_before,
+                        "sf_update_flow.force_prompt_after_start")
                     raise
             else:
                 self._download_show_progress = True

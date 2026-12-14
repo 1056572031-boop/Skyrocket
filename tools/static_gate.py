@@ -214,11 +214,12 @@ def run_mypy() -> tuple[collections.Counter, str]:
     # 配置层实测绕不过（ignore_errors / follow_imports=skip / --exclude .venv 均无效），
     # 所以这里先做**幂等修复**再检查：只把 `/` 挪回合法位置，类型信息不丢，上游修好后
     # 自动 no-op。修复失败一律抛出 —— 沿用本闸门"检查器跑不起来＝不通过"的规矩。
-    rep = _run([sys.executable, str(ROOT / "tools" / "repair_pyqt6_stubs.py")])
+    rep = _run([sys.executable, str(ROOT / "tools" / "repair_pyqt6_stubs.py"), "--check"])
     if rep.returncode != 0:
         raise RuntimeError("PyQt6 存根修复未成功 exit=%d（类型层不可信，闸门失败）：\n%s"
                            % (rep.returncode, (rep.stdout + rep.stderr)[-800:]))
     cp = _run([sys.executable, "-m", "mypy", "--no-error-summary",
+               "--no-incremental", "--cache-dir=/dev/null",
                "--check-untyped-defs", "--ignore-missing-imports",
                "--follow-imports=silent", "--explicit-package-bases",
                "--exclude", r"^(backups|build|dist|node_modules|\.venv)/"]

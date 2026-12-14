@@ -391,6 +391,7 @@ class ExportedPackageMembersTests(SFCase):
         self.assertEqual(feedback_data["queue"]["last_errors"][0]["error"], "TimeoutError")
         self.assertEqual(feedback_data["queue"]["archive_missing"], 1)
         self.assertEqual(feedback_data["queue"]["orphan_objects"], 1)
+        self.assertEqual(feedback_data["storage_dir"], str(feedback))
         self.assertTrue(feedback_data["session"]["pending_unasked"])
         self.assertIsNotNone(feedback_data["session"]["current"])
         self.assertIsNotNone(feedback_data["session"]["pending"])

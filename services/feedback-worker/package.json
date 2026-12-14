@@ -9,10 +9,10 @@
     "build:pages": "node build-pages.mjs"
   },
   "dependencies": {
-    "@zip.js/zip.js": "2.25.0",
+    "@zip.js/zip.js": "2.25.1",
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
-    "wrangler": "4.168.0"
+    "wrangler": "4.173.1"
   }
 }

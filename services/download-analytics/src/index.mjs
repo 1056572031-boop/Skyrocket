@@ -122,6 +122,8 @@ const VIDEO_TYPES = { webm: "video/webm", mov: "video/quicktime", mp4: "video/mp
 // 总量和单个文件都有上限（现有视频最大约 2MB，实例内存 128MB），超限就不缓存、照旧每次读取。
 const VIDEO_MEMO_MAX_BYTES = 24 * 1024 * 1024;
 const VIDEO_MEMO_MAX_ENTRY_BYTES = 8 * 1024 * 1024;
+const VIDEO_MAX_READ_BYTES = VIDEO_MEMO_MAX_ENTRY_BYTES;
+const VIDEO_CANCEL_TIMEOUT_MS = 100;
 const videoMemo = new Map();
 let videoMemoBytes = 0;
 
@@ -165,7 +167,41 @@ async function loadVideo(request, env) {
     // 干净的 GET：不带浏览器的 Range 和 If-None-Match，免得静态层回 304 或别的半截响应，我们需要完整正文来切片。
     const upstream = await env.ASSETS.fetch(new Request(request.url, { method: "GET" }));
     if (!upstream.ok) return { ok: false, status: upstream.status };
-    return { ok: true, status: 200, body: new Uint8Array(await upstream.arrayBuffer()),
+    const length = Number(upstream.headers.get("content-length"));
+    if (Number.isInteger(length) && length > VIDEO_MAX_READ_BYTES) return { ok: false, status: 413 };
+    if (!upstream.body) return { ok: true, status: 200, body: new Uint8Array(),
+      etag: upstream.headers.get("etag"), contentType: upstream.headers.get("content-type") };
+    const reader = upstream.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > VIDEO_MAX_READ_BYTES) {
+          let timer;
+          try {
+            await Promise.race([
+              Promise.resolve(reader.cancel()),
+              new Promise(resolve => { timer = setTimeout(resolve, VIDEO_CANCEL_TIMEOUT_MS); }),
+            ]);
+          } catch {
+            // Cancellation failure must not change the established oversize response.
+          } finally {
+            clearTimeout(timer);
+          }
+          return { ok: false, status: 413 };
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const body = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+    return { ok: true, status: 200, body,
       etag: upstream.headers.get("etag"), contentType: upstream.headers.get("content-type") };
   })();
   if (!key) return promise;
@@ -193,6 +229,7 @@ async function videoMetadata(request, env) {
   if (!meta.ok) return meta.status === 405 || meta.status === 501 ? null : { ok: false, status: meta.status };
   const size = Number(meta.headers.get("content-length"));
   if (!Number.isInteger(size) || size <= 0) return null;
+  if (size > VIDEO_MAX_READ_BYTES) return { ok: false, status: 413 };
   return { ok: true, status: 200, size, etag: meta.headers.get("etag"), contentType: meta.headers.get("content-type") };
 }
 

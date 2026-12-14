@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, randomBytes, verify } from 'node:crypto';
 import { ZipReader, ZipWriter, Uint8ArrayWriter, Uint8ArrayReader } from '@zip.js/zip.js';
-import worker, { CASE_PRUNE_AT, CLIENT_DAILY_LIMIT, createRetentionIntent, createTimer, FULL_POLICY, FULL_V3_POLICY, GitHubStore, INBOX_TAG, LEASE_MS, POLICY, PUBLISH_DEADLINE_MS, REFUND_DAILY_LIMIT, REPOSITORY, digest, pruneExpiredCases, reconcileRetentionIntents, retryAfter, strictJson, unpackRequest, validateArchive, validateState } from '../src/index.mjs';
+import worker, { CASE_PRUNE_AT, CLIENT_DAILY_LIMIT, createRetentionIntent, createTimer, FULL_POLICY, FULL_V3_POLICY, GitHubStore, INBOX_TAG, LEASE_MS, POLICY, PUBLISH_DEADLINE_MS, REFUND_DAILY_LIMIT, REPOSITORY, digest, pruneExpiredCases, reconcileRetentionIntents, retryAfter, strictJson, unpackRequest, validateArchive, validateState, readBounded } from '../src/index.mjs';
 import { appJwt, manifest } from '../setup-github-app.mjs';
 
 const encoder = new TextEncoder();
@@ -87,6 +87,78 @@ test('diagnostics that carry feedback_ui.json are accepted, and so are older one
   assert.ok(names.includes('feedback_ui.json'), 'the default fixture must exercise the file the real client ships');
 });
 
+test('a body reader that stalls is cancelled by the bounded read timeout', async () => {
+  let cancelled = false;
+  const response = { body: { getReader() {
+    return { read: () => new Promise(() => {}), cancel: async () => { cancelled = true; }, releaseLock() {} };
+  } } };
+  await assert.rejects(() => readBounded(response, 10, 5), error => error.code === 'body_timeout');
+  assert.equal(cancelled, true);
+});
+
+test('a slow drip reader uses one absolute deadline and recovers after timeout', async () => {
+  let cancelled = false;
+  let reads = 0;
+  const response = { body: { getReader() {
+    return {
+      read: () => new Promise(resolve => setTimeout(() => {
+        reads += 1;
+        resolve({ done: false, value: new Uint8Array([reads]) });
+      }, 4)),
+      cancel: async () => { cancelled = true; },
+      releaseLock() {},
+    };
+  } } };
+  await assert.rejects(() => readBounded(response, 20, 9, 5), error => error.code === 'body_timeout');
+  assert.equal(cancelled, true);
+  assert.ok(reads >= 1);
+  const finished = { body: { getReader: () => ({
+    read: async () => ({ done: true, value: undefined }), cancel: async () => {}, releaseLock() {},
+  }) } };
+  assert.deepEqual(await readBounded(finished, 20, 20, 5), new Uint8Array());
+});
+
+test('a cancel that never settles is bounded and does not hide the body timeout', async () => {
+  const started = Date.now();
+  const response = { body: { getReader() {
+    return { read: () => new Promise(() => {}), cancel: () => new Promise(() => {}), releaseLock() {} };
+  } } };
+  await assert.rejects(() => readBounded(response, 10, 5, 8), error => error.code === 'body_timeout');
+  assert.ok(Date.now() - started < 250, 'cancel must not keep the request suspended');
+});
+
+test('a delayed cancel cannot extend a publish deadline beyond its body timeout', async () => {
+  const started = Date.now();
+  const response = { body: { getReader() {
+    return { read: () => new Promise(() => {}), cancel: () => new Promise(resolve => setTimeout(resolve, 100)), releaseLock() {} };
+  } } };
+  await assert.rejects(() => readBounded(response, 10, 5, 100), error => error.code === 'body_timeout');
+  assert.ok(Date.now() - started < 80, 'cancel cleanup must remain inside the read deadline');
+});
+
+test('GitHub response body timeout is bounded by the publish deadline and mapped to upstream timeout', async () => {
+  const response = { ok: true, status: 200, body: { getReader() {
+    return { read: () => new Promise(() => {}), cancel: async () => {}, releaseLock() {} };
+  } } };
+  const store = new GitHubStore('test-installation-token', '1', async () => response,
+    Date.now() + 10);
+  const started = Date.now();
+  await assert.rejects(() => store.request('/slow'), error => error.code === 'upstream_timeout');
+  assert.ok(Date.now() - started < 250, 'the publish deadline must bound response body reads');
+});
+
+test('real receiving path performs deep diagnostic privacy validation', async () => {
+  const diagnostics = await fullDiagnostics({ 'runtime.json': encoder.encode('{"token":"real-secret"}') });
+  const packet = await archiveFor({ diagnostics });
+  const remote = new FakeGitHub();
+  await withGitHub(remote, async () => {
+    const response = await worker.fetch(request(packet), environment());
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { error: 'diagnostic_secret', phase: 'archive' });
+    assert.equal(remote.assets.size, 0);
+  });
+});
+
 test('full diagnostics preserve content with a distinct policy and old packets remain accepted', async () => {
   const packet = await archiveFor({ diagnostics: await fullDiagnostics({ 'debug.log': encoder.encode('ERROR synthetic only') }) });
   await validateArchive(packet.archive, packet.envelope);
@@ -103,6 +175,7 @@ test('full diagnostics preserve content with a distinct policy and old packets r
   });
   env.DB.native.close();
 });
+
 
 test('payload v3 requires four fixed metadata snapshots while retaining v1/v2 compatibility', async () => {
   const v3 = await archiveFor({ diagnostics: await v3Diagnostics(), payload: 3 });
@@ -2136,8 +2209,10 @@ test('the publish deadline really reaches every GitHub call made for a request',
   const remote = new FakeGitHub();
   const realNow = Date.now;
   let skewed = false;
-  // 令牌拿到之后，时钟一下子越过总时限：后续每一次 GitHub 调用都必须在发出请求之前被拦下。
+  const callsAfterDeadline = [];
+  // 令牌响应头返回后越过总时限，并发调度可能在认证或存储阶段观察到超时。
   const clock = { fetch: async (input, options = {}) => {
+    if (skewed) callsAfterDeadline.push(new URL(input).pathname);
     const response = await remote.fetch(input, options);
     if (new URL(input).pathname.startsWith('/app/installations/')) skewed = true;
     return response;
@@ -2147,9 +2222,12 @@ test('the publish deadline really reaches every GitHub call made for a request',
     await withGitHub(clock, async () => {
       const refused = await worker.fetch(request(packet), env);
       assert.equal(refused.status, 503);
-      assert.deepEqual(await refused.json(), { error: 'upstream_timeout', phase: 'github_storage' });
+      const body = await refused.json();
+      assert.equal(body.error, 'upstream_timeout');
+      assert.ok(['github_auth', 'github_storage'].includes(body.phase), body.phase);
     });
   } finally { Date.now = realNow; }
+  assert.deepEqual(callsAfterDeadline, [], '总时限过后不能再向 GitHub 发起请求');
   assert.equal(remote.assets.size, 0, '总时限过后不能再往 GitHub 写东西');
   env.DB.native.close();
 });

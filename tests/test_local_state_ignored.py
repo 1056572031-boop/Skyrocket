@@ -15,9 +15,20 @@ LOCAL_STATE_SAMPLES = (
     "outputs/todo-runs/2099-01-01.md",
     "outputs/config-incident-preservation-20990101/config.json",
     "docs/superpowers/plans/anything.md",
+    ".qoder/worktrees/session/file.py",
+    ".qoder/indexes/session.sqlite",
+    ".qoder/memory/session.md",
+    ".qoder/sessions/session.md",
+    ".qoder-collab-runtime/session/plugin.json",
+    ".release-session-locks/REL-0123456789ab.lock",
+    "QT_QPA_PLATFORM=offscreen/rc.txt",
+    "tools/release_sequence_ledger.json.lock",
 )
 LOCAL_STATE_PATHSPECS = ("outputs/todo-runs", "outputs/config-incident-preservation-*",
-                         "docs/superpowers")
+                         "docs/superpowers", ".qoder/worktrees", ".qoder/indexes",
+                         ".qoder/memory", ".qoder/sessions", ".qoder-collab-runtime",
+                         ".release-session-locks", "QT_QPA_PLATFORM=offscreen",
+                         "tools/release_sequence_ledger.json.lock")
 
 
 def git(*args):

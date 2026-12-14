@@ -10,12 +10,16 @@ export const V3_DIAGNOSTIC_FILES = new Set([
   'environment.json', 'permissions.json', 'feedback_preferences.json', 'feedback_context.json',
 ]);
 export const MAX_UPLOAD = 32 * 1024 * 1024;
+export const MAX_ACTIVE_BODY_REQUESTS = 8;
+export const BODY_READ_TIMEOUT_MS = 30000;
+export const BODY_CANCEL_TIMEOUT_MS = 1000;
 export const MAX_RELEASE_ASSETS = 1000;
 const MAX_HEADER = 64 * 1024;
 const KEY = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 let activeBodyBytes = 0;
+let activeBodyRequests = 0;
 // 这个运行实例（isolate）已经处理过几个上传请求。只用来在计时头里标 cold（它的第 1 个请求）或 warm，
 // 读数偏慢时要另看；不对外给出累计数字，免得带头的人借此推算流量。
 let isolateServed = 0;
@@ -124,20 +128,62 @@ export function strictJson(bytes, diagnostic = false) {
   return JSON.parse(text);
 }
 
-export async function readBounded(response, maximum) {
+async function cancelBounded(reader, timeoutMs = BODY_CANCEL_TIMEOUT_MS) {
+  if (!reader?.cancel) return;
+  let timer;
+  try {
+    await Promise.race([
+      Promise.resolve(reader.cancel()),
+      new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); }),
+    ]);
+  } catch {
+    // A stalled or rejected cancel must not keep the request alive past the bound.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function readBounded(response, maximum, timeoutMs = BODY_READ_TIMEOUT_MS,
+                                  cancelTimeoutMs = BODY_CANCEL_TIMEOUT_MS) {
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
+  const deadline = Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : Infinity;
+  const timedRead = async () => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Rejection('body_timeout', 408);
+    let timer;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Rejection('body_timeout', 408)), remaining);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await timedRead();
       if (done) break;
       size += value.length;
-      if (size > maximum) { await reader.cancel(); reject('body_limit', 413); }
+      if (size > maximum) {
+        await cancelBounded(reader, Math.max(0, Math.min(cancelTimeoutMs, deadline - Date.now())));
+        reject('body_limit', 413);
+      }
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } catch (error) {
+    if (error instanceof Rejection && error.code === 'body_timeout') {
+      await cancelBounded(reader, Math.max(0, Math.min(cancelTimeoutMs, deadline - Date.now())));
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
   const bytes = new Uint8Array(size);
   let position = 0;
   for (const chunk of chunks) { bytes.set(chunk, position); position += chunk.length; }
@@ -385,7 +431,14 @@ async function mintInstallationToken(env, fetcher, deadline) {
     body: JSON.stringify({ repositories: ['Skyrocket-Private-Feedback'], permissions: { contents: 'write' } }),
   });
   if (response.status !== 201) reject('github_app_auth_failed', 503);
-  const result = JSON.parse(utf8.decode(await readBounded(response, 64 * 1024)));
+  let result;
+  try {
+    result = JSON.parse(utf8.decode(await readBounded(response, 64 * 1024,
+      Math.max(1, Math.min(BODY_READ_TIMEOUT_MS, deadline - Date.now())))));
+  } catch (error) {
+    if (error instanceof Rejection && error.code === 'body_timeout') reject('upstream_timeout', 503);
+    throw error;
+  }
   if (typeof result.token !== 'string' || !Number.isFinite(Date.parse(result.expires_at))
       || result.permissions?.contents !== 'write' || result.repository_selection !== 'selected'
       || !Array.isArray(result.repositories) || result.repositories.length !== 1
@@ -865,7 +918,13 @@ export class GitHubStore {
     }
     if (!response.ok && !(method === 'DELETE' && response.status === 404)) reject(`github_http_${response.status}`, 503);
     if (method === 'DELETE') return null;
-    const bytes = await readBounded(response, maximum);
+    let bytes;
+    try {
+      bytes = await readBounded(response, maximum, Math.max(1, Math.min(BODY_READ_TIMEOUT_MS, this.deadline - Date.now())));
+    } catch (error) {
+      if (error instanceof Rejection && error.code === 'body_timeout') reject('upstream_timeout', 503);
+      throw error;
+    }
     return binary ? bytes : JSON.parse(utf8.decode(bytes));
   }
   async deleteAsset(assetId) {
@@ -1071,7 +1130,9 @@ export default {
       if (!Number.isSafeInteger(size) || size <= 4 || size > MAX_UPLOAD + MAX_HEADER + 4
           || request.headers.has('Transfer-Encoding')
           || request.headers.get('Content-Type') !== 'application/vnd.skyrocket.feedback-v1') reject('request_headers', 400);
-      if (activeBodyBytes + size > MAX_UPLOAD + MAX_HEADER + 4) reject('receiver_busy', 429);
+      if (activeBodyRequests >= MAX_ACTIVE_BODY_REQUESTS
+          || activeBodyBytes + size > MAX_UPLOAD + MAX_HEADER + 4) reject('receiver_busy', 429);
+      activeBodyRequests += 1;
       activeBodyBytes += size;
       reservedBytes = size;
       enter('budget');
@@ -1105,7 +1166,7 @@ export default {
       enter('unpack');
       const { envelope, archive } = await unpackRequest(bytes);
       enter('archive');
-      await validateArchive(archive, envelope, false);
+      await validateArchive(archive, envelope, true);
       enter('case');
       const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM cases').bind().first();
       if (total && total.n >= CASE_PRUNE_AT) {
@@ -1233,6 +1294,7 @@ export default {
           ...(wait ? { 'Retry-After': String(wait) } : {}), ...timingHeaders() } });
       return body;
     } finally {
+      activeBodyRequests -= reservedBytes ? 1 : 0;
       activeBodyBytes -= reservedBytes;
     }
   },

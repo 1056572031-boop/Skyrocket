@@ -579,6 +579,13 @@ class _UpdateFlowPort:
     def finish_update_check(self, manual):
         return self._controls.finish_update_check(manual)
 
+    def handle_modern_check_result(self, update, manual, *, aborted=False):
+        manual = self.finish_update_check(manual)
+        _UPDATE_FLOW.record_checked(self._owner, manual, update, None)
+        if aborted:
+            return False
+        return self._flow.on_manifest_verified(update, automatic=not manual)
+
     def get_local_version(self):
         return _bundle_version()
 
@@ -1195,122 +1202,70 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         _lazy_attr(self, "_quote_presentation", QuotePresentationController).state.minute_points = value
 
     @staticmethod
-    def _state_property(name, state_name=None):
-        state_name = state_name or name.lstrip("_")
-
+    def _controller_property(owner_name, controller_factory, field_name, *, state=True):
         def getter(self):
-            return getattr(_lazy_attr(
-                self, "_quote_presentation", QuotePresentationController).state, state_name)
+            owner = _lazy_attr(self, owner_name, controller_factory)
+            return getattr(owner.state if state else owner, field_name)
 
         def setter(self, value):
-            setattr(_lazy_attr(
-                self, "_quote_presentation", QuotePresentationController).state, state_name, value)
+            owner = _lazy_attr(self, owner_name, controller_factory)
+            setattr(owner.state if state else owner, field_name, value)
 
         return property(getter, setter)
 
-    _minute_day = _state_property("_minute_day")
-    _minute_stale = _state_property("_minute_stale")
-    _minute_last_ok_at = _state_property("_minute_last_ok_at")
-    _minute_retry_backoff_streak = _state_property("_minute_retry_backoff_streak")
-    _net_ok = _state_property("_net_ok")
-    _quote_stale = _state_property("_quote_stale")
-    _quote_clock_skew_sec = _state_property("_quote_clock_skew_sec")
-    _quote_fail = _state_property("_quote_fail")
-    _last_ok_time = _state_property("_last_ok_time")
-    _real_price = _state_property("_real_price")
-    _price_is_fallback = _state_property("_price_is_fallback")
-    _pct_unknown = _state_property("_pct_unknown")
-    _disp_price = _state_property("_disp_price")
-    _disp_pct = _state_property("_disp_pct")
-    _line_ver = _state_property("_line_ver")
-    _chart_changed = _state_property("_chart_changed")
-    _need_redraw = _state_property("_need_redraw")
-    _width_dirty = _state_property("_width_dirty")
+    _minute_day = _controller_property("_quote_presentation", QuotePresentationController, "minute_day")
+    _minute_stale = _controller_property("_quote_presentation", QuotePresentationController, "minute_stale")
+    _minute_last_ok_at = _controller_property("_quote_presentation", QuotePresentationController, "minute_last_ok_at")
+    _minute_retry_backoff_streak = _controller_property("_quote_presentation", QuotePresentationController, "minute_retry_backoff_streak")
+    _net_ok = _controller_property("_quote_presentation", QuotePresentationController, "net_ok")
+    _quote_stale = _controller_property("_quote_presentation", QuotePresentationController, "quote_stale")
+    _quote_clock_skew_sec = _controller_property("_quote_presentation", QuotePresentationController, "quote_clock_skew_sec")
+    _quote_fail = _controller_property("_quote_presentation", QuotePresentationController, "quote_fail")
+    _last_ok_time = _controller_property("_quote_presentation", QuotePresentationController, "last_ok_time")
+    _real_price = _controller_property("_quote_presentation", QuotePresentationController, "real_price")
+    _price_is_fallback = _controller_property("_quote_presentation", QuotePresentationController, "price_is_fallback")
+    _pct_unknown = _controller_property("_quote_presentation", QuotePresentationController, "pct_unknown")
+    _disp_price = _controller_property("_quote_presentation", QuotePresentationController, "disp_price")
+    _disp_pct = _controller_property("_quote_presentation", QuotePresentationController, "disp_pct")
+    _line_ver = _controller_property("_quote_presentation", QuotePresentationController, "line_ver")
+    _chart_changed = _controller_property("_quote_presentation", QuotePresentationController, "chart_changed")
+    _need_redraw = _controller_property("_quote_presentation", QuotePresentationController, "need_redraw")
+    _width_dirty = _controller_property("_quote_presentation", QuotePresentationController, "width_dirty")
 
-    @staticmethod
-    def _update_state_property(name, state_name=None):
-        state_name = state_name or name.lstrip("_")
+    _update_checking = _controller_property("_update_state", UpdateFlowState, "checking", state=False)
+    _update_downloading = _controller_property("_update_state", UpdateFlowState, "downloading", state=False)
+    _update_prompted_version = _controller_property("_update_state", UpdateFlowState, "prompted_version", state=False)
+    _update_pending = _controller_property("_update_state", UpdateFlowState, "pending", state=False)
+    _update_cancel = _controller_property("_update_state", UpdateFlowState, "cancel", state=False)
+    _update_prompt_when_ready = _controller_property("_update_state", UpdateFlowState, "prompt_when_ready", state=False)
+    _update_ready_archive = _controller_property("_update_state", UpdateFlowState, "ready_archive", state=False)
+    _update_ready_version = _controller_property("_update_state", UpdateFlowState, "ready_version", state=False)
+    _update_progress_pending = _controller_property("_update_state", UpdateFlowState, "progress_pending", state=False)
+    _update_manual_wait = _controller_property("_update_state", UpdateFlowState, "manual_wait", state=False)
+    _update_last_check_at = _controller_property("_update_state", UpdateFlowState, "last_check_at", state=False)
+    _update_last_result = _controller_property("_update_state", UpdateFlowState, "last_result", state=False)
+    _update_last_download = _controller_property("_update_state", UpdateFlowState, "last_download", state=False)
+    _update_stale_resets = _controller_property("_update_state", UpdateFlowState, "stale_resets", state=False)
+    _update_check_aborted = _controller_property("_update_state", UpdateFlowState, "check_aborted", state=False)
+    _update_failure_count = _controller_property("_update_state", UpdateFlowState, "failure_count", state=False)
+    _update_transition_pending = _controller_property("_update_state", UpdateFlowState, "transition_pending", state=False)
 
-        def getter(self):
-            return getattr(_lazy_attr(self, "_update_state", UpdateFlowState), state_name)
+    _alerts = _controller_property("_target_controller", TargetController, "alerts")
 
-        def setter(self, value):
-            setattr(_lazy_attr(self, "_update_state", UpdateFlowState), state_name, value)
+    _face_guard_pref = _controller_property("_face_guard_controller", FaceGuardController, "preference")
+    _face_guard_paused = _controller_property("_face_guard_controller", FaceGuardController, "paused")
+    _face_guard_next_retry = _controller_property("_face_guard_controller", FaceGuardController, "next_retry")
+    _face_guard_logged_state = _controller_property("_face_guard_controller", FaceGuardController, "logged_state")
+    _face_guard_stalled = _controller_property("_face_guard_controller", FaceGuardController, "stalled")
+    _face_guard_screen_locked = _controller_property("_face_guard_controller", FaceGuardController, "screen_locked")
+    _face_guard_screen_probe_at = _controller_property("_face_guard_controller", FaceGuardController, "screen_probe_at")
+    _face_guard_last_fresh = _controller_property("_face_guard_controller", FaceGuardController, "last_fresh")
+    _face_guard_fed_ts = _controller_property("_face_guard_controller", FaceGuardController, "fed_ts")
+    _face_guard_last_stop = _controller_property("_face_guard_controller", FaceGuardController, "last_stop")
 
-        return property(getter, setter)
-
-    _update_checking = _update_state_property("_update_checking")
-    _update_downloading = _update_state_property("_update_downloading")
-    _update_prompted_version = _update_state_property("_update_prompted_version")
-    _update_pending = _update_state_property("_update_pending")
-    _update_cancel = _update_state_property("_update_cancel")
-    _update_prompt_when_ready = _update_state_property("_update_prompt_when_ready")
-    _update_ready_archive = _update_state_property("_update_ready_archive")
-    _update_ready_version = _update_state_property("_update_ready_version")
-    _update_progress_pending = _update_state_property("_update_progress_pending")
-    _update_manual_wait = _update_state_property("_update_manual_wait")
-    _update_last_check_at = _update_state_property("_update_last_check_at")
-    _update_last_result = _update_state_property("_update_last_result")
-    _update_last_download = _update_state_property("_update_last_download")
-    _update_stale_resets = _update_state_property("_update_stale_resets")
-    _update_check_aborted = _update_state_property("_update_check_aborted")
-    _update_failure_count = _update_state_property("_update_failure_count")
-    _update_transition_pending = _update_state_property("_update_transition_pending")
-
-    @staticmethod
-    def _target_state_property(name, state_name=None):
-        state_name = state_name or name.lstrip("_")
-
-        def getter(self):
-            return getattr(_lazy_attr(self, "_target_controller", TargetController).state, state_name)
-
-        def setter(self, value):
-            setattr(_lazy_attr(self, "_target_controller", TargetController).state, state_name, value)
-
-        return property(getter, setter)
-
-    _alerts = _target_state_property("_alerts")
-
-    @staticmethod
-    def _face_value_property(name, state_name=None):
-        state_name = state_name or name.removeprefix("_face_guard_")
-
-        def getter(self):
-            return getattr(_lazy_attr(
-                self, "_face_guard_controller", FaceGuardController).state, state_name)
-
-        def setter(self, value):
-            setattr(_lazy_attr(
-                self, "_face_guard_controller", FaceGuardController).state, state_name, value)
-
-        return property(getter, setter)
-
-    _face_guard_pref = _face_value_property("_face_guard_pref", "preference")
-    _face_guard_paused = _face_value_property("_face_guard_paused")
-    _face_guard_next_retry = _face_value_property("_face_guard_next_retry")
-    _face_guard_logged_state = _face_value_property("_face_guard_logged_state")
-    _face_guard_stalled = _face_value_property("_face_guard_stalled")
-    _face_guard_screen_locked = _face_value_property("_face_guard_screen_locked")
-    _face_guard_screen_probe_at = _face_value_property("_face_guard_screen_probe_at")
-    _face_guard_last_fresh = _face_value_property("_face_guard_last_fresh")
-    _face_guard_fed_ts = _face_value_property("_face_guard_fed_ts")
-    _face_guard_last_stop = _face_value_property("_face_guard_last_stop")
-
-    @staticmethod
-    def _face_session_property(name):
-        def getter(self):
-            return getattr(_lazy_attr(
-                self, "_face_guard_controller", FaceGuardController), name)
-
-        def setter(self, value):
-            setattr(_lazy_attr(
-                self, "_face_guard_controller", FaceGuardController), name, value)
-
-        return property(getter, setter)
-
-    _face_guard_monitor = _face_session_property("monitor")
-    _face_guard_arbiter = _face_session_property("arbiter")
-    _face_guard_pending_stop = _face_session_property("pending_stop")
+    _face_guard_monitor = _controller_property("_face_guard_controller", FaceGuardController, "monitor", state=False)
+    _face_guard_arbiter = _controller_property("_face_guard_controller", FaceGuardController, "arbiter", state=False)
+    _face_guard_pending_stop = _controller_property("_face_guard_controller", FaceGuardController, "pending_stop", state=False)
 
     @property
     def _diagnostics_exporting(self):
@@ -3144,11 +3099,7 @@ QMenu::separator {
             return False
         if port is not None and error is None and update is not None and getattr(update, "release_sequence", None) is not None:
             aborted = bool(getattr(self, "_update_check_aborted", False))
-            manual = port.finish_update_check(manual)
-            _UPDATE_FLOW.record_checked(self, manual, update, None)
-            if aborted:
-                return False
-            return port._flow.on_manifest_verified(update, automatic=not manual)
+            return port.handle_modern_check_result(update, manual, aborted=aborted)
         if (port is not None and error is None and update is not None and
                 getattr(update, "release_sequence", None) is None and port._flow.has_pending_manifest is True):
             port.finish_update_check(manual)

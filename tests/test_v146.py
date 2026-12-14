@@ -6,8 +6,7 @@
      与主窗 Qt 内容（paintEvent 异步重绘 + AppKit 合成）走两条渲染流水线，快速拉伸
      时 mask 光栅化与主窗重绘帧错位 → 顶部背景层变形/闪烁；慢速拉伸逐帧 Δ≤1px
      被 should_rebuild_glass_mask 尺寸复用跳过、mask 不重建反而不触发。
-     另：v1.2.43 的 should_rebuild_glass_mask 降频判定已定义但 _sync_glass_frame
-     从未接线（逐帧重建依旧），降频收益实际未落地。
+     v1.2.43 的降频实现已被三态计划完整替代。
 修复：mask 更新决策收敛为三态计划 glass_mask_update_plan
      （immediate=force 立即重建 / skip=Δ≤1px 复用零重建 / pending=尺寸变化，
       交由下一次 Qt 主窗 paintEvent 同帧 _glass_mask_flush 重建），
@@ -20,7 +19,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_glass import glass_mask_update_plan, should_rebuild_glass_mask
+import sf_glass
+from sf_glass import glass_mask_update_plan
 from sf_constants import APP_VERSION
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -63,15 +63,13 @@ class TestGlassMaskUpdatePlan(unittest.TestCase):
         # 无历史尺寸（首次）→ pending（首帧由绘制帧建立并重建）
         self.assertEqual(glass_mask_update_plan(286, 250, 0, 0, 0.0, 0.0), 'pending')
 
+    def test_no_legacy_boolean_mask_rebuild_wrapper(self):
+        self.assertFalse(hasattr(sf_glass, "should_rebuild_glass_mask"))
+
     def test_plan_is_consistent_with_throttle_pure_fn(self):
-        # 与 v1.2.43 should_rebuild_glass_mask 语义不冲突：
-        # 尺寸复用场景两者都判定"不重建"；force 场景两者都判定"重建"
         now = 100.0
-        self.assertFalse(should_rebuild_glass_mask(286, 250, 286, 250, now - 5.0, now))
         self.assertEqual(glass_mask_update_plan(286, 250, 286, 250, now, now - 5.0),
                          'skip')
-        self.assertTrue(should_rebuild_glass_mask(286, 250, 286, 250, 1.0, 1.0,
-                                                  force_mask=True))
         self.assertEqual(glass_mask_update_plan(286, 250, 286, 250, 1.0, 1.0,
                                                 force_mask=True), 'immediate')
 

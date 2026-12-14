@@ -117,6 +117,26 @@ class UpdateCacheBehaviorTests(SFCase):
         state = json.loads((self.root / "update-cache.json").read_text(encoding="utf-8"))
         self.assertEqual(state["startup_verification"]["result"], "valid")
 
+    def test_shared_regular_file_matcher_checks_size_and_digest(self):
+        archive = self.cache.archive_path(self.info)
+        archive.write_bytes(b"verified archive")
+        self.assertTrue(sf_update_cache.file_matches(
+            archive, self.info.archive_size, self.info.archive_sha256))
+        self.assertFalse(sf_update_cache.file_matches(
+            archive, self.info.archive_size + 1, self.info.archive_sha256))
+        self.assertFalse(sf_update_cache.file_matches(
+            archive, self.info.archive_size, "f" * 64))
+
+    def test_cached_archive_symlink_is_rejected(self):
+        outside = self.root.parent / "verified-outside.zip"
+        outside.write_bytes(b"verified archive")
+        archive = self.cache.archive_path(self.info)
+        archive.symlink_to(outside)
+        self.assertFalse(sf_update_cache._file_matches(  # discipline-ok(R5): verify cache-only symlink guard
+            archive, self.info.archive_size, self.info.archive_sha256))
+        with self.assertRaises(sf_update_cache.UpdateCacheError):
+            self.cache.validate_cached_archive(self.info)
+
     def test_validation_refuses_to_write_while_another_writer_holds_lock(self):
         self.cache.archive_path(self.info).write_bytes(b"verified archive")
         other = sf_update_cache.UpdateCache(self.root)

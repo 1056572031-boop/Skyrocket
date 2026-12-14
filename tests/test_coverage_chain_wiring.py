@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 from pathlib import Path
 
 from tests._base import SFCase
@@ -25,6 +26,28 @@ failures = json.loads(os.environ["CHAIN_FAILURES"])
 if args == ["--version"]:
     print("isolated wrapper")
     raise SystemExit(0)
+if args[:1] == ["-"]:
+    if len(args) == 3 and args[-1].endswith(".log"):
+        log = Path(args[-1])
+        log.parent.mkdir(parents=True, exist_ok=True)
+        mode = os.environ.get("CHAIN_WORKER_MODE", "ok")
+        if mode == "hang":
+            import time
+            time.sleep(30)
+        elif mode == "bad":
+            log.write_text("ℹ tests 2\nℹ pass 1\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\n")
+        elif mode == "zero":
+            log.write_text("ℹ tests 0\nℹ pass 0\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n")
+        elif mode == "duplicate":
+            log.write_text("ℹ tests 2\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ tests 2\n")
+        else:
+            log.write_text("ℹ tests 2\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n")
+        raise SystemExit(0)
+    if len(args) == 2:
+        source = sys.stdin.read()
+        sys.argv = [sys.argv[0], *args[1:]]
+        exec(compile(source, "<worker-runner-fixture>", "exec"), {"__name__": "__main__"})
+        raise SystemExit(0)
 if args[:1] == ["-c"]:
     if os.environ.get("SF_PUBLIC_REGRESSION") == "1":
         Path("build/change-coverage.json").write_text(json.dumps({
@@ -33,6 +56,7 @@ if args[:1] == ["-c"]:
     print(os.environ["SF_CHANGE_BASE"])
     raise SystemExit(failures.get("base", 0))
 if args[:1] == ["tools/coverage_provenance.py"]:
+    Path("coverage-env.json").write_text(json.dumps({"file": os.environ.get("COVERAGE_FILE"), "rcfile": os.environ.get("COVERAGE_RCFILE")}))
     action = args[1]
     code = failures.get("provenance:" + action, 0)
     if action == "check" and Path("regression-completed").exists():
@@ -81,6 +105,23 @@ class TestCoverageChainWiring(SFCase):
         pgrep.write_text("#!/bin/sh\nexit 1\n")
         pgrep.chmod(0o700)
         self.calls = self.repo / "calls.jsonl"
+        for name in ("feedback-worker", "download-analytics"):
+            worker = self.repo / "services" / name
+            worker.mkdir(parents=True, exist_ok=True)
+            (worker / "package.json").write_text('{"scripts":{"test":"node --test tests/*.test.mjs"}}')
+            tests = worker / "tests"
+            tests.mkdir()
+            (tests / "smoke.test.mjs").write_text("// fixture\n")
+        npm = self.repo / "bin/npm"
+        npm.write_text("#!/bin/sh\n"
+                       "case \"$CHAIN_WORKER_MODE\" in\n"
+                       "  hang) sleep 30 ;;\n"
+                       "  bad) printf 'ℹ tests 2\\nℹ pass 1\\nℹ fail 1\\nℹ cancelled 0\\nℹ skipped 0\\n' ;;\n"
+                       "  zero) printf 'ℹ tests 0\\nℹ pass 0\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\n' ;;\n"
+                       "  duplicate) printf 'ℹ tests 2\\nℹ pass 2\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ tests 2\\n' ;;\n"
+                       "  *) printf 'ℹ tests 2\\nℹ pass 2\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\n' ;;\n"
+                       "esac\nexit 0\n")
+        npm.chmod(0o700)
         # Never inherit session paths, coverage startup hooks, skip switches or
         # git-hook repository selectors from the outer regression process.
         self.env = {
@@ -126,6 +167,195 @@ class TestCoverageChainWiring(SFCase):
         self.assertEqual(len(archived), 1)
         self.assertEqual(archived[0].read_text(), "oldstamp")
 
+    def test_worker_success_records_both_local_test_steps(self):
+        source = (ROOT / "run_tests.sh").read_text()
+        self.assertIn('run_worker_tests "services/feedback-worker"', source)
+        self.assertIn('run_worker_tests "services/download-analytics"', source)
+        self.assertIn('subprocess.Popen(\n        ["node", "--test", *(path.relative_to(worker).as_posix() for path in test_files)]', source)
+        self.assertIn('any(name in scripts for name in ("pretest", "posttest"))', source)
+        code, output, _calls = self.run_gate()
+        self.assertEqual(code, 0, output)
+        self.assertIn("feedback Worker", output)
+        self.assertIn("download Worker", output)
+        self.assertIn("ℹ tests 2", output)
+
+    def test_worker_fake_summary_or_inconsistent_fields_fails_default_entry(self):
+        for mode in ("duplicate", "bad", "zero"):
+            with self.subTest(mode=mode):
+                code, text, _calls = self.run_gate(switches={"CHAIN_WORKER_MODE": mode})
+                self.assertNotEqual(code, 0, text)
+
+    def test_worker_timeout_values_are_rejected_without_traceback(self):
+        source = (ROOT / "run_tests.sh").read_text()
+        start = source.index("if ! \"$PY\" - \"$root/$worker_dir\" \"$log_file\"")
+        marker = "PY\n  then"
+        end = source.index(marker, start) + len("PY")
+        runner = source[start:end]
+        for value in ("abc", "nan", "inf", "0", "-1"):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [sys.executable, "-", str(self.repo / "services/feedback-worker"), str(self.repo / "build/worker-tests/value.log")],
+                    input=runner.split("<<'PY'\n", 1)[1],
+                    cwd=self.repo, env=dict(self.env, SF_WORKER_TEST_TIMEOUT=value),
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("有限正数", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_worker_summary_accepts_ansi_crlf_and_rejects_duplicate_or_missing_fields(self):
+        source = (ROOT / "run_tests.sh").read_text()
+        start = source.index("if ! \"$PY\" - \"$log_file\"", source.index("run_worker_tests()"))
+        marker = "<<'PY'\n"
+        body_start = source.index(marker, start) + len(marker)
+        body_end = source.index("\nPY\n", body_start)
+        parser = source[body_start:body_end]
+        cases = (
+            ("\x1b[32mℹ tests 2\x1b[0m\r\nℹ pass 2\r\nℹ fail 0\r\nℹ cancelled 0\r\nℹ skipped 0\r\n", 0),
+            ("ℹ tests 2\nℹ pass 2\nℹ fail 0\nℹ skipped 0\n", 1),
+            ("ℹ tests 2\nℹ tests 2\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n", 1),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                log = self.repo / "build/worker-tests/summary.log"
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text(text, encoding="utf-8")
+                result = subprocess.run([sys.executable, "-", str(log)], input=parser,
+                                        cwd=self.repo, env=dict(self.env, PY=str(self.python)),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected)
+
+    def test_worker_runner_expands_test_glob_before_node(self):
+        source = (ROOT / "run_tests.sh").read_text()
+        start = source.index("if ! \"$PY\" - \"$root/$worker_dir\" \"$log_file\"")
+        body_marker = "<<'PY'\n"
+        body_start = source.index(body_marker, start) + len(body_marker)
+        body_end = source.index("\nPY\n", body_start)
+        runner = source[body_start:body_end]
+        with tempfile.TemporaryDirectory(prefix="sf-worker-glob-") as directory:
+            root = Path(directory)
+            worker = root / "services/feedback-worker"
+            tests = worker / "tests"
+            tests.mkdir(parents=True)
+            (worker / "package.json").write_text('{"scripts":{"test":"node --test tests/*.test.mjs"}}')
+            (tests / "smoke.test.mjs").write_text("// fixture\n")
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            node = fake_bin / "node"
+            node.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$@\" > \"$NODE_ARGS\"\n"
+                "printf 'ℹ tests 1\\nℹ pass 1\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\n'\n"
+            )
+            node.chmod(0o700)
+            args_path = root / "node-args.txt"
+            log_path = root / "worker.log"
+            env = dict(os.environ, PATH=str(fake_bin) + ":/usr/bin:/bin", NODE_ARGS=str(args_path))
+            result = subprocess.run(
+                [sys.executable, "-", str(worker), str(log_path)],
+                input=runner,
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                args_path.read_text().splitlines(),
+                ["--test", "tests/smoke.test.mjs"],
+            )
+
+    def test_worker_hanging_runner_times_out_and_is_cleaned(self):
+        source = (ROOT / "run_tests.sh").read_text()
+        start = source.index("run_worker_tests() {")
+        end = source.index("\n\nrun_worker_tests ", start)
+        function = source[start:end]
+        with tempfile.TemporaryDirectory(prefix="sf-worker-timeout-") as directory:
+            root = Path(directory)
+            worker = root / "services/feedback-worker"
+            tests = worker / "tests"
+            tests.mkdir(parents=True)
+            (worker / "package.json").write_text('{"scripts":{"test":"node --test tests/*.test.mjs"}}')
+            (tests / "hang.test.mjs").write_text("// fixture\n")
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            node = fake_bin / "node"
+            child_pid = root / "grandchild.pid"
+            node.write_text("#!/bin/sh\nsleep 30 &\nprintf '%s' \"$!\" > \"$GRANDCHILD_PID\"\nwait\n")
+            node.chmod(0o700)
+            result = subprocess.run(
+                ["/bin/bash", "-c", function + "\nrun_worker_tests services/feedback-worker feedback"],
+                cwd=root,
+                env=dict(os.environ, PY=str(ROOT / ".venv/bin/python3"),
+                         PATH=str(fake_bin) + ":/usr/bin:/bin", SF_WORKER_TEST_TIMEOUT="3",
+                         GRANDCHILD_PID=str(child_pid)),
+                capture_output=True, text=True, timeout=12,
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("超时", result.stderr)
+            self.assertTrue(list((root / "build/worker-tests").glob("feedback-worker.log")))
+            deadline = time.monotonic() + 2
+            while not child_pid.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            pid = int(child_pid.read_text())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    def test_worker_node_options_injection_is_removed_from_child(self):
+        import shutil
+        source = (ROOT / "run_tests.sh").read_text()
+        start = source.index("run_worker_tests() {")
+        end = source.index("\n\nrun_worker_tests ", start)
+        function = source[start:end]
+        node = shutil.which("node")
+        self.assertIsNotNone(node)
+        with tempfile.TemporaryDirectory(prefix="sf-worker-node-options-") as directory:
+            root = Path(directory)
+            worker = root / "services/feedback-worker"
+            tests = worker / "tests"
+            tests.mkdir(parents=True)
+            (worker / "package.json").write_text('{"scripts":{"test":"node --test tests/*.test.mjs"}}')
+            (tests / "env.test.mjs").write_text("import test from 'node:test'; test('env', () => { if (process.env.NODE_OPTIONS) throw new Error('injected'); });\n")
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            npm = fake_bin / "npm"
+            npm.write_text("#!/bin/sh\nnode --test tests/*.test.mjs\n")
+            npm.chmod(0o700)
+            inject = root / "inject.cjs"
+            inject.write_text("throw new Error('NODE_OPTIONS was inherited');\n")
+            env = dict(os.environ, PY=str(ROOT / ".venv/bin/python3"),
+                       PATH=str(fake_bin) + ":" + str(Path(node).parent) + ":/usr/bin:/bin",
+                       NODE_OPTIONS="--require " + str(inject), SF_WORKER_TEST_TIMEOUT="10")
+            result = subprocess.run(["/bin/bash", "-c", function + "\nrun_worker_tests services/feedback-worker feedback"],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("NODE_OPTIONS was inherited", result.stdout + result.stderr)
+            self.assertIn("ℹ tests", result.stdout)
+
+        import shutil
+        source = (ROOT / "run_tests.sh").read_text()
+        start = source.index("run_worker_tests() {")
+        end = source.index("\n\nrun_worker_tests ", start)
+        function = source[start:end]
+        npm = shutil.which("npm")
+        node = shutil.which("node")
+        self.assertIsNotNone(npm)
+        self.assertIsNotNone(node)
+        for script in ("true", "node --test tests/*.test.mjs"):
+            with self.subTest(script=script), tempfile.TemporaryDirectory(prefix="sf-worker-empty-") as directory:
+                root = Path(directory)
+                package = root / "services/feedback-worker"
+                package.mkdir(parents=True)
+                (package / "package.json").write_text(json.dumps({"scripts": {"test": script}}))
+                result = subprocess.run(
+                    ["/bin/bash", "-c", function + "\nrun_worker_tests services/feedback-worker feedback"],
+                    cwd=root,
+                    env=dict(os.environ, PATH=str(Path(npm).parent) + ":" + str(Path(node).parent) + ":/usr/bin:/bin"),
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
     def test_public_regression_runs_provenance_and_global_but_marks_change_unverified(self):
         (self.repo / "build/.gate_stamp").write_text("oldstamp")
         code, output, calls = self.run_gate(switches={"SF_PUBLIC_REGRESSION": "1"})
@@ -140,10 +370,23 @@ class TestCoverageChainWiring(SFCase):
         self.assertFalse(report["ok"])
         self.assertIn("公开回归不是发布资格", output)
 
-    def test_public_regression_failure_also_invalidates_old_stamp(self):
         for failure in ("provenance:begin", "runner", "provenance:check", "base", "global"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
                 # Each run gets a real old stamp and real filesystem mv, not a mocked command.
+                archived_root = self.repo / "build/public-regression-invalidated"
+                if archived_root.exists():
+                    shutil.move(str(archived_root), str(Path(temporary) / "previous"))
+                self.calls.unlink(missing_ok=True)
+                (self.repo / "build/.gate_stamp").write_text("oldstamp")
+                code, output, calls = self.run_gate(
+                    failures={failure: 23}, switches={"SF_PUBLIC_REGRESSION": "1"},
+                )
+                self.assertNotEqual(code, 0, output)
+                self.assert_old_stamp_invalidated(calls)
+
+    def test_public_regression_failure_also_invalidates_old_stamp(self):
+        for failure in ("provenance:begin", "runner", "provenance:check", "base", "global"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
                 archived_root = self.repo / "build/public-regression-invalidated"
                 if archived_root.exists():
                     shutil.move(str(archived_root), str(Path(temporary) / "previous"))
@@ -184,21 +427,37 @@ class TestCoverageChainWiring(SFCase):
         self.assertNotIn(["tools/coverage_gate.py"], calls)
         self.assert_no_stamp(calls)
 
+    def test_custom_coverage_file_is_preserved_and_used_by_all_gates(self):
+        custom = self.repo / "tmp/custom.coverage"
+        code, output, calls = self.run_gate(switches={"COVERAGE_FILE": str(custom)})
+        self.assertEqual(code, 0, output)
+        self.assertIn(["-m", "coverage", "run", "tools/test_runner.py"], calls)
+        change = next(call for call in calls if call[:1] == ["tools/change_coverage_gate.py"])
+        self.assertIn(str(custom), change)
+        provenance = json.loads((self.repo / "coverage-env.json").read_text())
+        self.assertEqual(provenance["file"], str(custom))
+        self.assertEqual(provenance["rcfile"], str(self.repo / ".coveragerc"))
+        self.assertTrue(custom.parent.is_dir())
+
     def test_success_records_exact_order_and_explicit_base(self):
         code, output, calls = self.run_gate()
         self.assertEqual(code, 0, output)
         start = calls.index(["-m", "coverage", "erase"])
-        self.assertEqual([call for call in calls[start:] if call[0] != "-c"], [
+        self.assertEqual(calls[start:start + 5], [
             ["-m", "coverage", "erase"],
             ["tools/coverage_provenance.py", "begin"],
             ["-m", "coverage", "run", "tools/test_runner.py"],
             ["tools/coverage_provenance.py", "finish", "--exit-code", "0"],
             ["tools/coverage_provenance.py", "check"],
-            ["tools/change_coverage_gate.py", "--base", BASE, "--data-file", ".coverage",
-             "--report-json", "build/change-coverage.json"],
-            ["tools/coverage_gate.py"],
-            ["tools/gate_stamp.py", "write"],
         ])
+        change_index = next(i for i, call in enumerate(calls[start + 5:], start + 5)
+                            if call[:1] == ["tools/change_coverage_gate.py"])
+        change = calls[change_index]
+        self.assertEqual(change[:3], ["tools/change_coverage_gate.py", "--base", BASE])
+        self.assertEqual(change[3], "--data-file")
+        self.assertRegex(change[4], r"/build/\.coverage-run-\d+$")
+        self.assertEqual(change[5:], ["--report-json", "build/change-coverage.json"])
+        self.assertEqual(calls[change_index + 1:], [["tools/coverage_gate.py"], ["tools/gate_stamp.py", "write"]])
         self.assertTrue((self.repo / "build/.gate_stamp").is_file())
 
     def test_base_selection_failure_cannot_write_stamp(self):

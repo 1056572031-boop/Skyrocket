@@ -807,6 +807,40 @@ class TestReleaseChainCallsTheGate(SFCase):
         self.assertGreater(check, warn, "跳过分支之外仍要保留核验路径（不许只留放行）")
         self.assertGreater(step1, check, "关卡必须排在打包/发版动作之前")
 
+    def test_skip_tests_is_restricted_to_frozen_retry_shape(self):
+        source = self._text("build_release.sh")
+        guard = source[source.index('if [ "$SKIP_TESTS" -eq 1 ]'):source.index('PUBLIC_REGRESSION=', source.index('if [ "$SKIP_TESTS" -eq 1 ]'))]
+        self.assertIn('[ "$DO_BUILD" -eq 1 ]', guard)
+        self.assertIn('[ "$LOCAL_ONLY" -eq 1 ]', guard)
+        self.assertIn('[ "$PREPARE_ONLY" -eq 1 ]', guard)
+        self.assertIn('[ "$USE_PREPARED" -eq 0 ]', guard)
+        self.assertIn("--skip-build", guard)
+        self.assertIn("已冻结候选", guard)
+
+    def test_skip_tests_accepts_only_prepared_frozen_retry(self):
+        import subprocess
+        source = self._text("build_release.sh")
+        start = source.index("SKIP_TESTS=0")
+        end = source.index('PUBLIC_REGRESSION=', start)
+        guard = source[start:end]
+        cases = {
+            ("--publish-prepared", "--skip-build", "--skip-tests"): 0,
+            ("--publish-prepared", "--skip-tests"): 2,
+            ("--skip-build", "--skip-tests"): 2,
+            ("--publish-prepared", "--skip-build", "--skip-tests", "--local-only"): 2,
+            ("--publish-prepared", "--skip-build", "--skip-tests", "--prepare-only"): 2,
+        }
+        for args, expected in cases.items():
+            with self.subTest(args=args):
+                script = "set -euo pipefail\nDO_BUILD=1\nLOCAL_ONLY=0\nPREPARE_ONLY=0\nUSE_PREPARED=0\nSKIP_TESTS=0\n" + guard + "\nprintf ok\\n"
+                result = subprocess.run(["/bin/bash", "-c", script, "build_release.sh", *args],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                if expected == 0:
+                    self.assertIn("ok", result.stdout)
+
+        self.assertIn("已冻结候选", guard)
+
     def test_run_tests_writes_stamp_only_after_full_green(self):
         s = self._text("run_tests.sh")
         success = s.find('echo "== 全部测试通过')
@@ -944,6 +978,21 @@ class TestReleaseChainCallsTheGate(SFCase):
                                     capture_output=True, text=True, timeout=30)
             seen = (work / "seen-env").read_text() if (work / "seen-env").exists() else None
             return result, seen
+
+    def test_coverage_check_restores_run_environment_after_rerun(self):
+        source = self._text("build_release.sh")
+        gate_step = source.find('step_begin "0 回归关卡')
+        check = source.find('tools/coverage_provenance.py check', gate_step)
+        restore = source.find('PROJ="$(pwd)"', gate_step)
+        self.assertGreater(gate_step, 0)
+        self.assertGreater(check, gate_step)
+        self.assertGreater(restore, gate_step)
+        self.assertLess(restore, check)
+        before_check = source[restore:check]
+        self.assertIn('COVERAGE_RCFILE', source)
+        self.assertIn('COVERAGE_FILE', source)
+        self.assertIn('coverage-provenance.json', source)
+        self.assertTrue(before_check.strip())
 
     def test_local_only_rerun_exit_zero_without_a_stamp_aborts_the_release(self):
         """F-J-04：补跑 run_tests.sh 退出码 0 但没落戳（SF_SKIP_COVERAGE 一类）不许被当成关卡已过。"""
@@ -1132,6 +1181,57 @@ class TestLocalReleaseBoundaries(SFCase):
         timing = self.source().split("# BEGIN step_timing", 1)[1].split("# END step_timing", 1)[0]
         return subprocess.run(["/bin/bash", "-c", "set -eu\n" + timing + "\n" + block], env=env,
                               capture_output=True, text=True, timeout=10)
+
+    def test_clean_build_input_check_distinguishes_build_inputs_from_release_records(self):
+        import subprocess
+        import tempfile
+        from tools import gate_stamp
+        source = self.source()
+        start = source.index("ensure_clean_build_inputs() {")
+        end = source.index("\n\nrestore_coverage_environment", start)
+        function = source[start:end]
+        python = str(ROOT / ".venv/bin/python3")
+
+        def run_case(files, staged=(), unstaged=(), untracked=()):
+            with tempfile.TemporaryDirectory(prefix="sf_clean_inputs_") as directory:
+                root = pathlib.Path(directory)
+                env = dict(gate_stamp.git_env(), VENV_PY=python, PYTHONPATH=str(ROOT))
+                subprocess.run(["git", "init", "-q", str(root)], check=True, env=env)
+                for name, text in files.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+                subprocess.run(["git", "add", "-A"], check=True, cwd=root, env=env)
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                "commit", "-qm", "base"], check=True, cwd=root, env=env)
+                for name in staged:
+                    (root / name).write_text("changed\n", encoding="utf-8")
+                    subprocess.run(["git", "add", name], check=True, cwd=root, env=env)
+                for name in unstaged:
+                    (root / name).write_text("unstaged\n", encoding="utf-8")
+                for name in untracked:
+                    path = root / name
+                    path.write_text("untracked\n", encoding="utf-8")
+                return subprocess.run(["/bin/bash", "-c", "set -eu\n" + function + "\nensure_clean_build_inputs"],
+                                      cwd=root, env=env, capture_output=True, text=True)
+
+        self.assertNotEqual(run_case({"app.py": "x=1\n"}, unstaged=("app.py",)).returncode, 0)
+        self.assertNotEqual(run_case({"app.py": "x=1\n"}, staged=("app.py",)).returncode, 0)
+        self.assertNotEqual(run_case({"app.py": "x=1\n"}, untracked=("new.py",)).returncode, 0)
+        result = run_case({"app.py": "x=1\n", "quality.json": "{}\n"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = run_case({"app.py": "x=1\n", "release_notes.txt": "new\n", "diag_coverage.txt": "new\n"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_prepared_publish_does_not_require_current_build_inputs_clean(self):
+        source = self.source()
+        call = "ensure_clean_build_inputs"
+        self.assertEqual(source.count(call), 2, "函数定义与一次受控调用必须可见")
+        self.assertIn(
+            'if [ "$USE_PREPARED" -eq 0 ]; then\n  ensure_clean_build_inputs\nfi',
+            source,
+            "冻结候选发布必须绕过当前工作树构建输入洁净度检查",
+        )
 
     def test_release_script_parses_before_any_release_action(self):
         """发版脚本有语法错误时，不能等到真发版才发现。"""

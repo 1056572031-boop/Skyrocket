@@ -162,6 +162,31 @@ class TestRunLanes(LaneCase):
         self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
         self.assertIs(signal.getsignal(signal.SIGTERM), before, "the previous handler must be restored")
 
+class TestMergeDurations(LaneCase):
+    def test_delegates_atomic_writes_to_test_runner(self):
+        for index, rows in enumerate((
+                [{"module": "a", "seconds": 1.0, "cases": 2}],
+                [{"module": "b", "seconds": 3.0, "cases": 4}],
+        )):
+            lr.lane_files(index)["durations"].write_text(
+                json.dumps({"modules": rows}), encoding="utf-8")
+        captured = {}
+
+        def shared_writer(path, report):
+            captured["path"] = path
+            captured["report"] = report
+            return "shared writer rejected output"
+
+        with mock.patch.object(runner, "write_durations", side_effect=shared_writer):
+            problem = lr.merge_durations(2, 5.0, str(self.tmp / "merged.json"), {"coverage": True})
+
+        self.assertEqual(problem, "shared writer rejected output")
+        self.assertEqual(captured["report"]["modules"], [
+            {"module": "b", "seconds": 3.0, "cases": 4},
+            {"module": "a", "seconds": 1.0, "cases": 2},
+        ])
+
+
 class TestMain(LaneCase):
     """main() with discovery and lane execution faked; the judge, merge and printing are real."""
 

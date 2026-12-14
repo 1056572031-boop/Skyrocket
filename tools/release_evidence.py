@@ -374,14 +374,23 @@ def bind(root: Path, version: str, limitations: dict[str, list[str]], old_app: P
 
 
 def write_qualification(root: Path, value: dict[str, Any], path: Path,
-                        *, source_override: dict[str, Any] | None = None) -> None:
+                        *, source_override: dict[str, Any] | None = None,
+                        published_identity: tuple[str, int] | None = None,
+                        evidence_source: str | None = None) -> None:
     manifest = evidence.manifest(root, value, path.parent, source_override=source_override)
     manifest_file = path.with_suffix(".manifest.json")
     evidence.atomic_json(manifest_file, manifest)
-    verify_errors = evidence.verify_release_candidate(root, value, path.parent, manifest_file)
+    verify_errors = evidence.verify_release_candidate(root, value, path.parent, manifest_file,
+                                                     published_identity=published_identity,
+                                                     evidence_source=evidence_source,
+                                                     manifest_source=source_override)
     out_dir = evidence_dir(root, value["release_artifacts"]["version"])
     evidence.atomic_json(out_dir / "verify.json", {"errors": verify_errors})
-    evidence.atomic_json(out_dir / "qualify.json", evidence.qualification_report(root, value, path.parent, manifest_file))
+    evidence.atomic_json(out_dir / "qualify.json",
+                         evidence.qualification_report(root, value, path.parent, manifest_file,
+                                                      published_identity=published_identity,
+                                                      evidence_source=evidence_source,
+                                                      manifest_source=source_override))
     if verify_errors:
         raise EvidenceError("正式候选资格核验失败: " + "; ".join(verify_errors))
 
@@ -404,9 +413,25 @@ def complete(root: Path, version: str, limitations: dict[str, list[str]], state:
         fingerprint = frozen_fingerprint
     if frozen:
         value["artifact_fingerprint"]["source"] = frozen_fingerprint
-        source_override = dict(value.get("source", {}))
+        candidate_manifest = evidence.load(manifest_path(root, version))
+        source_override = candidate_manifest.get("source")
+        if (not isinstance(source_override, dict)
+                or source_override.get("fingerprint") != frozen_fingerprint):
+            raise EvidenceError("冻结候选 manifest 来源与候选指纹不一致")
+        roles = value.get("release_artifacts", {}).get("roles", {})
+        manifest_ref = roles.get("ota_manifest", {}) if isinstance(roles, dict) else {}
+        ota_manifest_path = manifest_ref.get("path") if isinstance(manifest_ref, dict) else None
+        if ota_manifest_path:
+            manifest = evidence.load(root / ota_manifest_path)
+            sequence = manifest.get("release_sequence")
+            if manifest.get("version") != version or type(sequence) is not int or sequence < 1:
+                raise EvidenceError("冻结 OTA 清单缺少有效发布序号身份")
+            published_identity = (version, sequence)
+        else:
+            published_identity = None
     else:
         source_override = None
+        published_identity = None
     # Keep the current maintenance snapshot out of the frozen manifest, but use
     # it for receipts and unmapped-change review below.
     directory = evidence_path or evidence_dir(root, version, True)
@@ -424,9 +449,9 @@ def complete(root: Path, version: str, limitations: dict[str, list[str]], state:
     value["unverified_limitations"] = limitations["complete"]
     value["verification_evidence"] += [
         {"command": command_text(read_receipt[1]["argv"]), "exit_code": 0,
-         "receipt": relative_receipt(read_receipt[0], root)},
+         "receipt": relative_receipt(read_receipt[0], root), "source": receipt_fingerprint},
         {"command": command_text(walk_receipt[1]["argv"]), "exit_code": 0,
-         "receipt": relative_receipt(walk_receipt[0], root)},
+         "receipt": relative_receipt(walk_receipt[0], root), "source": receipt_fingerprint},
     ]
     value["acceptance"] = list(value["acceptance"]) + ["发布后独立读回报告有同源执行凭据",
                                                            "装机版走查结果有同源执行凭据"]
@@ -437,7 +462,9 @@ def complete(root: Path, version: str, limitations: dict[str, list[str]], state:
     if out.exists():
         raise EvidenceError(f"不覆盖已有发布后记录: {out.name}")
     evidence.atomic_json(out, value)
-    write_qualification(root, value, out, source_override=source_override)
+    write_qualification(root, value, out, source_override=source_override,
+                        published_identity=published_identity,
+                        evidence_source=frozen_fingerprint if frozen else None)
     release_state.finish(root, state, out, readback, walkthrough, frozen=frozen)
     return out
 

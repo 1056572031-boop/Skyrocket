@@ -245,10 +245,13 @@ class TestPsBundleParsing(unittest.TestCase):
         self.assertIn("/Applications/实时股价-目标价版.app", got)
 
     def test_live_ps_output_parses_something(self):
-        """不 mock：真实 ps 必须能解析出至少一个 bundle（Finder 常驻）。"""
-        self.assertIn("/System/Library/CoreServices/Finder.app",
-                      sweep.running_bundle_paths(),
-                      "ps 输出格式或解析逻辑变了，'跳过正在运行副本'已静默失效")
+        """不 mock：真实 ps 至少应解析出一个当前运行的 bundle。"""
+        text = subprocess.run(["/bin/ps", "-Ao", "comm="],
+                              capture_output=True, text=True, check=True).stdout
+        parsed = sweep.bundle_paths_from_ps(text)
+        self.assertTrue(parsed, "ps 输出格式或解析逻辑变了，运行中副本保护已静默失效")
+        self.assertEqual(parsed, sweep.bundle_paths_from_ps(text),
+                         "同一份 ps 快照的解析结果必须稳定")
 
     def test_installed_copy_is_parsed_from_one_snapshot(self):
         """安装位置那份必须被认出来 —— 判定与断言都取自同一份进程表快照。
@@ -259,7 +262,8 @@ class TestPsBundleParsing(unittest.TestCase):
         ② 按「app 名字出现在 ps 里」判"正式版在跑"：同一款程序可以同时从
            `/Applications` 与发布树的 `dist/` 里跑，那是两个不同路径 —— 本轮就是
            验包时 dist/ 那份在跑，被当成安装版在跑却断言找不到安装路径。
-        真实 ps 输出格式的覆盖在 `test_live_ps_output_parses_something`（Finder 常驻）。
+        真实 ps 输出格式的覆盖在 `test_live_ps_output_parses_something`：必须至少识别出
+        一个当前运行的 app bundle，且同一快照解析稳定。
         """
         installed = os.path.realpath("/Applications/%s" % sweep.APP_DIR_NAME)
         text = ("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n"

@@ -4,7 +4,6 @@
 覆盖 sf_scheduler 的轮询间隔决策：
 1. compute_poll_interval：熔断正常/降级/放量放开 三态映射正确
 2. 未知状态兜底 NORMAL（与拆分前 FloatWindow._poll_interval 行为一致）
-3. instant_poll_interval：熔断关闭时固定高频 0.1s
 """
 import os
 import sys
@@ -13,7 +12,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sf_constants
-from sf_scheduler import compute_poll_interval, instant_poll_interval
+import sf_scheduler
+from sf_scheduler import compute_poll_interval
 from sf_constants import (POLL_DEGRADED, POLL_INTERVAL_DEGRADED,
                           POLL_INTERVAL_NORMAL, POLL_INTERVAL_OPEN,
                           POLL_NORMAL, POLL_OPEN)
@@ -35,15 +35,8 @@ class TestComputePollInterval(unittest.TestCase):
     def test_unknown_state_falls_back_normal(self):
         self.assertEqual(compute_poll_interval(999), POLL_INTERVAL_NORMAL)
 
-
-class TestInstantPollInterval(unittest.TestCase):
-    """poll_backoff 关闭时的固定高频回退值（拆分前 `return 0.1` 分支）。"""
-
-    def test_instant_high_freq(self):
-        self.assertEqual(instant_poll_interval(), 0.1)
-
-    def test_consistency_with_normal(self):
-        self.assertEqual(instant_poll_interval(), POLL_INTERVAL_NORMAL)
+    def test_normal_interval_has_no_duplicate_public_wrapper(self):
+        self.assertFalse(hasattr(sf_scheduler, "instant_poll_interval"))
 
 
 if __name__ == "__main__":

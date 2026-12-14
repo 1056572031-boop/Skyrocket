@@ -301,6 +301,8 @@ def validate(record: dict[str, Any]) -> list[str]:
                 errors.append(f"verification_evidence[{index}] 缺少 command")
             if type(item.get("exit_code")) is not int:
                 errors.append(f"verification_evidence[{index}] exit_code 必须是整数")
+            if "source" in item and (not isinstance(item.get("source"), str) or not item["source"].strip()):
+                errors.append(f"verification_evidence[{index}] source 必须是非空字符串")
     mapping = record.get("acceptance_map")
     if not isinstance(mapping, list) or any(not isinstance(item, dict) for item in mapping):
         errors.append("acceptance_map 必须是对象数组")
@@ -893,7 +895,9 @@ def published_ledger_transition(root: Path, version: str, sequence: int) -> set[
 
 
 def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
-           *, published_identity: tuple[str, int] | None = None) -> list[str]:
+           *, published_identity: tuple[str, int] | None = None,
+           evidence_source: str | None = None,
+           manifest_source: dict[str, Any] | None = None) -> list[str]:
     errors = validate(record)
     if errors:
         return errors
@@ -903,6 +907,12 @@ def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
     except (OSError, ValueError, SyntaxError, TypeError) as exc:
         return [f"源码或影响范围无法核验: {exc}"]
     fingerprint = snapshot["fingerprint"]
+    declared_source = record.get("artifact_fingerprint", {}).get("source")
+    if declared_source != fingerprint and declared_source != evidence_source:
+        errors.append("artifact_fingerprint.source 未绑定当前或冻结源码指纹")
+    receipt_fingerprint = evidence_source or fingerprint
+    if evidence_source is not None and (not isinstance(evidence_source, str) or not evidence_source.strip()):
+        return ["冻结凭据来源指纹无效"]
     unmapped = set(report["unmapped_changes"])
     if published_identity is not None:
         unmapped -= published_ledger_transition(root, *published_identity)
@@ -924,7 +934,11 @@ def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
             errors.append(f"{receipt_ref}: receipt 路径无效: {exc}")
             receipt_cache[receipt_ref] = (base, None, ["执行凭据路径无效"])
             continue
-        reasons = check_receipt(path, fingerprint)
+        item_source = item.get("source", receipt_fingerprint)
+        if item_source not in {receipt_fingerprint, fingerprint}:
+            reasons = ["执行凭据来源不属于冻结候选或当前维护树"]
+        else:
+            reasons = check_receipt(path, item_source)
         try:
             receipt = load(path)
         except (OSError, TypeError, ValueError) as exc:
@@ -949,7 +963,7 @@ def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
         stored = None
         errors.append(f"manifest 无法读取: {exc}")
     try:
-        current = manifest(root, record, base)
+        current = manifest(root, record, base, source_override=manifest_source)
     except (OSError, TypeError, ValueError, KeyError) as exc:
         current = None
         errors.append(f"manifest 无法生成: {exc}")
@@ -970,7 +984,7 @@ def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
     for scenario in scenarios:
         if not isinstance(scenario, dict):
             continue
-        errors.extend(scenario_errors(scenario, fingerprint, base))
+        errors.extend(scenario_errors(scenario, receipt_fingerprint, base))
         status = scenario.get("status")
         if status == "passed":
             references = scenario.get("receipts", [])
@@ -991,7 +1005,9 @@ def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
                     errors.append(f"场景与执行设备不一致: {scenario.get('id')}")
                 if observation.get("artifact_sha256") not in artifact_hashes:
                     errors.append(f"场景产物不属于 manifest: {scenario.get('id')}")
-                if not time_errors(observation.get("observed_at")) and not check_receipt(receipt_path, fingerprint):
+                receipt_source = next((item.get("source", receipt_fingerprint)
+                                       for item in evidence if item.get("receipt") == ref), receipt_fingerprint)
+                if not time_errors(observation.get("observed_at")) and not check_receipt(receipt_path, receipt_source):
                     observed = dt.datetime.fromisoformat(observation["observed_at"])
                     if not (dt.datetime.fromisoformat(result["started_at"]) <= observed <= dt.datetime.fromisoformat(result["ended_at"])):
                         errors.append(f"场景观测不在执行会话时间内: {scenario.get('id')}")
@@ -1011,13 +1027,16 @@ def verify(root: Path, record: dict[str, Any], base: Path, manifest_path: Path,
 
 def verify_release_candidate(root: Path, record: dict[str, Any], base: Path,
                              manifest_path: Path, *,
-                             published_identity: tuple[str, int] | None = None) -> list[str]:
+                             published_identity: tuple[str, int] | None = None,
+                             evidence_source: str | None = None,
+                             manifest_source: dict[str, Any] | None = None) -> list[str]:
     """核验正式候选资格；开发协议通过不等于可以发布。
 
     发布前只要求发布前阶段的真实场景通过，发布后有效场景保持待验证。
     四专项排除与固定 Intel 能力边界不算通过；其余场景全部闭环才可 complete。
     """
-    errors = verify(root, record, base, manifest_path, published_identity=published_identity)
+    errors = verify(root, record, base, manifest_path, published_identity=published_identity,
+                    evidence_source=evidence_source, manifest_source=manifest_source)
     errors.extend(validate_release_policy(record))
     qualification = record.get("release_qualification")
     if record.get("status") != "release_candidate":
@@ -1151,14 +1170,20 @@ def verify_release_candidate(root: Path, record: dict[str, Any], base: Path,
 
 
 def qualification_report(root: Path, record: dict[str, Any], base: Path,
-                         manifest_path: Path) -> dict[str, Any]:
+                         manifest_path: Path, *,
+                         published_identity: tuple[str, int] | None = None,
+                         evidence_source: str | None = None,
+                         manifest_source: dict[str, Any] | None = None) -> dict[str, Any]:
     """生成不带歧义的资格结果；阻塞项保留，不能用异常或空报告代替。"""
     try:
         source = source_snapshot(root)
     except (OSError, ValueError, SyntaxError, TypeError) as exc:
         source = {"error": str(exc)}
     try:
-        errors = verify_release_candidate(root, record, base, manifest_path)
+        errors = verify_release_candidate(root, record, base, manifest_path,
+                                          published_identity=published_identity,
+                                          evidence_source=evidence_source,
+                                          manifest_source=manifest_source)
     except (OSError, ValueError, KeyError, TypeError, SyntaxError) as exc:
         errors = [f"正式资格核验异常: {exc}"]
     qualification = record.get("release_qualification")

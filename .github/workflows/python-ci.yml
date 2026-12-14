@@ -38,6 +38,8 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install --require-hashes -r requirements.lock
+      - name: 安装反馈 Worker 锁定依赖
+        run: npm ci --ignore-scripts --prefix services/feedback-worker
       - name: 依赖锁定一致性与已知漏洞检查
         run: .venv/bin/python tools/dependency_audit.py
       - name: 运行全量回归与覆盖率门禁（offscreen）

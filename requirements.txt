@@ -5,15 +5,13 @@
 # 注意：已从 PyQt5 迁移至 PyQt6（v1.1.0 起），PyQt6/Qt6 为当前主流维护版本。
 # 依赖全部使用 == 精确锁定，保证构建机与运行环境可复现。
 #
-# 2026-10-31 依赖升级（所选版本均为 PyPI 正式版，无 alpha/beta/rc/dev，且均未被 yank）：
-#   PyQt6 6.11.0 -> 6.12.0，PyQt6-Qt6 6.11.2 -> 6.12.0；pyobjc 12.2.2 -> 13.0（8 个包同步）。
-#   pyinstaller 保持 6.22.3；ruff/mypy/coverage 不动，避免 static_gate 的 B 级基线漂移。
-#   代价：PyQt6 6.12 的绑定与 Qt 二进制实测 minos 全部为 14.4（旧 6.11 为 13.0），
-#   StockFloat.spec 的 LSMinimumSystemVersion 已同步 13.0 -> 14.4，macOS 14.3 及以下
-#   不再受支持；tools/verify_macos_compat.py 逐个镜像校验 minos 的门禁会随之改判，必须重跑。
-PyQt6==6.12.0
-PyQt6-Qt6==6.12.0
-PyQt6-sip==13.13.0
+# 2026-12-10 依赖升级（仅采用 PyPI 正式稳定版；排除 alpha/beta/rc/dev/nightly 等预发布版本，且不采用被 yank 的版本）：
+#   PyQt6 6.12.0 -> 6.12.1、PyQt6-Qt6 6.12.0 -> 6.12.1、PyQt6-sip 13.13.0 -> 13.13.1；
+#   Qt 6.12.1 的 226 个 arm64 Mach-O 镜像仍要求最低 macOS 14.4；`StockFloat.spec` 的
+#   `LSMinimumSystemVersion` 保持 14.4，macOS 14.3 及以下不受支持。
+PyQt6==6.12.1
+PyQt6-Qt6==6.12.1
+PyQt6-sip==13.13.1
 pyobjc-core==13.1
 pyobjc-framework-Cocoa==13.1
 pyobjc-framework-Quartz==13.1
@@ -31,12 +29,12 @@ pyobjc-framework-AVFoundation==13.1
 pyobjc-framework-CoreMedia==13.1
 pyobjc-framework-CoreAudio==13.1
 # 测试覆盖率门禁（本地与 CI 共用）
-coverage==7.17.5
+coverage==7.18.0
 # 第一道防线：静态检查闸门 tools/static_gate.py（本地钩子与 CI 共用，需精确锁定；
 # 版本一升，mypy 的推断结论可能变化并让 B 级基线整体漂移 —— 升版本时同步跑
 # `python tools/static_gate.py --update` 复核差值，不要盲目提交新基线）
-ruff==0.17.6
-mypy==2.4.0
+ruff==0.17.7
+mypy==2.4.1
 # 打包仅需（构建机）
 pyinstaller==6.22.3
 macholib==1.16.4

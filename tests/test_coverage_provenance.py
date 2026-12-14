@@ -146,6 +146,14 @@ class ProvenanceCase(SFCase):
                         self.config.write_bytes(original_config)
                         (self.root / "new.py").unlink(missing_ok=True)
 
+    def test_same_run_accepts_interpreter_symlink_alias(self):
+        import copy
+        before = p.snapshot()
+        changed = copy.deepcopy(before)
+        changed["runtime"]["executable"] = str(self.root / "python-alias")
+        changed["runtime"]["executable_real"] = before["runtime"]["executable_real"]
+        p.same_run(before, changed)
+
     def test_root_and_working_directory_are_independently_bound_to_receipt(self):
         import copy
         before = p.snapshot()

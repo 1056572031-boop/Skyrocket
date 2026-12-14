@@ -424,16 +424,12 @@ class MaskPlanPureTest(SFCase):
     """
 
     def test_force_rebuild_at_key_moments(self):
-        self.assertTrue(sf_glass.should_rebuild_glass_mask(184, 224, 184, 224, 0.0, 0.0,
-                                                           force_mask=True))
         self.assertEqual(sf_glass.glass_mask_update_plan(184, 224, 184, 224, 0.0, 0.0,
                                                          force_mask=True), "immediate")
 
     def test_same_size_uses_the_cache(self):
         """≤1px 的中间帧差异不重建 —— 动画/拉伸逐帧微调时这是主要的省开销来源。"""
         last = time.monotonic() - 10.0
-        self.assertFalse(sf_glass.should_rebuild_glass_mask(185, 224, 184, 224, last,
-                                                            time.monotonic()))
         self.assertEqual(sf_glass.glass_mask_update_plan(185, 224, 184, 224,
                                                          time.monotonic(), last), "skip")
 
@@ -442,12 +438,6 @@ class MaskPlanPureTest(SFCase):
         now = time.monotonic()
         self.assertEqual(sf_glass.glass_mask_update_plan(184, 300, 184, 224, now,
                                                          now - 10.0), "pending")
-        # 但"降频重建"那条老契约仍要成立：超节流窗才重建
-        self.assertTrue(sf_glass.should_rebuild_glass_mask(184, 300, 184, 224,
-                                                           now - 10.0, now))
-        self.assertFalse(sf_glass.should_rebuild_glass_mask(
-            184, 300, 184, 224, now, now,
-            throttle=sf_glass.GLASS_MASK_THROTTLE * 10))
 
     def test_first_ever_frame_waits_for_the_throttle(self):
         """没有历史尺寸时：超过节流窗立即建，否则并入下一绘制帧。"""

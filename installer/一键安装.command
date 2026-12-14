@@ -268,17 +268,27 @@ is_app_process() {
     "/bin/zsh "*) _args="${_args#/bin/zsh }" ;;
     "/bin/dash "*) _args="${_args#/bin/dash }" ;;
   esac
-  _head="${_args%%"${2}"/Contents/MacOS/*}"
-  case "$_head" in
+  case "$2" in
+    "Skyrocket.app") _expected="Skyrocket" ;;
+    "实时股价-目标价版.app") _expected="StockFloatTargetPrice" ;;
+    *) return 1 ;;
+  esac
+  _suffix="/$2/Contents/MacOS/$_expected"
+  case "$_args" in
+    *"$_suffix"*) _prefix="${_args%%"$_suffix"*}" ;;
+    *) return 1 ;;
+  esac
+  case "$_prefix" in
     /*) ;;
     *) return 1 ;;
   esac
-  case "$_head" in
+  case "$_prefix" in
     *" /"*|*" -"[A-Za-z]*) return 1 ;;
   esac
+  _candidate="$_prefix/$2/Contents/MacOS/$_expected"
+  [ -x "$_candidate" ] || return 1
   return 0
 }
-
 running_app_pids() {
   _found=""
   for _name in $APP_NAMES; do

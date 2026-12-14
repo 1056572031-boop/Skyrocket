@@ -50,7 +50,10 @@ import sf_ui_render
 import sf_universe
 import sf_update
 import stock_float_window as m
-from tests._base import SFCase, fixed_clock, wait_for
+try:
+    from _base import MinuteLoopClock, SFCase, fixed_clock, wait_for
+except ImportError:
+    from tests._base import MinuteLoopClock, SFCase, fixed_clock, wait_for
 from tests.test_coverage_window_diagnostics import DiagnosticsBranchCase
 
 _APP = None
@@ -80,23 +83,6 @@ RETRY_WINDOW_CLOSED = 0   # 快速重试窗口"关着"= 剩余次数为零（断
 
 class _LoopStop(Exception):
     """结果喂完就从循环里退出来，末态正好停在这一次转移上。"""
-
-
-class _Clock:
-    """按循环自己请求的睡眠量前进的虚拟时钟（AGENTS §6 第 13 条）。"""
-
-    def __init__(self):
-        self.t = 1000.0        # 起点非零：QuoteLoopSchedule.last 初值是 0
-        self.stopped = False
-
-    def monotonic(self):
-        return self.t
-
-    def sleep(self, sec):
-        if self.stopped:
-            return False
-        self.t += float(sec)
-        return True
 
 
 class PayloadCase(DiagnosticsBranchCase):
@@ -701,7 +687,8 @@ class LoopInstrumentCase(SFCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _drive_minute_loop(self, results, base_interval=1.0):
-        clk = _Clock()
+        """驱动状态留痕；调度间隔由 test_v130 与恢复节奏套件覆盖。"""
+        clk = MinuteLoopClock()
         state = {"n": 0}
 
         def fake_fetch():

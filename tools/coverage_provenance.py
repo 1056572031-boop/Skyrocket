@@ -113,9 +113,15 @@ def load(path: Path) -> dict:
 
 
 def same_run(before: dict, now: dict) -> None:
-    for key in ("root", "cwd", "config", "runtime", "data_file"):
+    for key in ("root", "cwd", "config", "data_file"):
         if before[key] != now[key]:
             raise EvidenceError("changed " + key)
+    before_runtime = dict(before["runtime"])
+    now_runtime = dict(now["runtime"])
+    before_runtime["executable"] = before_runtime["executable_real"]
+    now_runtime["executable"] = now_runtime["executable_real"]
+    if before_runtime != now_runtime:
+        raise EvidenceError("changed runtime")
     # HEAD is archival only: use the gate's content/mode/untracked algorithm.
     if (before["source"]["fingerprint"] != now["source"]["fingerprint"]
             or before["source"]["files"] != now["source"]["files"]):

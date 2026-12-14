@@ -49,6 +49,12 @@ STAMP_REL = os.path.join("build", ".gate_stamp")
 # 会被 PyInstaller 收进包里、或被关卡自己读进判据的文件后缀。
 BUILD_INPUT_SUFFIXES = (".py", ".sh", ".spec", ".command", ".otf", ".ttf",
                         ".yml", ".yaml", ".icns", ".swift")
+WORKER_SOURCE_PREFIXES = ("services/feedback-worker/src/", "services/download-analytics/src/")
+WORKER_TEST_PREFIXES = ("services/feedback-worker/tests/", "services/download-analytics/tests/")
+WORKER_CONFIG_PATHS = (
+    "services/feedback-worker/package.json", "services/feedback-worker/package-lock.json",
+    "services/download-analytics/package.json", "services/download-analytics/package-lock.json",
+)
 BUILD_INPUT_NAMES = ("requirements.txt", "requirements.lock", "NOTICE.md", "README.md",
                      "INSTALL.md", "SECURITY.md", "LICENSE", ".coveragerc",
                      "static_gate_baseline.json", "test_discipline_baseline.json",
@@ -92,7 +98,7 @@ def git_head(cwd: str = PROJ) -> str:
 
 
 def build_input_paths(cwd: str) -> list[str]:
-    """进入指纹范围的相对路径：已跟踪 ∪ 未跟踪且未被忽略，且落在构建输入名单内。"""
+    """进入指纹范围的相对路径：构建、门禁与两项 Worker 的受控源码/依赖输入。"""
     out = _git(["ls-files", "-c", "-o", "--exclude-standard", "-z"], cwd)
     if out == NO_GIT:
         return []
@@ -101,7 +107,10 @@ def build_input_paths(cwd: str) -> list[str]:
         if not raw:
             continue
         if raw.endswith(BUILD_INPUT_SUFFIXES) or \
-           os.path.basename(raw) in BUILD_INPUT_NAMES:
+           os.path.basename(raw) in BUILD_INPUT_NAMES or \
+           raw.startswith(WORKER_SOURCE_PREFIXES) and raw.endswith(".mjs") or \
+           raw.startswith(WORKER_TEST_PREFIXES) and raw.endswith(".test.mjs") or \
+           raw in WORKER_CONFIG_PATHS:
             paths.append(raw)
     return sorted(set(paths))
 
@@ -115,9 +124,11 @@ def file_token(path: str) -> str:
     if os.path.islink(path):
         try:
             target = os.readlink(path)
+            resolved = os.path.realpath(path)
+            target_token = file_token(resolved) if os.path.exists(resolved) else "missing"
         except OSError:
-            target = "?"
-        return "link:" + target
+            target, target_token = "?", "unreadable"
+        return "link:" + target + ":" + target_token
     try:
         with open(path, "rb") as f:
             digest = hashlib.sha256(f.read()).hexdigest()

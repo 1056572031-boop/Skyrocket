@@ -26,6 +26,8 @@ import time
 from pathlib import Path
 from typing import TextIO
 
+import test_runner
+
 ROOT = Path(__file__).resolve().parent.parent
 LANES_DIR = ROOT / "build" / "lanes"
 WEIGHTS_FILE = Path(__file__).with_name("lane_weights.json")
@@ -318,15 +320,7 @@ def merge_durations(plan_len: int, wall: float, out: str, extra: dict) -> str:
               "case_seconds": round(sum(seconds.values()), 3), "lanes": extra,
               "modules": [{"module": m, "seconds": round(s, 3), "cases": cases[m]}
                           for m, s in sorted(seconds.items(), key=lambda kv: (-kv[1], kv[0]))]}
-    try:
-        target = Path(out)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temp = target.with_name(".durations-lanes.tmp")
-        temp.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(temp, target)
-        return ""
-    except OSError as exc:
-        return "%s: %s" % (type(exc).__name__, exc)
+    return test_runner.write_durations(out, report)
 
 def _judge_checks(tmp: Path) -> dict[str, bool]:
     """judge 的判红规则逐条喂合成结果：该红的必须红、该绿的必须绿、数据红线必须压过失败。"""

@@ -205,7 +205,8 @@ class TestReleaseEvidence(SFCase):
             with patch.object(tool.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout='[{"headSha":"sha","status":"completed","conclusion":"success"},{"headSha":"other"}]', stderr="")):
                 self.assertEqual(1, len(tool.gh_runs("r/o", "sha")))
 
-    def complete_in(self, label=None, *, frozen=False, source_fp="fp", current_fp=None):
+    def complete_in(self, label=None, *, frozen=False, source_fp="fp", current_fp=None,
+                    manifest_data=None, include_manifest=True, candidate_source=None):
         """Run complete() against a minimal repo; returns (output path, record)."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -222,7 +223,16 @@ class TestReleaseEvidence(SFCase):
                            "unverified_limitations": ["fixture"],
                            "artifact_fingerprint": {"source": source_fp, "artifacts": []},
                            "status": "release_candidate"})
+            if include_manifest:
+                manifest = root / "build" / "update_assets" / f"V{self.version}" / "Skyrocket-update.json"
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                manifest.write_text(json.dumps(manifest_data or {
+                    "version": self.version, "release_sequence": 1}), encoding="utf-8")
+                record["release_artifacts"] = {"version": self.version,
+                                                "roles": {"ota_manifest": {"path": manifest.relative_to(root).as_posix()}}}
             quality.atomic_json(tool.record_path(root, self.version), record)
+            quality.atomic_json(tool.manifest_path(root, self.version), {
+                "source": candidate_source or {"fingerprint": source_fp}})
             evidence_dir = root / "complete-evidence"
             read = self.receipt(evidence_dir / "0", "python readback.json", source_fp)
             walk = self.receipt(evidence_dir / "1", "python click.json", source_fp)
@@ -230,12 +240,20 @@ class TestReleaseEvidence(SFCase):
             state.write_text("{}", encoding="utf-8")
             current_fp = current_fp or source_fp
             with patch.object(quality, "source_snapshot", return_value={"fingerprint": current_fp}), \
-                    patch.object(tool, "write_qualification"), \
+                    patch.object(tool, "write_qualification") as write_qualification, \
                     patch.object(tool.release_state, "finish"), \
                     patch.object(tool, "pick_receipt_contains", side_effect=[read, walk]):
                 out = tool.complete(root, self.version, self.limitations(), state,
                                     root / "readback.json", root / "click.json", evidence_dir, label,
                                     frozen=frozen)
+            self.assertEqual((self.version, 1) if frozen and include_manifest else None,
+                             write_qualification.call_args.kwargs["published_identity"])
+            self.assertEqual(source_fp if frozen else None,
+                             write_qualification.call_args.kwargs["evidence_source"])
+            self.assertEqual({"fingerprint": source_fp} if frozen else None,
+                             write_qualification.call_args.kwargs["source_override"])
+            self.assertEqual([current_fp, current_fp],
+                             [item["source"] for item in quality.load(out)["verification_evidence"][-2:]])
             self.assertTrue(out.exists())
             return out, quality.load(out)
 
@@ -243,6 +261,20 @@ class TestReleaseEvidence(SFCase):
         out, record = self.complete_in(frozen=True, source_fp="fp", current_fp="maintenance", label="frozen")
         self.assertEqual(out.name, f"quality-v{self.version}-complete.json")
         self.assertEqual("complete", record["release_qualification"]["stage"])
+
+    def test_complete_rejects_mismatched_frozen_candidate_source(self):
+        with self.assertRaisesRegex(tool.EvidenceError, "冻结候选 manifest 来源与候选指纹不一致"):
+            self.complete_in(frozen=True, candidate_source={"fingerprint": "other"})
+
+    def test_complete_without_frozen_ota_role_does_not_claim_identity(self):
+        self.complete_in(frozen=True, include_manifest=False)
+
+    def test_complete_rejects_invalid_frozen_ota_identity(self):
+        for manifest in ({"version": "0.0.0", "release_sequence": 1},
+                         {"version": self.version, "release_sequence": 0}):
+            with self.subTest(manifest=manifest):
+                with self.assertRaisesRegex(tool.EvidenceError, "冻结 OTA 清单缺少有效发布序号身份"):
+                    self.complete_in(frozen=True, manifest_data=manifest)
 
     def test_complete_and_write_qualification(self):
         out, record = self.complete_in()

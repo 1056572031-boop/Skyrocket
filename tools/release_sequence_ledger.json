@@ -32,8 +32,17 @@
       "sequence": 4,
       "version": "1.4.123",
       "stage": "beta",
-      "status": "allocated",
+      "status": "published",
       "allocated_at": "2026-12-05T13:20:49Z",
+      "notes": "",
+      "skip_reason": null
+    },
+    {
+      "sequence": 5,
+      "version": "1.4.124",
+      "stage": "beta",
+      "status": "allocated",
+      "allocated_at": "2026-12-14T16:47:16Z",
       "notes": "",
       "skip_reason": null
     }

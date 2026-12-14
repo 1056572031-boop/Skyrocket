@@ -28,17 +28,27 @@ from tools import release_resume  # noqa: E402
 from tools import release_state  # noqa: E402
 
 
-PRODUCTION_BUILD_RELEASE_SHA256 = "8002b7d89a2c93328818428f9bb8b60f841fef2b4067062381705f57906ddc23"
+PRODUCTION_BUILD_RELEASE_SHA256 = "20fccf9beda53ee8d3b4913c23096e14fb54029dbe382584258975929c87915d"
 
 
-def _ignore_copy(_directory: str, names: list[str]) -> set[str]:
-    # .qoder（并行工作树，可达数百 MB）与 dist（打包产物）都不进版本库、夹具也不用；
-    # 带上它们时满载回归下复制 + git add + 清理会超过单用例 60 秒上限（2026-11-30 两轮实测）。
-    ignored = {".git", ".venv", "build", "dist", "outputs", ".qoder", "__pycache__", "node_modules", ".wrangler"}
-    return ignored.intersection(names)
+def _ignore_copy(directory: str, names: list[str]) -> set[str]:
+    # 只复制可再生运行态之外的源码与证据；tracked outputs/ 必须保留，不能用整目录排除历史归档。
+    ignored = {".git", ".venv", "build", "dist", ".qoder", "__pycache__", "node_modules", ".wrangler"}
+    result = ignored.intersection(names)
+    if Path(directory).name == "outputs":
+        result.update(name for name in names if name in {"todo-runs"} or name.startswith("config-incident-preservation-"))
+    return result
 
 
 class ReleaseFlowE2E(SFCase):
+    def test_copy_ignore_preserves_tracked_release_evidence_and_locks(self):
+        self.assertNotIn("outputs", _ignore_copy(".", ["outputs"]))
+        self.assertNotIn("requirements.lock", _ignore_copy(".", ["requirements.lock"]))
+        self.assertNotIn("package-lock.json", _ignore_copy("services/feedback-worker", ["package-lock.json"]))
+        self.assertIn("todo-runs", _ignore_copy("outputs", ["todo-runs"]))
+        self.assertIn("config-incident-preservation-20990101", _ignore_copy(
+            "outputs", ["config-incident-preservation-20990101"]))
+
     """Exercise the existing release functions without external release actions."""
 
     def setUp(self) -> None:

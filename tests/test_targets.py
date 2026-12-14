@@ -27,9 +27,18 @@ class TestValidate(unittest.TestCase):
     def test_bad_direction(self):
         self.assertFalse(targets.validate_alert("up", 1500)[0])
     def test_bad_target(self):
-        self.assertFalse(targets.validate_alert(TARGET_DIR_ABOVE, "x")[0])
-        self.assertFalse(targets.validate_alert(TARGET_DIR_ABOVE, -1)[0])
-        self.assertFalse(targets.validate_alert(TARGET_DIR_ABOVE, 0)[0])
+        self.assertEqual(targets.validate_alert(TARGET_DIR_ABOVE, "x"),
+                         (False, "target 不是合法数字"))
+        self.assertEqual(targets.validate_alert(TARGET_DIR_ABOVE, float("nan")),
+                         (False, "target 不是有限数字"))
+        self.assertEqual(targets.validate_alert(TARGET_DIR_ABOVE, float("inf")),
+                         (False, "target 不是有限数字"))
+        self.assertEqual(targets.validate_alert(TARGET_DIR_ABOVE, -1),
+                         (False, "target 必须大于 0"))
+        self.assertEqual(targets.validate_alert(TARGET_DIR_ABOVE, 0),
+                         (False, "target 必须大于 0"))
+        self.assertEqual(targets.validate_alert(TARGET_DIR_ABOVE, True),
+                         (False, "target 不是合法数字"))
 
 
 class TestCross(unittest.TestCase):
@@ -447,6 +456,7 @@ class TestCorruptAlerts(unittest.TestCase):
             {"direction": TARGET_DIR_ABOVE, "target": -5.0, "session_date": "2026-09-07"},
             {"direction": TARGET_DIR_ABOVE, "target": 12.0, "session_date": "2026-02-30"},
             {"direction": TARGET_DIR_ABOVE, "target": float("nan"), "session_date": "2026-09-07"},
+            {"direction": TARGET_DIR_ABOVE, "target": True, "session_date": "2026-09-07"},
             "not a dict", None,
             self._good(),
         ]

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch  # discipline-ok(R5): network and subprocess seams are required for offline release evidence tests
+from unittest.mock import ANY, patch  # discipline-ok(R5): network and subprocess seams are required for offline release evidence tests
 
 from tests._base import SFCase
 
@@ -39,6 +39,23 @@ class ArchiveLabelRule(SFCase):
 
 
 class PublicReleaseCase(SFCase):
+    def test_snapshot_dependency_install_uses_locked_worker_dependencies(self):
+        snapshot = self.root / "snapshot"
+        worker = snapshot / "services" / "feedback-worker"
+        worker.mkdir(parents=True)
+        (worker / "package.json").write_text("{}\n", encoding="utf-8")
+        (worker / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        with patch.object(public.subprocess, "run") as run:
+            public.install_snapshot_node_dependencies(snapshot)
+        run.assert_called_once_with(
+            ["npm", "ci", "--ignore-scripts"],
+            cwd=worker,
+            env=ANY,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
     def test_current_document_resource_checks_match_the_documents_before_packaging(self):
         import release_feature_check as features
 
@@ -460,6 +477,7 @@ class PublicReleaseCase(SFCase):
 
     def test_export_excludes_internal_pointer_guard_tests(self):
         self.assertTrue(public.export_excluded("tests/test_agents_pointers.py"))
+        self.assertTrue(public.export_excluded("tests/test_reads_overview.py"))
 
     def test_history_audit_tolerates_pointer_guard_test_published_before_it_was_excluded(self):
         # v1.4.111 的公开快照带出过 tests/test_agents_pointers.py，它留在公开历史里。

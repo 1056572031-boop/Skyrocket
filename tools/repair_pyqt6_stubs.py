@@ -26,8 +26,9 @@
   - 修复失败时闸门必须失败（沿用本闸门"检查器跑不起来＝不通过"的规矩）。
 
 用法：
-    .venv/bin/python tools/repair_pyqt6_stubs.py          # 检查并按需修复
-    .venv/bin/python tools/repair_pyqt6_stubs.py --check   # 只报告，不写盘
+    .venv/bin/python tools/repair_pyqt6_stubs.py          # 只读检查（默认）
+    .venv/bin/python tools/repair_pyqt6_stubs.py --check   # 只读检查（显式）
+    .venv/bin/python tools/repair_pyqt6_stubs.py --apply   # 显式修复存根环境
 退出码：0 = 存根可用（已修或本来就合法）；1 = 仍有问题，闸门应失败。
 """
 from __future__ import annotations
@@ -112,14 +113,18 @@ def repair_file(path: pathlib.Path, *, write: bool) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true", help="只报告，不写盘")
+    ap.add_argument("--check", action="store_true", help="只报告，不写盘（默认行为）")
+    ap.add_argument("--apply", action="store_true", help="显式写入 PyQt6 存根修复")
     args = ap.parse_args()
+    if args.check and args.apply:
+        ap.error("--check 与 --apply 不能同时使用")
 
     root = pyqt6_stub_dir()
+    write = args.apply
     total = 0
     bad = 0
     for path in sorted(root.rglob("*.pyi")):
-        r = repair_file(path, write=not args.check)
+        r = repair_file(path, write=write)
         if r < 0:
             bad += 1
         else:
@@ -133,8 +138,12 @@ def main() -> int:
         except SyntaxError as exc:
             remaining.append("%s(line %s: %s)" % (path.name, exc.lineno, exc.msg))
 
-    if args.check:
-        print("检查：%s 下待修 %d 处，仍非法 %d 个文件" % (root, total, len(remaining)))
+    if not args.apply:
+        if bad or remaining:
+            print("!! 存根仍不可被 mypy 解析：%s" % ("; ".join(remaining) or "见上方逐条"))
+        else:
+            print("PyQt6 存根可解析（未写盘，文件 %s）" % root)
+        print("检查：%s 下待修 %d 处，仍非法 %d 个文件（未写盘）" % (root, total, len(remaining)))
         return 1 if remaining or bad else 0
     if bad or remaining:
         print("!! 存根仍不可被 mypy 解析：%s" % ("; ".join(remaining) or "见上方逐条"))

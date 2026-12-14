@@ -132,6 +132,63 @@ class TestStampLifecycle(_Repo):
         self.assertIn("不认识参数", result.stdout + result.stderr)
 
 
+    def test_worker_mjs_edits_and_additions_invalidate_stamp(self):
+        worker = "services/feedback-worker/src/index.mjs"
+        self.write(worker, "export const value = 1\n")
+        self.write("services/feedback-worker/package.json", '{"scripts":{"test":"node --test"}}\n')
+        self.git("add", worker, "services/feedback-worker/package.json")
+        self.git("commit", "-qm", "worker")
+        G.write_stamp(self.repo)
+        self.write(worker, "export const value = 2\n")
+        usable, why = self.ok()
+        self.assertFalse(usable, "Worker .mjs 改动必须使关卡戳失效：%s" % why)
+        G.write_stamp(self.repo)
+        self.write("services/download-analytics/src/new-worker.mjs", "export default null\n")
+        usable, why = self.ok()
+        self.assertFalse(usable, "新增未跟踪 Worker .mjs 必须使关卡戳失效：%s" % why)
+        G.write_stamp(self.repo)
+        self.write("services/feedback-worker/tests/changed.test.mjs", "test\n")
+        self.git("add", "services/feedback-worker/tests/changed.test.mjs")
+        self.git("commit", "-qm", "worker tests")
+        G.write_stamp(self.repo)
+        self.write("services/feedback-worker/tests/changed.test.mjs", "changed\n")
+        self.assertFalse(self.ok()[0])
+        G.write_stamp(self.repo)
+        self.write("services/download-analytics/tests/changed.test.mjs", "test\n")
+        self.git("add", "services/download-analytics/tests/changed.test.mjs")
+        self.git("commit", "-qm", "download tests")
+        G.write_stamp(self.repo)
+        (pathlib.Path(self.repo) / "services/download-analytics/tests/changed.test.mjs").unlink()
+        self.assertFalse(self.ok()[0])
+
+    def test_worker_non_source_paths_are_not_fingerprint_inputs(self):
+        self.write("services/feedback-worker/tests/receiver.test.mjs", "ignored\n")
+        self.write("services/download-analytics/history/old.mjs", "ignored\n")
+        self.write("services/feedback-worker/deploy-pages.mjs", "ignored\n")
+        self.write("services/feedback-worker/node_modules/pkg/index.mjs", "ignored\n")
+        self.write("services/download-analytics/.wrangler/cache/state.mjs", "ignored\n")
+        self.write("services/download-analytics/dist/bundle.mjs", "ignored\n")
+        paths = G.build_input_paths(self.repo)
+        for path in ("services/feedback-worker/tests/receiver.test.mjs",
+                     "services/download-analytics/history/old.mjs",
+                     "services/feedback-worker/deploy-pages.mjs",
+                     "services/feedback-worker/node_modules/pkg/index.mjs",
+                     "services/download-analytics/.wrangler/cache/state.mjs",
+                     "services/download-analytics/dist/bundle.mjs"):
+            expected = path.endswith("tests/receiver.test.mjs")
+            self.assertEqual(path in paths, expected)
+
+        target = os.path.join(self.repo, "target.py")
+        link = os.path.join(self.repo, "linked.py")
+        self.write("target.py", "X = 1\n")
+        os.symlink("target.py", link)
+        self.git("add", "target.py", "linked.py")
+        self.git("commit", "-qm", "link")
+        G.write_stamp(self.repo)
+        self.write("target.py", "X = 2\n")
+        usable, why = self.ok()
+        self.assertFalse(usable, "符号链接目标内容变化必须使指纹过期：%s" % why)
+
 class TestFingerprintScope(_Repo):
     """判据范围：会进包的东西都算，纯文字交付物都不算。"""
 
@@ -210,6 +267,12 @@ class TestStampCannotLie(_Repo):
         with mock.patch("builtins.open", side_effect=OSError("denied")):
             self.assertEqual(G.file_token(os.path.join(self.repo, "a.py")), "unreadable")
 
+    def test_symlink_read_failure_is_an_unreadable_token(self):
+        path = os.path.join(self.repo, "a.py")
+        with mock.patch.object(G.os.path, "islink", return_value=True), \
+                mock.patch.object(G.os, "readlink", side_effect=OSError("link gone")):
+            self.assertEqual(G.file_token(path), "link:?:unreadable")
+
     def test_non_object_stamp_is_not_usable(self):
         G.write_stamp(self.repo)
         self.write("build/.gate_stamp", "[]")
@@ -217,6 +280,8 @@ class TestStampCannotLie(_Repo):
         usable, why = self.ok()
         self.assertFalse(usable)
         self.assertIn("没有关卡时间戳", why)
+
+
 
     def test_read_stamp_invalid_json_returns_none(self):
         self.write("build/.gate_stamp", "{broken")

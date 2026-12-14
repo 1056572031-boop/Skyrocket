@@ -953,21 +953,33 @@ class UpdateFlowPortTests(SFCase):
         target.set_update_prompt_dialog.assert_not_called()
         target.begin_update_download.assert_not_called()
 
-    def test_modern_success_clears_retry_and_records_latest_result(self):
+    def test_modern_success_delegates_to_port_after_protocol_routing(self):
         import stock_float_window as window_module
-        flow = mock.Mock()
+        decision = object()
         port = SimpleNamespace(accepts_check=mock.Mock(return_value=True),
-                               finish_update_check=mock.Mock(return_value=False), _flow=flow)
-        timer = mock.Mock()
-        target = SimpleNamespace(_update_port=port, _update_check_aborted=False,
-                                 _update_failure_count=2, _update_retry_timer=timer,
-                                 _update_last_check_at=0.0, _quitting=False)
+                               handle_modern_check_result=mock.Mock(return_value=decision))
+        target = SimpleNamespace(_update_port=port, _update_check_aborted=False)
         update = SimpleNamespace(release_sequence=3, version="fixture", stage="beta")
-        window_module.FloatWindow._handle_update_check(target, False, update, None)  # discipline-ok(R5): actual queued response
-        self.assertEqual(target._update_failure_count, 0)  # discipline-ok(R5): diagnostic state
-        timer.stop.assert_called_once_with()
-        self.assertEqual(target._update_last_result["outcome"], "new")  # discipline-ok(R5): diagnostic state
-        self.assertEqual(target._update_last_result["remote_version"], "fixture")  # discipline-ok(R5): diagnostic state
+        result = window_module.FloatWindow._handle_update_check(target, False, update, None)  # discipline-ok(R5): actual queued response
+        self.assertIs(result, decision)
+        port.handle_modern_check_result.assert_called_once_with(update, False, aborted=False)
+
+    def test_port_handles_modern_check_result_after_window_protocol_router(self):
+        import stock_float_window as window_module
+        port = object.__new__(window_module._UpdateFlowPort)  # discipline-ok(R5): isolated real adapter contract
+        owner = SimpleNamespace()
+        flow = mock.Mock()
+        decision = object()
+        flow.on_manifest_verified.return_value = decision
+        controls = SimpleNamespace(finish_update_check=mock.Mock(return_value=True))
+        vars(port).update(_owner=owner, _controls=controls, _flow=flow)
+        update = SimpleNamespace(release_sequence=3)
+        with mock.patch.object(_peek(window_module, "_UPDATE_FLOW"), "record_checked") as recorded:
+            result = port.handle_modern_check_result(update, False, aborted=False)
+        self.assertIs(result, decision)
+        controls.finish_update_check.assert_called_once_with(False)
+        recorded.assert_called_once_with(owner, True, update, None)
+        flow.on_manifest_verified.assert_called_once_with(update, automatic=False)
 
     def test_beta_stage_is_visible_in_all_modern_prompts(self):
         import sf_update
@@ -1053,7 +1065,7 @@ class UpdateFlowPortTests(SFCase):
         decision = SimpleNamespace(state=PolicyState.FORCE_READY)
         flow.on_first_frame_ready.return_value = decision
         port = SimpleNamespace(accepts_check=mock.Mock(return_value=False),
-                               finish_update_check=mock.Mock(return_value=True),
+                               handle_modern_check_result=mock.Mock(return_value=True),
                                handle_prompt_answer=mock.Mock(),
                                accepts_progress=mock.Mock(return_value=False),
                                on_download_finished=mock.Mock(return_value=True), _flow=flow)
@@ -1064,7 +1076,7 @@ class UpdateFlowPortTests(SFCase):
         flow.on_manifest_verified.assert_not_called()
         port.accepts_check.return_value = True
         api._handle_update_check(target, False, update, None, "current")  # discipline-ok(R5): modern check entry
-        flow.on_manifest_verified.assert_called_once_with(update, automatic=False)
+        port.handle_modern_check_result.assert_called_once_with(update, False, aborted=False)
         api._handle_update_prompt_answer(target, "立即更新")  # discipline-ok(R5): actual button queue entry
         port.handle_prompt_answer.assert_called_once_with("立即更新")
         api._cancel_update_download(target)  # discipline-ok(R5): cancellation queue entry

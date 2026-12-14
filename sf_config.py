@@ -4,7 +4,6 @@
 import fcntl
 import functools
 import json
-import math
 import os
 import re
 import stat
@@ -768,6 +767,7 @@ def load_alerts(code=None):
     写入盖章成别的 code —— 原股目标价就此丢失。
     与 load_config 的 5 元组契约互不干扰（load_config 签名不变）。"""
     from sf_constants import TARGET_DIR_ABOVE, TARGET_DIR_BELOW
+    from targets import _positive_finite_number
     global _untrusted_config_path
     if _untrusted_config_path == CONFIG_PATH:
         log_line("配置读取失败，暂停加载目标价；恢复后请重新启动", "WARNING")
@@ -813,10 +813,11 @@ def load_alerts(code=None):
         if isinstance(t, bool) or not isinstance(t, (int, float)):
             log_line("load_alerts：跳过 target 类型非法条目 %r" % (a,), "WARNING")
             continue
-        t = float(t)
-        if t != t or t in (float("inf"), float("-inf")) or t <= 0:
+        normalized = _positive_finite_number(t)
+        if normalized is None:
             log_line("load_alerts：跳过 target 非正/非有限条目 %r" % (a,), "WARNING")
             continue
+        t = normalized
         # session_date 是目标价的"归属交易日"，也是到期/非交易日清空的依据；
         # 缺了就无从判断这条何时失效，只能丢弃。
         if not str(a.get("session_date") or "").strip():
@@ -986,16 +987,17 @@ def alerts_revision(code=None):
 def revision_has_targets(revision):
     """Return whether a per-stock revision contains an effective target entry."""
     from sf_constants import TARGET_DIR_ABOVE, TARGET_DIR_BELOW
+    from targets import _positive_finite_number
     if not isinstance(revision, tuple) or len(revision) != 3:
         return False
     for encoded in revision[2]:
         try:
             alert = json.loads(encoded)
-            target = float(alert.get("target"))
+            target = _positive_finite_number(alert.get("target"))
         except (AttributeError, TypeError, ValueError, json.JSONDecodeError):
             continue
         if (alert.get("direction") in (TARGET_DIR_ABOVE, TARGET_DIR_BELOW) and
-                math.isfinite(target) and target > 0 and
+                target is not None and
                 str(alert.get("session_date") or "").strip()):
             return True
     return False

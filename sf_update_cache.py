@@ -332,9 +332,15 @@ def _inside_root(path: Path, root: Path) -> bool:
         return False
 
 
-def _file_matches(path, expected_size, expected_sha256):
+def _file_matches(path: Path, expected_size: int, expected_sha256: str) -> bool:
+    if path.is_symlink():
+        return False
+    return file_matches(path, expected_size, expected_sha256)
+
+
+def file_matches(path: Path, expected_size: int, expected_sha256: str) -> bool:
     try:
-        if path.is_symlink() or path.stat().st_size != expected_size:
+        if path.stat().st_size != expected_size:
             return False
         digest = hashlib.sha256()
         with path.open("rb") as source:

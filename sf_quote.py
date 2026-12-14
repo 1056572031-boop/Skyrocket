@@ -40,7 +40,6 @@ import re
 import sys
 import threading
 import time
-import unicodedata
 import urllib.request, urllib.parse
 from zoneinfo import ZoneInfo
 from sf_constants import (CONFIG_PATH, EASTMONEY_SEARCH_URL, EASTMONEY_TOKEN_DEFAULT,
@@ -60,6 +59,7 @@ from sf_utils import market_prefix, normalize_code
 from sf_calendar import is_holiday
 # v1.3.66：本地股票字典（全 A 代码/名称表）。导入即注册，搜索时先查它。
 import sf_universe as universe
+from sf_universe import fold_name
 
 _LAST_QUOTE_SOURCE = None     # 最近一次成功行情来源："tencent"/"sina"
 
@@ -1392,7 +1392,7 @@ def search_stocks(keyword):
     # 搜索输入统一去掉所有 Unicode 空白并折叠英文字母大小写。这样用户粘贴
     # " sh 600519 "、输入带换行的证券名称时，本地字典、网络请求和缓存使用
     # 同一个查询键，避免同义输入重复发请求或走不同的匹配路径。
-    kw = _normalize_search_keyword(keyword)
+    kw = fold_name(keyword)
     if not kw:
         return []                       # v1.2.69：空关键词直接不请求，避免无效网络调用
     # v1.3.65：结果缓存 —— 同一关键词短期重复搜索直接命中，0 网络往返。
@@ -1543,11 +1543,6 @@ def search_by_digits(digits, prefer=""):
             add(code, name)
     out.sort(key=lambda row: not row[0].startswith(prefer))     # 稳定排序：同前缀的提到前面
     return out[:SEARCH_MAX_RESULTS]
-
-
-def _normalize_search_keyword(keyword):
-    """归一化搜索词：兼容全角输入、大小写和粘贴的任意空白。"""
-    return "".join(unicodedata.normalize("NFKC", str(keyword or "")).split()).casefold()
 
 
 def _eastmoney_bj_worker(kw, count, box):

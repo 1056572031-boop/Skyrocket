@@ -59,6 +59,11 @@ class BundleConfigReadbackCase(SFCase):
             loader.find_spec("sf_not_in_bundle")
         self.assertIsNone(loader.find_spec("json"))
 
+    def test_loader_accepts_targets_dependency_from_the_bundle(self):
+        loader = bundle.BundleModules(mock.Mock(toc={"targets": None}))
+        spec = loader.find_spec("targets")
+        self.assertIs(spec.loader, loader)
+
     def test_probe_rejects_non_private_config_or_preloaded_product(self):
         with self.assertRaisesRegex(ValueError, "私有临时"):
             bundle.probe(Path("unused.app"), Path("/Applications/user-config.json"))

@@ -28,7 +28,7 @@ from sf_http import (ResponseCancelledError, ResponseDeadlineError, ResponsePoli
                      safe_urlopen)
 
 from sf_update_cache import (UpdateCache, UpdateCacheBusyError, UpdateCacheError,
-                             UpdateCacheSpaceError)
+                             UpdateCacheSpaceError, file_matches as _file_matches)
 from sf_constants import (APP_DISPLAY_NAME, APP_VERSION,
                           BUNDLE_ID, STAGING_PRUNE_GRACE_SEC,
                           STAGING_HELPER_GRACE_SEC, UPDATE_ARCHIVE_MAX_BYTES,
@@ -379,22 +379,6 @@ def _check_for_update(current_version, attempts, *, sequence_aware=False):
                      archive_size=info.archive_size, manifest_sha256=hashlib.sha256(raw).hexdigest(),
                      newer=newer)
     return info if sequence_aware or newer else None
-
-
-def _file_matches(path, expected_size, expected_sha256):
-    try:
-        if path.stat().st_size != expected_size:
-            return False
-        digest = hashlib.sha256()
-        with open(path, "rb") as source:
-            while True:
-                chunk = source.read(1024 * 1024)
-                if not chunk:
-                    break
-                digest.update(chunk)
-        return digest.hexdigest() == expected_sha256
-    except OSError:
-        return False
 
 
 # 分片数与单片重试次数（v1.4.22 提速，依据 2026-09-23 真实更新包实测）：

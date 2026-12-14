@@ -39,7 +39,7 @@ EXCLUDED = ("AGENTS.md", "DELIVERY_CHECKLIST.md", "QC_CHECKLIST.md", "backups", 
 # 带出去会让公开 CI 变红；它可能早已随旧版本公开过，旧历史不能反过来拦住今后的发布。
 # tests/test_agents_pointers.py 只守 AGENTS.md 与 docs/agents/ 的指引关系，这两处本身不外发
 # （v1.4.111 实测：3 条 FileNotFoundError + 1 条断言失败；它也随 v1.4.111 公开快照发布过）。
-EXPORT_ONLY = ("tests/test_agents_pointers.py",)
+EXPORT_ONLY = ("tests/test_agents_pointers.py", "tests/test_reads_overview.py")
 DOCS = ("README.md", "SECURITY.md", "LICENSE", "NOTICE.md", "docs/INSTALL.md",
         "docs/CONTRIBUTING.md")
 # docs/ 下对外公开的文件只有这三份（README 与安装说明链接得到的，加许可与贡献所需）。
@@ -414,6 +414,23 @@ def _snapshot_environment() -> tuple[dict, dict]:
     return env, contract
 
 
+def install_snapshot_node_dependencies(snapshot: Path) -> None:
+    """Install locked Node dependencies needed by the exported snapshot tests."""
+    env, _ = _snapshot_environment()
+    for relative in ("services/feedback-worker", "services/download-analytics"):
+        worker = snapshot / relative
+        if not (worker / "package-lock.json").is_file():
+            continue
+        subprocess.run(
+            ["npm", "ci", "--ignore-scripts"],
+            cwd=worker,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+
 def regress_snapshot(root: Path = ROOT, command=None, work: Path | None = None, *,
                      anchor_path: Path | None = None, evidence_out: Path | None = None) -> int:
     """Run regression in an exported public snapshot, optionally producing bound evidence.
@@ -447,6 +464,7 @@ def regress_snapshot(root: Path = ROOT, command=None, work: Path | None = None, 
             # The interpreter environment is deliberately untracked in the snapshot.
             if (root / ".venv").exists():
                 (out / ".venv").symlink_to((root / ".venv").resolve())
+            install_snapshot_node_dependencies(out)
             snapshot_tree_token = run(["git", "rev-parse", "HEAD"], out).strip()
             env, _ = _snapshot_environment()
             print("Public snapshot regression in " + str(out))

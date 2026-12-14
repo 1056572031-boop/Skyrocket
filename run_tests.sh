@@ -208,7 +208,110 @@ echo "== 第 0 关：静态检查闸门（A 级硬零 + B 级棘轮）=="
 "$PY" tools/static_gate.py --self-test --quiet >/dev/null || {
   echo "!! 静态闸门自检失败：检查器本身已不可信，本轮结论不算数" >&2; exit 1; }
 
-# ---- 第 0.2 关：测试定义差集（2026-11-05）----
+run_worker_tests() {
+  local worker_dir="$1" label="$2" root
+  root="$(pwd)"
+  [ -d "$root/$worker_dir" ] || { echo "!! 缺少 $label 目录：$root/$worker_dir" >&2; return 1; }
+  [ -f "$root/$worker_dir/package.json" ] || { echo "!! 缺少 $label package.json：$root/$worker_dir" >&2; return 1; }
+  echo "== $label 本地 Node 测试 =="
+  local log_file="${root}/build/worker-tests/$(basename "$worker_dir").log"
+  mkdir -p "$(dirname "$log_file")"
+  if ! "$PY" - "$root/$worker_dir" "$log_file" <<'PY'
+import json
+import math
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+worker = Path(sys.argv[1])
+log_path = Path(sys.argv[2])
+record = json.loads((worker / "package.json").read_text(encoding="utf-8"))
+command = ((record.get("scripts") or {}).get("test"))
+scripts = record.get("scripts") or {}
+if command != "node --test tests/*.test.mjs" or any(name in scripts for name in ("pretest", "posttest")):
+    print("!! 测试命令或 npm 生命周期脚本不是受控的 Node test runner 配置：%r" % scripts, file=sys.stderr)
+    raise SystemExit(1)
+test_files = sorted((worker / "tests").glob("*.test.mjs"))
+if not test_files or any(not path.is_file() or path.stat().st_size == 0 for path in test_files):
+    print("!! 测试文件集合为空或存在空文件", file=sys.stderr)
+    raise SystemExit(1)
+log_path.parent.mkdir(parents=True, exist_ok=True)
+raw_timeout = os.environ.get("SF_WORKER_TEST_TIMEOUT", "300")
+try:
+    timeout = float(raw_timeout)
+except ValueError:
+    print("!! SF_WORKER_TEST_TIMEOUT 必须是有限正数：%r" % raw_timeout, file=sys.stderr)
+    raise SystemExit(2)
+if not math.isfinite(timeout) or timeout <= 0:
+    print("!! SF_WORKER_TEST_TIMEOUT 必须是有限正数：%r" % raw_timeout, file=sys.stderr)
+    raise SystemExit(2)
+child_env = dict(os.environ)
+child_env.pop("NODE_OPTIONS", None)
+with log_path.open("wb") as stream:
+    process = subprocess.Popen(
+        ["node", "--test", *(path.relative_to(worker).as_posix() for path in test_files)],
+        cwd=worker, env=child_env, stdout=stream,
+        stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, 15)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, 9)
+            except ProcessLookupError:
+                pass
+            process.wait()
+        print("!! Worker 测试超时或进程组已退出，进程组已清理：%s" % log_path, file=sys.stderr)
+        raise SystemExit(124)
+if code:
+    print("!! Worker 测试退出码 %d，日志：%s" % (code, log_path), file=sys.stderr)
+    raise SystemExit(code)
+raise SystemExit(0)
+PY
+  then
+    cat "$log_file" >&2 || true
+    return 1
+  fi
+  cat "$log_file"
+  if ! "$PY" - "$log_file" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+text = re.sub(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])", "", raw).replace("\r\n", "\n").replace("\r", "\n")
+lines = text.splitlines()
+counts = {}
+for line in lines:
+    match = re.fullmatch(r"ℹ (tests|pass|fail|cancelled|skipped) ([0-9]+)", line)
+    if match:
+        key, value = match.groups()
+        if key in counts:
+            raise SystemExit("duplicate Node test summary field: " + key)
+        counts[key] = int(value)
+required = {"tests", "pass", "fail", "cancelled", "skipped"}
+if set(counts) != required or counts["tests"] <= 0 or counts["fail"] != 0 \
+        or counts["cancelled"] != 0 or counts["pass"] + counts["skipped"] != counts["tests"]:
+    raise SystemExit("incomplete or failed Node test summary: %r" % counts)
+PY
+  then
+    echo "!! $label 测试汇总无效，日志：$log_file" >&2
+    return 1
+  fi
+}
+
+run_worker_tests "services/feedback-worker" "feedback Worker" || {
+  echo "!! feedback Worker 本地测试失败，默认质量入口拒绝继续" >&2; exit 1; }
+run_worker_tests "services/download-analytics" "download Worker" || {
+  echo "!! download Worker 本地测试失败，默认质量入口拒绝继续" >&2; exit 1; }
+
 # 守的是「往测试文件插新用例时，编辑锚点顶掉旧用例的 def 行」这一形状：旧用例名消失、旧体并进
 # 上一条用例名下，整档仍然全绿（11-04、11-05 各出现一次，第二次是独立复核才看出来的）。
 # 比较的是 git 此刻真正要提交的索引与 HEAD：钩子里会继承 GIT_INDEX_FILE，commit -a 和路径提交
@@ -293,6 +396,10 @@ elif [ "${SF_RANDOM_ORDER:-0}" = "1" ]; then
   # 随机序跑不计覆盖率：目的是暴露顺序依赖，覆盖率交给常规轮次
   SF_RANDOM_ORDER=1 "$PY" tools/test_runner.py
 else
+  export COVERAGE_RCFILE="$(pwd)/.coveragerc"
+  COVERAGE_PATH="${COVERAGE_FILE:-$(pwd)/build/.coverage-run-$$}"
+  export COVERAGE_FILE="$COVERAGE_PATH"
+  mkdir -p "$(dirname "$COVERAGE_FILE")"
   "$PY" -m coverage erase
   "$PY" tools/coverage_provenance.py begin
   COVERAGE_RC=0
@@ -309,7 +416,7 @@ else
     "$PY" -c 'import json; from pathlib import Path; Path("build").mkdir(exist_ok=True); Path("build/change-coverage.json").write_text(json.dumps({"schema": 1, "status": "unverified-public-history", "ok": False, "reason": "公开源码没有 privatebase，无法证明变更范围覆盖率"}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")'
   else
     CHANGE_BASE="$("$PY" -c 'import os, subprocess, sys; from pathlib import Path; from tools.gate_stamp import git_env; anchor=Path("tools/change_coverage_base.txt").read_text().strip(); chosen=os.environ.get("SF_CHANGE_BASE") or anchor; resolve=lambda ref: subprocess.check_output(["git", "rev-parse", "--verify", ref+"^{commit}"], env=git_env(), text=True).strip(); anchor_id=resolve(anchor); chosen_id=resolve(chosen); check=subprocess.run(["git", "merge-base", "--is-ancestor", chosen_id, anchor_id], env=git_env(), check=False); check.returncode == 0 or sys.exit("SF_CHANGE_BASE cannot narrow the version-controlled comparison range"); print(chosen_id)')"
-    "$PY" tools/change_coverage_gate.py --base "$CHANGE_BASE" --data-file "${COVERAGE_FILE:-.coverage}" --report-json build/change-coverage.json || exit 1
+    "$PY" tools/change_coverage_gate.py --base "$CHANGE_BASE" --data-file "$COVERAGE_FILE" --report-json build/change-coverage.json || exit 1
   fi
   # 分档断言在 tools/coverage_gate.py + tools/coverage_gate_baseline.json：
   # 产品档下限由 tools/coverage_gate_baseline.json 的 product_floor 定义；SF_COVER_MIN 只能临时**加严**，

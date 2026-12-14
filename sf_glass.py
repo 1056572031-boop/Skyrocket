@@ -400,26 +400,6 @@ class PopupGlassSurface:
             self.appearance = None
 
 
-# v1.2.43 第3项：玻璃层圆角 mask 重建判定（目标尺寸缓存复用 + 节流合并）纯函数。
-# 供 _sync_glass_frame 与单测共用，逻辑收敛单点，行为可测。
-def should_rebuild_glass_mask(w, h, last_w, last_h, last_ts, now,
-                              force_mask=False, throttle=GLASS_MASK_THROTTLE):
-    """返回 True 才重建圆角 mask 并刷新目标尺寸/节流记录。
-
-    - force_mask=True：关键节点（收展/拉伸结束、布局动画完成帧）强制重建一次；
-    - 目标尺寸缓存复用：与上次重建尺寸一致（≤1px）时直接跳过 —— 动画/拉伸期间
-      尺寸逐帧微调的中间帧不再每帧重建 CAShapeLayer 圆角 mask，消除突发卡顿；
-    - 尺寸确实变化时按 throttle 节流合并：节流窗内多次变化只在下一次到期时以
-      最新尺寸重建一次（合并重建），玻璃层圆角最多滞后一个节流周期。
-    """
-    if force_mask:
-        return True
-    if last_w or last_h:                      # 已有历史记录才启用缓存复用判断
-        if abs(w - last_w) <= 1 and abs(h - last_h) <= 1:
-            return False
-    return (now - last_ts) >= throttle
-
-
 # v1.2.46：玻璃层圆角 mask 更新计划（分帧/分用途）纯函数。
 # 供 _sync_glass_frame 与 _glass_mask_flush 与单测共用，行为可测。
 # 背景：v1.2.26/27 在 resizeEvent 里"动画/拉伸逐帧强制重建 mask"，与主窗 Qt 内容

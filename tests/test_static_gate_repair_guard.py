@@ -81,6 +81,8 @@ class RepairGuardTest(SFCase):
         # 顺序不变式：先探测 mypy，再修存根，失败即止
         self.assertTrue(any("import mypy.version" in " ".join(c) for c in calls))
         self.assertTrue(any("repair_pyqt6_stubs.py" in " ".join(c) for c in calls))
+        repair_call = next(c for c in calls if "repair_pyqt6_stubs.py" in " ".join(c))
+        self.assertIn("--check", repair_call)
 
     def test_repair_failure_aborts_the_gate(self):
         calls = []

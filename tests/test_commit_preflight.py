@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests._base import SFCase
@@ -132,6 +133,54 @@ class TestCommitPreflight(SFCase):
         self.write("base.py", "VALUE = 2  \n")
         self.git("add", "--", "base.py")
         self.assert_blocked("staged_whitespace_errors")
+
+    def test_empty_evidence_source_is_not_a_valid_whitespace_exemption(self):
+        self.write("base.py", "VALUE = 2  \n")
+        self.git("add", "--", "base.py")
+        self.assert_blocked("staged_whitespace_errors")
+
+    def test_archived_whitespace_exemption_requires_the_complete_strict_scope(self):
+        receipt = self.repo / "outputs/release-candidates/v1.4.123/post_release.json"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text('{"version":"1.4.123"}\n', encoding="ascii")
+        strict = {"outputs/release-candidates/archive-index.json", receipt.relative_to(self.repo).as_posix(),
+                  "outputs/release-candidates/v1.4.123/publish.log"}
+        module = SimpleNamespace(archive_commit_paths=lambda *_: list(strict))
+        publish_log = "outputs/release-candidates/v1.4.123/publish.log"
+        with mock.patch("tools.commit_preflight.importlib.import_module", return_value=module):
+            self.assertEqual({publish_log}, inspect_repo.__globals__["archived_whitespace_exemptions"](
+                self.repo, sorted(strict)))
+            self.assertEqual(set(), inspect_repo.__globals__["archived_whitespace_exemptions"](
+                self.repo, sorted(strict - {"outputs/release-candidates/archive-index.json"})))
+
+    def test_archived_whitespace_exemption_rejects_invalid_receipt_and_lookup_failure(self):
+        receipt = self.repo / "outputs/release-candidates/v1.4.123/post_release.json"
+        receipt.parent.mkdir(parents=True)
+        staged = [receipt.relative_to(self.repo).as_posix()]
+        helper = inspect_repo.__globals__["archived_whitespace_exemptions"]
+        receipt.write_text("{}\n", encoding="ascii")
+        self.assertEqual(set(), helper(self.repo, staged))
+        receipt.write_text('{"version":"1.4.123"}\n', encoding="ascii")
+        with mock.patch("tools.commit_preflight.importlib.import_module", side_effect=RuntimeError("bad index")):
+            self.assertEqual(set(), helper(self.repo, staged))
+
+    def test_archived_whitespace_exemption_rejects_incomplete_strict_scope(self):
+        receipt = self.repo / "outputs/release-candidates/v1.4.123/post_release.json"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text('{"version":"1.4.123"}\n', encoding="ascii")
+        strict = {"outputs/release-candidates/archive-index.json", receipt.relative_to(self.repo).as_posix(),
+                  "outputs/release-candidates/v1.4.123/publish.log"}
+        module = SimpleNamespace(archive_commit_paths=lambda *_: list(strict))
+        with mock.patch("tools.commit_preflight.importlib.import_module", return_value=module):
+            self.assertEqual(set(), inspect_repo.__globals__["archived_whitespace_exemptions"](
+                self.repo, [receipt.relative_to(self.repo).as_posix(),
+                            "outputs/release-candidates/v1.4.123/publish.log"]))
+
+    def test_only_archived_publish_log_whitespace_can_pass(self):
+        self.write("base.py", "VALUE = 2  \n")
+        self.git("add", "--", "base.py")
+        with mock.patch("tools.commit_preflight.archived_whitespace_exemptions", return_value={"archive.log"}):
+            self.assert_blocked("staged_whitespace_errors")
 
     def test_hook_mismatch_or_nonexecutable_hook_is_blocked_without_installing(self):
         hook = self.repo / ".git/hooks/pre-commit"

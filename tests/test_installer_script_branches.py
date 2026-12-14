@@ -341,9 +341,28 @@ class InstallerBranchCase(SFCase):
             time.sleep(0.2)
         self.skipTest("两个干扰进程没能出现在 pgrep 里，这条判据的前提没了")
 
+    def test_带空格的安装路径中运行中的应用仍会被识别(self):
+        spaced_target = self.work / "My Applications" / "apps"
+        spaced_target.mkdir(parents=True)
+        old = VIP.make_launchable_app(spaced_target, VIP.CURRENT_APP_NAME, OLD_GEN,
+                                      self._marker(), bundle_id=VIP.BUNDLE_ID)
+        if old is None:
+            self.skipTest("codesign 不可用，起不了替身进程")
+        self._standins.append(old)
+        rc_open, msg_open = VIP.launch(old)
+        if rc_open != 0:
+            self.skipTest("LaunchServices 不可用（open 失败）：%s" % msg_open[-160:])
+        if not self._wait_for_marker(self._markers[-1], timeout=10.0):
+            self.skipTest("替身进程没能起来，这条判据的前提没了")
+        self.make_volume_app(version=NEW_GEN)
+        proc = self.run_script(SF_INSTALL_WAIT_SEC="0", SF_INSTALL_DIR=str(spaced_target))
+        body = self.out(proc)
+        self.assertNotEqual(proc.returncode, 0, body)
+        self.assertIn("正在运行", body)
+        self.assertEqual(VIP.installed_version(spaced_target / VIP.CURRENT_APP_NAME), OLD_GEN)
+
     def test_别的进程命令行里只是带着包路径不算程序在运行(self):
-        """pgrep -f 是子串匹配：另一个终端里 tail / 外层 shell 的命令行里带着这串路径，
-        旧写法就报"程序正在运行"并拦住安装，指向一个根本不存在的悬浮窗。"""
+        """旧写法就报"程序正在运行"并拦住安装，指向一个根本不存在的悬浮窗。"""
         self.make_volume_app(version=NEW_GEN)
         self.place_old(version=OLD_GEN)
         _decoys, _pids = self._start_decoys()
@@ -376,6 +395,28 @@ class InstallerBranchCase(SFCase):
         self.assertFalse(decoy_pids & set(reported),
                          "把干扰进程也报成了程序：%s / 报出 %s" % (sorted(decoy_pids), reported))
         self.assertEqual(VIP.installed_version(self.target / VIP.CURRENT_APP_NAME), OLD_GEN)
+
+    def test_命令名不是应用可执行文件时不算运行中的应用(self):
+        self.make_volume_app(version=NEW_GEN)
+        self.place_old(version=OLD_GEN)
+        exe = str(self.target / VIP.CURRENT_APP_NAME / "Contents" / "MacOS" / "Skyrocket")
+        decoy = subprocess.Popen(["/bin/sh", "-c", "/bin/echo foo " + exe + "; /bin/sleep 25"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+        self.addCleanup(lambda: VIP.kill_by_path("sleep 25"))
+        self.addCleanup(lambda: decoy.poll() is None and decoy.terminate())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            seen = subprocess.run(["/usr/bin/pgrep", "-f", "Skyrocket.app/Contents/MacOS/"],
+                                  capture_output=True, text=True).stdout.split()
+            if str(decoy.pid) in seen:
+                break
+            time.sleep(0.1)
+        else:
+            self.skipTest("命令行干扰进程未能出现")
+        proc = self.run_script(SF_INSTALL_WAIT_SEC="2")
+        self.assertEqual(proc.returncode, 0, self.out(proc))
+        self.assertEqual(VIP.installed_version(self.target / VIP.CURRENT_APP_NAME), NEW_GEN)
 
     # ---------- 4 四条失败路径都不许留空档 ----------
 

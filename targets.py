@@ -56,6 +56,25 @@ def _clear_dt(session_date):
     return datetime(y, m, d, CLEAR_HOUR, CLEAR_MINUTE, CLEAR_SECOND, tzinfo=_beijing_tz())
 
 
+def _finite_number(value):
+    """Return a finite float, or None for an unusable value."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def _positive_finite_number(value):
+    """Return a positive finite float, or None for an unusable value."""
+    number = _finite_number(value)
+    return number if number is not None and number > 0 else None
+
+
 def _valid_price(price):
     """现价是否可用于越线判定：必须是有限正数。
 
@@ -63,30 +82,14 @@ def _valid_price(price):
     时，用这些值判定会把「跌到 X」误判成已越过（0 <= X），导致一开机就误弹
     提醒并误开彩虹高亮。没有可信价格就不下结论。
     """
-    try:
-        p = float(price)
-    except (TypeError, ValueError):
-        return False
-    # p != p 是判定 NaN 的惯用写法：NaN 与任何值（包括它自己）比较都为 False
-    if p != p or p in (float("inf"), float("-inf")):
-        return False
-    return p > 0
+    return _positive_finite_number(price) is not None
 
 
 def _valid_alert(a):
     """alert 结构是否完整可用于判定（合法 direction + 正有限 target）。"""
-    if not isinstance(a, dict):
-        return False
-    if a.get("direction") not in (TARGET_DIR_ABOVE, TARGET_DIR_BELOW):
-        return False
-    try:
-        t = float(a.get("target"))
-    except (TypeError, ValueError):
-        return False
-    # 同 _valid_price：先按 NaN 判（t != t），再排 ±inf，最后才判正负
-    if t != t or t in (float("inf"), float("-inf")):
-        return False
-    return t > 0
+    return (isinstance(a, dict)
+            and a.get("direction") in (TARGET_DIR_ABOVE, TARGET_DIR_BELOW)
+            and _positive_finite_number(a.get("target")) is not None)
 
 
 def _as_beijing(dt):
@@ -226,13 +229,15 @@ def validate_alert(direction, target):
     """校验单个 alert 输入合法性，返回 (ok, reason)。"""
     if direction not in (TARGET_DIR_ABOVE, TARGET_DIR_BELOW):
         return False, "direction 必须是 above/below"
+    if isinstance(target, bool):
+        return False, "target 不是合法数字"
     try:
-        t = float(target)
+        number = float(target)
     except (TypeError, ValueError):
         return False, "target 不是合法数字"
-    if t != t or t in (float("inf"), float("-inf")):
+    if _finite_number(number) is None:
         return False, "target 不是有限数字"
-    if t <= 0:
+    if _positive_finite_number(number) is None:
         return False, "target 必须大于 0"
     return True, ""
 

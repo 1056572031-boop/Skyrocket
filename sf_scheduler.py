@@ -24,9 +24,3 @@ def compute_poll_interval(poll_state):
     POLL_NORMAL→0.1s、POLL_DEGRADED→1s、POLL_OPEN→5s（数值见 sf_constants）。
     """
     return _POLL_INTERVAL_BY_STATE.get(poll_state, POLL_INTERVAL_NORMAL)
-
-
-def instant_poll_interval():
-    """poll_backoff 功能关闭时的固定高频回退值（0.1s），
-    与拆分前 `return 0.1` 的分支语义完全一致。"""
-    return POLL_INTERVAL_NORMAL

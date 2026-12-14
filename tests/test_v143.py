@@ -7,8 +7,7 @@
      Qt.TimerType.PreciseTimer，防 CoarseTimer 5% 容差在 120Hz 高刷屏吞帧回归；
   2) 价格动画局部重绘：price_update_rect 脏区计算（价格+涨跌幅条带、不侵入分时区）
      与 is_price_partial_redraw 损坏区精确匹配判定（不误伤整窗重绘/不残留）；
-  3) 玻璃遮罩缓存键：should_rebuild_glass_mask 目标尺寸缓存复用 + 节流合并判定；
-  4) 动画期图表是否需重画判定：should_draw_chart（动画期数据/几何未变→不重画图表，
+  3) 动画期图表是否需重画判定：should_draw_chart（动画期数据/几何未变→不重画图表，
      数据/几何有变或动画结束→重画图表）。
 """
 import os
@@ -17,7 +16,6 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_glass import GLASS_MASK_THROTTLE, should_rebuild_glass_mask
 from sf_ui_render import (CHART_TOP, H_PCT, H_PRICE, PRICE_PARTIAL_PAD, Y_PCT, Y_PRICE,
                           is_price_partial_redraw, price_update_rect,
                           should_draw_chart)
@@ -108,43 +106,6 @@ class TestShouldDrawChart(unittest.TestCase):
     def test_animating_with_data_change_draw_chart(self):
         # 动画进行中但行情数据/窗口几何已更新 → 整窗重绘一次，图表与价格不错帧
         self.assertTrue(should_draw_chart(True, True))
-
-
-class TestShouldRebuildGlassMask(unittest.TestCase):
-    """第3项：玻璃遮罩缓存键 —— 目标尺寸缓存复用 + 节流合并"""
-
-    def _min_ts_diff(self):
-        return GLASS_MASK_THROTTLE + 0.001
-
-    def test_force_mask_always_rebuild(self):
-        self.assertTrue(should_rebuild_glass_mask(286, 250, 286, 250, 1.0, 1.0,
-                                                  force_mask=True))
-        self.assertTrue(should_rebuild_glass_mask(1, 1, 200, 200, 0.0, 0.0,
-                                                  force_mask=True))
-
-    def test_same_size_cache_reuse_skips(self):
-        # 目标尺寸与上次重建一致（≤1px）→ 直接跳过重建（动画/拉伸中间帧不每帧重建）
-        now = 100.0
-        self.assertFalse(should_rebuild_glass_mask(286, 250, 286, 250, now - 5.0, now))
-        # ≤1px 抖动视作同尺寸
-        self.assertFalse(should_rebuild_glass_mask(287, 250, 286, 250, now - 5.0, now))
-
-    def test_changed_size_throttle_merges(self):
-        # 尺寸变化但在节流窗内 → 合并等待到节流到期（不逐帧重建）
-        now = 1.0
-        self.assertFalse(should_rebuild_glass_mask(
-            300, 250, 286, 250, now - (GLASS_MASK_THROTTLE / 2), now))
-        # 节流窗已过 → 以最新尺寸重建一次（合并重建）
-        self.assertTrue(should_rebuild_glass_mask(
-            300, 250, 286, 250, now - self._min_ts_diff(), now))
-
-    def test_first_rebuild_without_history(self):
-        # 无历史记录（last_w/last_h=0）→ 只要距上次重建超过节流即重建
-        now = 100.0
-        self.assertTrue(should_rebuild_glass_mask(286, 250, 0, 0, 0.0, now))
-        # force_mask 命中时即使无历史也强制重建（不应走 False 短路）
-        self.assertTrue(should_rebuild_glass_mask(286, 250, 0, 0, 0.0, now,
-                                                  force_mask=True))
 
 
 if __name__ == "__main__":
