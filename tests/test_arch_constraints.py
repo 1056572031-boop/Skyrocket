@@ -1128,6 +1128,14 @@ class TestCISupplyChain(SFCase):
                 "并在私有仓挂红叉" % dev_branch)
 
 
+    def test_public_ci_exports_the_same_coverage_database_as_run_tests(self):
+        workflow = (ROOT / ".github/workflows/python-ci.yml").read_text()
+        self.assertIn("coverage-provenance.json", workflow)
+        self.assertIn("COVERAGE_FILE", workflow)
+        self.assertIn("coverage xml --data-file=\"$COVERAGE_FILE\"", workflow)
+        self.assertIn("coverage json --data-file=\"$COVERAGE_FILE\"", workflow)
+
+
 class TestTestWritingDiscipline(SFCase):
     """AGENTS §6 那 9 条书写纪律的自动关卡（v1.4.33 补：此前只有第 9、10 条有）。
 

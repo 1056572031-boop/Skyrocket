@@ -60,10 +60,20 @@ jobs:
           tail -n 60 run_tests_offscreen.log > /tmp/ci_tail.txt || true
           echo "::error::run_tests 尾部：$(tr '\n' ' ' < /tmp/ci_tail.txt | cut -c1-900)"
       - name: 导出覆盖率报告
-        # 同上：coverage 装在 .venv 里，系统解释器上没有这个模块。
+        # run_tests.sh 使用 build/.coverage-run-<pid> 作为唯一覆盖率数据库；报告必须读同一份
+        # provenance receipt，不能依赖 coverage 默认的 .coverage（公开 CI 曾因此在
+        # 8899/8899 回归通过后仍被报告步骤误判为失败）。
         run: |
-          .venv/bin/python -m coverage xml -o coverage.xml
-          .venv/bin/python -m coverage json -o coverage.json
+          COVERAGE_FILE="$('${{ env.pythonLocation }}/bin/python' - <<'PY'
+          import json
+          from pathlib import Path
+          receipt = json.loads(Path("build/.coverage-provenance.json").read_text())
+          print(receipt["begin"]["data_file"])
+          PY
+          )"
+          test -f "$COVERAGE_FILE"
+          .venv/bin/python -m coverage xml --data-file="$COVERAGE_FILE" -o coverage.xml
+          .venv/bin/python -m coverage json --data-file="$COVERAGE_FILE" -o coverage.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
