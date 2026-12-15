@@ -2,19 +2,19 @@
   "schema": 1,
   "channel": "stable",
   "stage": "beta",
-  "version": "1.4.124",
-  "release_sequence": 5,
-  "published_at": "2026-12-14T20:03:27Z",
+  "version": "1.4.125",
+  "release_sequence": 6,
+  "published_at": "2026-12-15T00:19:48Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. 修复重新打开后，之前的设置没有保留的问题。\n2. 修复更新准备过程中偶发无法继续的问题，让升级和恢复更可靠。\n3. 改善反馈记录异常时的恢复，减少反馈功能卡住的情况。",
+  "notes": "1. 修复在全新环境中检查更新或准备发布时，可能被错误拦住的问题。\n2. 修复发布前检查在不同电脑环境下结果不一致的问题，让升级包更可靠。\n3. 本版主要是稳定性维护，日常操作方式没有变化。",
   "archive": {
-    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.124-macos.zip",
-    "size": 27438143,
-    "sha256": "a63b641a6ca20b937e8f264262cca6f74ff722e0933b57ecd30b5bd941693f02"
+    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.125-macos.zip",
+    "size": 27436860,
+    "sha256": "81a07322541e637706b7971662ff2f04e6dbc030fa45c10a4cee163821bc7e69"
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "oIYq2L6IsNueTRXaXOHjLkBPzP45YUupBTCDm1Hf45a8sbpSk6CojNuzoOo+VG28HEXO5AHwJWl6q8YOE5z/BQ=="
+    "value": "BqrN7O9LnfXjrmxGS5m+zZc8q7njT0rY3gBPQdEr1JbdJtB21NOdzR9T1/ZbyvRKAPgLXNxFXySFFHBfGf0KAA=="
   }
 }
