@@ -39,6 +39,7 @@ import importlib.util
 import pathlib
 import re
 import sys
+import tempfile
 
 # `*args: <不含逗号与括号的类型>, /)` → `/, *args: <同一类型>)`
 _PATTERN = re.compile(r"(\*args: [^,()]+?),\s*/\)")
@@ -111,11 +112,52 @@ def repair_file(path: pathlib.Path, *, write: bool) -> int:
     return n
 
 
+def self_test() -> int:
+    with tempfile.TemporaryDirectory(prefix="sf_pyqt6_selftest_") as directory:
+        path = pathlib.Path(directory) / "QtCore.pyi"
+        original = (
+            "import collections.abc\n"
+            "import typing\n"
+            "class pyqtSignal:\n"
+            "    def __init__(self, *types: typing.Any, name: str = ..., "
+            "revision: int = ..., arguments: collections.abc.Sequence[str]) -> None: ...\n"
+            "class QObject:\n"
+            "    def __init__(self, /, parent: typing.Self = ...) -> None: ...\n"
+            "class Bad:\n"
+            "    def f(self, value: int, *args: int, /) -> None: ...\n"
+        )
+        path.write_text(original, encoding="utf-8")
+        if repair_file(path, write=True) <= 0:
+            print("self-test 失败：fixture 未产生修复")
+            return 1
+        fixed = path.read_text(encoding="utf-8")
+        try:
+            ast.parse(fixed)
+        except SyntaxError as exc:
+            print("self-test 失败：fixture 修复后不可解析：%s" % exc)
+            return 1
+        if "arguments: collections.abc.Sequence[str] = ..." not in fixed \
+                or "parent: QObject | None = ..." not in fixed \
+                or "/, *args: int" not in fixed:
+            print("self-test 失败：fixture 语义修复不完整")
+            return 1
+        if repair_file(path, write=True) != 0:
+            print("self-test 失败：第二次修复不是幂等 no-op")
+            return 1
+    print("repair_pyqt6_stubs self-test passed")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="只报告，不写盘（默认行为）")
     ap.add_argument("--apply", action="store_true", help="显式写入 PyQt6 存根修复")
+    ap.add_argument("--self-test", action="store_true", help="运行离线修复判据自检")
     args = ap.parse_args()
+    if args.self_test:
+        if args.check or args.apply:
+            ap.error("--self-test 不能与其它动作混用")
+        return self_test()
     if args.check and args.apply:
         ap.error("--check 与 --apply 不能同时使用")
 

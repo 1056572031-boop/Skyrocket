@@ -219,6 +219,41 @@ class RepairPyQt6StubsTest(SFCase):
         self.assertIn("未写盘", result.stdout)
         self.assertEqual(stub.read_text(encoding="utf-8"), VALID)
 
+    def test_self_test_reports_no_repair(self):
+        with mock.patch.object(R, "repair_file", return_value=0):
+            self.assertEqual(R.self_test(), 1)
+
+    def test_self_test_reports_unparseable_repair(self):
+        with mock.patch.object(R, "repair_file", return_value=1), \
+                mock.patch.object(R.ast, "parse", side_effect=SyntaxError("bad")):
+            self.assertEqual(R.self_test(), 1)
+
+    def test_self_test_reports_incomplete_semantic_repair(self):
+        with mock.patch.object(R, "repair_file", return_value=1), \
+                mock.patch.object(R.ast, "parse", return_value=None), \
+                mock.patch.object(Path, "read_text", return_value="valid"):
+            self.assertEqual(R.self_test(), 1)
+
+    def test_self_test_reports_non_idempotent_repair(self):
+        fixed = "arguments: collections.abc.Sequence[str] = ... parent: QObject | None = ... /, *args: int"
+        with mock.patch.object(R, "repair_file", side_effect=[1, -1]), \
+                mock.patch.object(R.ast, "parse", return_value=None), \
+                mock.patch.object(Path, "read_text", return_value=fixed):
+            self.assertEqual(R.self_test(), 1)
+
+    def test_entry_point_self_test_returns_zero(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["repair_pyqt6_stubs.py", "--self-test"]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(R.main(), 0, out.getvalue())
+        self.assertIn("self-test passed", out.getvalue())
+
+    def test_entry_point_rejects_self_test_with_other_action(self):
+        with mock.patch.object(sys, "argv", ["repair_pyqt6_stubs.py", "--self-test", "--check"]), \
+                self.assertRaises(SystemExit) as raised:
+            R.main()
+        self.assertEqual(raised.exception.code, 2)
+
     def test_entry_point_check_rejects_bad_fixture_without_writing(self):
         result, stub = self.run_cli(BAD, "--check")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

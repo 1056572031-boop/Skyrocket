@@ -1610,6 +1610,15 @@ class TestLocalReleaseBoundaries(SFCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, expected)
 
+    def test_run_tests_repairs_pyqt_stubs_before_static_gate(self):
+        lines = (ROOT / "run_tests.sh").read_text(encoding="utf-8").splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith('echo "== 第 0 关：静态检查闸门')) + 1
+        repair = next(i for i, line in enumerate(lines[start:start + 20])
+                      if line.strip().startswith('"$PY" tools/repair_pyqt6_stubs.py --apply'))
+        gate = next(i for i, line in enumerate(lines[start:start + 20])
+                    if line.strip().startswith('"$PY" tools/static_gate.py ||'))
+        self.assertLess(repair, gate)
+
 
 if __name__ == "__main__":
     unittest.main()

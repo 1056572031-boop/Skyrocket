@@ -20,7 +20,15 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.4.124
+version 1.4.125
+# ---- v1.4.125：干净环境静态检查与发布链收口修复 ----
+stale-feature 1.4.125 本轮改动集中在 run_tests.sh、PyQt6 存根修复工具、发布链测试与序号账本；不新增装机 APP 字节码符号，完整回归与公开快照回归由对应测试和发布工具覆盖。
+testref tests/test_repair_pyqt6_stubs.py::RepairPyQt6StubsTest::test_entry_point_self_test_returns_zero
+testref tests/test_coverage_chain_wiring.py::TestCoverageChainWiring::test_success_records_exact_order_and_explicit_base
+checkfile Contents/Resources/docs/README.md::v1.4.125 Beta**
+checkfile Contents/Resources/docs/INSTALL.md::v1.4.125
+
+# version 1.4.124
 # ---- v1.4.124：发布链与冻结包读回修复 ----
 stale-feature 1.4.124 本轮改动集中在发布资格、覆盖率环境恢复、公开快照回归与冻结包内部依赖读回；这些工具和测试不新增装机 APP 字节码符号，发布链与交付验收由对应工具和测试覆盖。
 testref tests/test_config_bundle_readback.py::BundleConfigReadbackCase::test_loader_accepts_targets_dependency_from_the_bundle
@@ -658,9 +666,9 @@ check sf_face_guard_controller::FaceGuardController
 check sf_window_geometry::keep_on_screen_position
 check sf_window_lifecycle::WindowLifecycleController
 check sf_window_state::UpdateFlowState
-checkfile Contents/Resources/docs/README.md::v1.4.124 Beta**
+# checkfile Contents/Resources/docs/README.md::v1.4.124 Beta**
 checkfile Contents/Resources/docs/README.md::未签名、未公证
-checkfile Contents/Resources/docs/INSTALL.md::v1.4.124
+# checkfile Contents/Resources/docs/INSTALL.md::v1.4.124
 checkfile Contents/Resources/docs/SECURITY.md::私下报告漏洞
 checkfile Contents/Resources/licenses/LICENSE::GNU GENERAL PUBLIC LICENSE
 check sf_editor::verify_bare_code

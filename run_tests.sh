@@ -204,6 +204,10 @@ export SF_SEED_FIRST_SCREEN=0
 # 闸门自身不可信时结论也不算数：--self-test 会在种下的错误没被抓到时直接红。
 echo "== 第 0 关：静态检查闸门（A 级硬零 + B 级棘轮）=="
 "$PY" tools/public_docs_check.py || { echo "!! 公开文档缺失或不是本版内容" >&2; exit 1; }
+"$PY" tools/repair_pyqt6_stubs.py --apply || {
+  echo "!! PyQt6 类型存根修复失败，静态类型结论不可信" >&2
+  exit 1
+}
 "$PY" tools/static_gate.py || { echo "!! 静态检查闸门未过，后面的测试不必再跑" >&2; exit 1; }
 "$PY" tools/static_gate.py --self-test --quiet >/dev/null || {
   echo "!! 静态闸门自检失败：检查器本身已不可信，本轮结论不算数" >&2; exit 1; }

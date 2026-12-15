@@ -81,7 +81,7 @@ if args == ["tools/test_runner.py"]:
 if args[:1] == ["tools/verify_bottom_gap_px.py"]:
     print("== 结论：隔离像素工具替身通过 ==")
     raise SystemExit(0)
-if args[:1] in (["tools/public_docs_check.py"], ["tools/static_gate.py"],
+if args[:1] in (["tools/public_docs_check.py"], ["tools/repair_pyqt6_stubs.py"], ["tools/static_gate.py"],
                ["tools/test_def_diff.py"], ["tools/pyobjc_sig_check.py"]):
     print("isolated prerequisite passed")
     raise SystemExit(0)
@@ -443,13 +443,17 @@ class TestCoverageChainWiring(SFCase):
         code, output, calls = self.run_gate()
         self.assertEqual(code, 0, output)
         start = calls.index(["-m", "coverage", "erase"])
-        self.assertEqual(calls[start:start + 5], [
+        expected_prefix = calls[start:start + 5]
+        self.assertEqual(expected_prefix, [
             ["-m", "coverage", "erase"],
             ["tools/coverage_provenance.py", "begin"],
             ["-m", "coverage", "run", "tools/test_runner.py"],
             ["tools/coverage_provenance.py", "finish", "--exit-code", "0"],
             ["tools/coverage_provenance.py", "check"],
         ])
+        repair_index = next(i for i, call in enumerate(calls)
+                            if call == ["tools/repair_pyqt6_stubs.py", "--apply"])
+        self.assertLess(repair_index, start)
         change_index = next(i for i, call in enumerate(calls[start + 5:], start + 5)
                             if call[:1] == ["tools/change_coverage_gate.py"])
         change = calls[change_index]
