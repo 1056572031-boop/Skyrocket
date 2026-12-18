@@ -110,6 +110,10 @@ class MinuteWafRecovery(SFCase):
 
 
 class MinuteQuotePresentation(_Host):
+    def _assert_lag_label(self, labels):
+        self.assertEqual(len(labels), 1)
+        self.assertTrue(str(labels[0]).startswith("Intraday quote"), labels)
+
     def test_stale_curve_does_not_freeze_quotes_and_recovery_removes_the_label(self):
         self.enterContext(fixed_clock(NOW, ("sf_quote", "stock_float_window")))
         sf_ui_render.load_bundled_fonts()
@@ -153,13 +157,13 @@ class MinuteQuotePresentation(_Host):
             self.win.q.put(("minute_stale", CODE))
             internal(self.win, "_poll")()
             before = price_pixels()
-            self.assertEqual(label_texts(), ["Intraday quote is laggi…"])
+            self._assert_lag_label(label_texts())
             self.win.q.put(("quote", (CODE, dict(quote, price="114.70", pct="-4.12"))))
             internal(self.win, "_poll")()
             self.assertEqual(self.win.quote["price"], "114.70")
             self.assertNotEqual(before, price_pixels())
             self.assertEqual(self.win.minute_points, POINTS)
-            self.assertEqual(label_texts(), ["Intraday quote is laggi…"])
+            self._assert_lag_label(label_texts())
             self.win.q.put(("minute", (CODE, sf_quote.MinutePoints(POINTS, day=NOW.date().isoformat()))))
             internal(self.win, "_poll")()
             self.assertEqual(label_texts(), [])

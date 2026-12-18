@@ -190,6 +190,10 @@ class CleanMachineStillTellsTheTruth(SFCase):
         """
         work = pathlib.Path(tempfile.mkdtemp(prefix="sf_gate_clean_"))
         self.addCleanup(shutil.rmtree, str(work), True)
+        try:
+            VIP.light_signed_app(work / "identity-probe", "probe")
+        except VIP.NoFixture as exc:
+            self.skipTest(str(exc))
         with patch.object(VIP, "real_app",
                           side_effect=VIP.NoFixture("测试注入：本机没有真产物")):
             cases = VIP.self_test(work / "st")

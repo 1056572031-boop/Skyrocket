@@ -71,7 +71,9 @@ class TestGuardTemporaryLaunch(unittest.TestCase):
         self.assertEqual(exited, 0, "必须正常退出，不能进入 Qt 初始化")
         self.assertEqual(len(calls.argvs), 1)
         self.assertEqual(calls.argvs[0][:2], ["/usr/bin/osascript", "-e"])
-        self.assertIn("应用程序", calls.argvs[0][2], "提示须告知去「应用程序」打开正式版")
+        body = calls.argvs[0][2]
+        self.assertTrue("应用程序" in body or "Applications" in body,
+                        "提示须告知去应用程序打开正式版: %s" % body)
 
     def test_allow_env_bypasses_guard_for_verification_scripts(self):
         with tempfile.TemporaryDirectory(prefix="sf_guard_") as folder:

@@ -391,8 +391,9 @@ class AppearanceFollowTest(SFCase):
                         "浅色外观下受光边更弱，否则窗口边缘会出现一条亮框")
 
     def test_without_an_app_instance_it_falls_back_to_dark(self):
-        """离屏进程里没有 NSApp 实例 —— 兜底必须是 dark（原设计），不是抛出去。"""
-        self.assertEqual(sf_glass.detect_system_appearance(), "dark")
+        """没有 NSApp 时兜底必须是 dark，不能去读运行器当前的浅色外观。"""
+        with mock.patch.object(AppKit, "NSApp", None):
+            self.assertEqual(sf_glass.detect_system_appearance(), "dark")
 
     def test_the_appearance_is_read_every_single_time(self):
         """关键一条：探测结果**不许**跨调用缓存。

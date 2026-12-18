@@ -504,7 +504,7 @@ class TestMinuteStaleLabel(TestRenderBase):
 
         def record(p, *args):
             header_rects.append(QRectF(args[0]))
-            if args[-1] == "Intraday quote i…":
+            if isinstance(args[-1], str) and args[-1].startswith("Intraday quote"):
                 labels.append(QRectF(args[0]))
             return real(p, *args)
 

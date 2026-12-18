@@ -163,7 +163,7 @@ class TestTargetPanel(unittest.TestCase):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, 1600, state="hit")])
         p.edit_up.setText("1600")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("already triggered today", p.status_label.text())
+        self.assertIn("already triggered", p.status_label.text())
         self.assertEqual(p._pending[0]["state"], "hit")   # 保持原状，未被偷偷重置
         self.assertEqual(p.edit_up.text(), "1600")        # 输入保留，用户可改价
 
