@@ -2,19 +2,19 @@
   "schema": 1,
   "channel": "stable",
   "stage": "beta",
-  "version": "1.4.125",
-  "release_sequence": 6,
-  "published_at": "2026-12-15T00:19:48Z",
+  "version": "1.4.126",
+  "release_sequence": 7,
+  "published_at": "2026-12-18T19:44:32Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. 修复在全新环境中检查更新或准备发布时，可能被错误拦住的问题。\n2. 修复发布前检查在不同电脑环境下结果不一致的问题，让升级包更可靠。\n3. 本版主要是稳定性维护，日常操作方式没有变化。",
+  "notes": "1. 安装后的菜单、按钮和提示会跟着 Mac 的语言显示，目前有中文、英语等 16 种。\n2. 系统语言不在这 16 种里时，界面改用英语。股价和涨跌幅仍用小数点，不会改成逗号。\n3. 下载页列出了这 16 种界面语言，页面本身仍是中文。",
   "archive": {
-    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.125-macos.zip",
-    "size": 27436860,
-    "sha256": "81a07322541e637706b7971662ff2f04e6dbc030fa45c10a4cee163821bc7e69"
+    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.126-macos.zip",
+    "size": 27851248,
+    "sha256": "8f3134b92bb5c762db403c7123e5b1bd60a719782e0cc38802681b453ee5faab"
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "BqrN7O9LnfXjrmxGS5m+zZc8q7njT0rY3gBPQdEr1JbdJtB21NOdzR9T1/ZbyvRKAPgLXNxFXySFFHBfGf0KAA=="
+    "value": "X2AB7Lgg19qbF+/w6a40yDUE64bCklERaO+kVn/0t51R8sTgIthoEExXdTVPFWt+AaPoQ9qjRPG6TuFthUK6Cg=="
   }
 }
