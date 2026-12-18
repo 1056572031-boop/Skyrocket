@@ -46,7 +46,8 @@ CURRENT_GEN_SITES = (
 BOTH_GEN_EXEC_SITES = ("run_tests.sh", "sf_logging.py", "sf_crashreport.py")
 DATA_DIR = "StockFloatTargetPrice"     # 数据目录名，故意不随包改名
 # 归档件与回退副本不参与：AGENTS §3.1/§5 写明它们不代表当前需求
-SCAN_SKIP = ("backups/", "tools/archive/", ".venv/", "build/", "dist/", "tests/")
+SCAN_SKIP = ("backups/", "tools/archive/", ".venv/", "build/", "dist/", "tests/",
+             "资料归档（本地不提交）/")
 # 拆分前的老配置文件位置：只读迁移源，有 os.path.exists 守卫，正当保留
 DATA_DIR_ALLOWED = ("StockFloat",)
 # This directory contains publisher-only keys, not the application's user data.

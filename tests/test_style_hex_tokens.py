@@ -43,7 +43,8 @@ QSS_DECL = re.compile(r"[\w-]+\s*:\s*#[0-9a-fA-F]{3,8}\b")
 HEX_ANY = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 # 这些目录/文件不参与：回退副本与归档件按 AGENTS §5 不许动，工具与用例不是产品视觉，
 # sf_icons 是 SVG 资产数据（颜色写在自己的属性里，不是 Qt 样式表）。
-SKIP_PARTS = ("backups/", "tools/archive/", ".venv/", "build/", "dist/", "tests/", "tools/")
+SKIP_PARTS = ("backups/", "tools/archive/", ".venv/", "build/", "dist/", "tests/", "tools/",
+              "outputs/", "资料归档（本地不提交）/")
 SKIP_FILES = ("sf_icons.py",)
 
 

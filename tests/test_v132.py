@@ -30,7 +30,6 @@ from PyQt6.QtWidgets import QApplication
 import stock_float_window as m
 import sf_glass
 import sf_quote
-import sf_ui_render
 from sf_ui_render import bottom_rows
 
 
@@ -194,8 +193,8 @@ class TestBug2ZeroGuard(_WinBase):
                                        pre_close="403.50", high="0", low="0")))
         self.assertIsNotNone(rows, "有 quote 时必须返回两行文本")
         row1, row2 = rows
-        self.assertEqual([s[0] for s in row1], ["最大涨幅", "最高点"])
-        self.assertEqual([s[0] for s in row2], ["最大跌幅", "最低点"],
+        self.assertEqual([s[0] for s in row1], ["Largest rise", "High"])
+        self.assertEqual([s[0] for s in row2], ["Largest fall", "Low"],
                          "S3 行2 顺序须为 最大跌幅→最低点")
         for label, num, _color in row2:
             self.assertEqual(num, "--",
@@ -250,7 +249,6 @@ class TestBug2ZeroGuard(_WinBase):
         """c) 隐路径堵死：即便有人绕过 _apply_quote 把 _disp_price 塞 0，
            渲染层也走 "--" 分支（有效分支的逐位滚动不触发）。"""
         calls = []
-        orig = self.win._draw_roll_text
         self.win.quote = dict(_quote(name="贵州茅台", code="600519"))
         self.win._disp_price = 0.0
         self.win._disp_pct = 0.0

@@ -217,7 +217,7 @@ class TestNativeLifecycle(_NativeBase):
 
     def test_click_reports_button_and_closes_window(self):
         results = []
-        dialog = self._make(results.append)
+        self._make(results.append)
         alert = _Alert.instances[0]
         alert.buttons_list[0].target.owner._handle_click("好")
         self.assertEqual(results, ["好"])
@@ -236,7 +236,7 @@ class TestNativeLifecycle(_NativeBase):
     def test_click_survives_callback_exception(self):
         def boom(_b):
             raise RuntimeError("callback down")
-        dialog = self._make(boom)
+        self._make(boom)
         _Alert.instances[0].buttons_list[1].target.owner._handle_click("暂不更新")
         self.assertEqual(sf_system_alert.NativeAlert._live, {})
 

@@ -47,7 +47,13 @@ import re
 import sys
 from itertools import islice
 from typing import Any, Iterable, NamedTuple
-from sf_privacy import redact_urls_in_text
+from sf_privacy import (
+    AUTHORIZATION_ASSIGNMENT_RE,
+    GITHUB_TOKEN_RE,
+    SECRET_ASSIGNMENT_RE,
+    URL_USERINFO_RE,
+    redact_urls_in_text,
+)
 
 PROD_PREFIX_EXEMPT = ("sf_constants",)   # 见 _module_names：那份是设计值的唯一来源，不进自动层
 
@@ -98,14 +104,6 @@ SECRET_TOKENS = frozenset({
     "sign", "signature", "jwt", "ticket",
 })
 
-_URL_CREDENTIAL_RE = re.compile(
-    r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]+(?::[^\s/@]*)?@"
-)
-_SECRET_VALUE_RE = re.compile(
-    r"([\"']?(?:token|api[_-]?key|private[_-]?key|secret|sign(?:ature)?|password|passwd|credential|cookie|auth(?:code)?|session|jwt|ticket)"
-    r"[\"']?\s*[:=]\s*)(?:\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|[^\s,;&\"']+)",
-    re.IGNORECASE,
-)
 _QUERY_SECRET_RE = re.compile(
     r"([?&](?:token|api[_-]?key|key|secret|sign|password|cookie|auth|ticket|session|jwt|code2session)"
     r"[^=&]*=)[^&\s]*", re.IGNORECASE,
@@ -226,7 +224,7 @@ def scrub_text(text: str, needles: tuple[Needle, ...]) -> str:
                     + r"(?:[A-Z]+ )?PRIVATE KEY-----", "<REDACTED>", result, flags=re.DOTALL)
     result = re.sub(r"\A.*?-----END " + r"(?:[A-Z]+ )?PRIVATE KEY-----", "<REDACTED>", result, flags=re.DOTALL)
     result = re.sub(r"-----BEGIN " + r"(?:[A-Z]+ )?PRIVATE KEY-----.*\Z", "<REDACTED>", result, flags=re.DOTALL)
-    result = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "<REDACTED>", result)
+    result = GITHUB_TOKEN_RE.sub("<REDACTED>", result)
     for needle in needles:
         if needle.hint and needle.hint not in result:
             continue
@@ -242,19 +240,15 @@ def scrub_text(text: str, needles: tuple[Needle, ...]) -> str:
     if "\\Users\\" in result:
         result = re.sub(r"([A-Za-z]:\\\\?Users\\\\?)([^\\\\\s\"']+)", r"\1<USER>", result)
     if "://" in result:
-        result = _URL_CREDENTIAL_RE.sub(r"\1", result)
+        result = URL_USERINFO_RE.sub(r"\1", result)
     lower = result.lower()
     if not any(hint in lower for hint in _SECRET_HINTS):
         return result
     if "authorization" in lower:
-        result = re.sub(
-            r"[\"']?\bauthorization\b[\"']?\s*[:=]\s*"
-            r"(?:\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|digest[^\r\n]*|(?:bearer\s+|basic\s+)?[^\s,;]+)",
-            "Authorization=<REDACTED>", result, flags=re.IGNORECASE,
-        )
+        result = AUTHORIZATION_ASSIGNMENT_RE.sub("Authorization=<REDACTED>", result)
     if "?" in result or "&" in result:
         result = _QUERY_SECRET_RE.sub(lambda m: m.group(1) + "<REDACTED>", result)
-    return _SECRET_VALUE_RE.sub(lambda m: m.group(1) + "<REDACTED>", result)
+    return SECRET_ASSIGNMENT_RE.sub(lambda m: m.group(1) + "<REDACTED>", result)
 
 
 def _drop_count_marker(out: dict[str, Any], dropped: int) -> None:

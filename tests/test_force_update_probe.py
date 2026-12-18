@@ -15,7 +15,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from sf_update import UpdateInfo
-from sf_update_cache import UpdateCache
 from sf_update_controller import UpdateController
 from sf_update_flow import UpdateFlowController, update_flow_diagnostics
 from sf_update_policy import PolicyState

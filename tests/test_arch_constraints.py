@@ -644,6 +644,70 @@ class TestReleaseChainCallsTheGate(SFCase):
         self.assertIn("--resume", ota_call,
                       "公开发布已先上传同名 ZIP，OTA 发布必须使用 --resume 复用并读回校验")
 
+    def test_release_requires_all_install_routes(self):
+        """发版必须拒绝任何安装路线跳过；这里只锁 shell 接线。"""
+        source = self._text("build_release.sh")
+        start = source.index('step_begin "3.8 首装与更新路线"')
+        end = source.index('step_begin "3.9 诊断覆盖"', start)
+        self.assertIn("tools/verify_install_paths.py --require-all", source[start:end])
+
+    def test_release_branch_guard_runs_before_expensive_or_irreversible_steps(self):
+        source = self._text("build_release.sh")
+        guard = source.index("# BEGIN release_branch_guard")
+        end = source.index("# END release_branch_guard", guard)
+        self.assertIn("SF_RELEASE_BRANCH", source[guard:end])
+        self.assertLess(guard, source.index("tools/release_state.py prepare-open"))
+        self.assertLess(guard, source.index("PRECHECK_DIR="))
+        self.assertLess(guard, source.index("hdiutil create"))
+
+    def test_release_branch_guard_behaviour_in_named_detached_and_override_cases(self):
+        import shlex
+        import subprocess
+        import tempfile
+        import gate_stamp
+        source = self._text("build_release.sh")
+        block = source.split("# BEGIN release_branch_guard\n", 1)[1].split("# END release_branch_guard", 1)[0]
+        cases = (
+            (False, 0, 0, None, 0),
+            (True, 0, 0, None, 2),
+            (True, 0, 0, "mainline", 0),
+            (True, 0, 0, "bad name", 2),
+            (True, 1, 0, None, 0),
+            (True, 0, 1, None, 0),
+        )
+        for detached, local_only, prepare_only, branch, expected in cases:
+            with self.subTest(detached=detached, local_only=local_only,
+                              prepare_only=prepare_only, branch=branch):
+                with tempfile.TemporaryDirectory(prefix="sf-branch-guard-") as directory:
+                    root = pathlib.Path(directory).resolve()
+                    env = gate_stamp.git_env()
+                    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+                               GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+                    def git(*args):
+                        done = subprocess.run(["git", *args], cwd=root, env=env,
+                                              capture_output=True, text=True, timeout=30)
+                        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                    git("init", "-q", "-b", "mainline")
+                    git("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "--allow-empty", "-m", "base")
+                    if detached:
+                        git("checkout", "-q", "--detach")
+                    if branch is not None:
+                        env["SF_RELEASE_BRANCH"] = branch
+                    script = ("set -euo pipefail\nPROJ=%s\nLOCAL_ONLY=%d\nPREPARE_ONLY=%d\n"
+                              % (shlex.quote(str(root)), local_only, prepare_only)
+                              + block + "\necho guard-ok\n")
+                    done = subprocess.run(["/bin/bash", "-c", script], cwd=root, env=env,
+                                          capture_output=True, text=True, timeout=30)
+                    self.assertEqual(done.returncode, expected, done.stderr)
+                    if expected == 0:
+                        self.assertIn("guard-ok", done.stdout)
+                    elif branch == "bad name":
+                        self.assertIn("不是合法的分支名", done.stderr)
+                    else:
+                        self.assertIn("游离 HEAD", done.stderr)
+                        self.assertIn("未移动任何产物", done.stderr)
+
     def test_normal_dmg_build_rechecks_final_image_through_isolated_install(self):
         """普通构建生成的最终 DMG 必须走真实挂载、隔离安装和首启冒烟。"""
         source = self._text("build_release.sh")
@@ -1020,7 +1084,7 @@ class TestReleaseChainCallsTheGate(SFCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(seen, "unset|unset|unset")
 
-    def _run_source_sync_block(self, *, detached):
+    def _run_source_sync_block(self, *, detached, extra_env=None):
         import subprocess
         import tempfile
         import gate_stamp
@@ -1029,6 +1093,7 @@ class TestReleaseChainCallsTheGate(SFCase):
         with tempfile.TemporaryDirectory(prefix="sf-step7-") as directory:
             root = pathlib.Path(directory).resolve()
             env = gate_stamp.git_env()
+            env.update(extra_env or {})
             env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
                        GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
 
@@ -1067,6 +1132,14 @@ class TestReleaseChainCallsTheGate(SFCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(heads, ["mainline"])
         self.assertIn("sync-note=[]", result.stdout)
+
+    def test_source_sync_uses_explicit_branch_on_detached_head(self):
+        result, heads = self._run_source_sync_block(
+            detached=True, extra_env={"SF_RELEASE_BRANCH": "mainline"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(heads, ["mainline"])
+        self.assertIn("sync-note=[]", result.stdout)
+        self.assertIn("SF_RELEASE_BRANCH", result.stdout)
 
     def test_gate_stamp_tool_ships_self_test(self):
         """闸门自带变异自检是仓内规矩（AGENTS §3.1）：没有它，某天判据退化成

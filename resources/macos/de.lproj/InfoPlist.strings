@@ -1,0 +1,3 @@
+"CFBundleName" = "Skyrocket";
+"CFBundleDisplayName" = "Skyrocket";
+"NSCameraUsageDescription" = "Checks whether a second person appears, by face or upper body, and collapses the quote window to the Dock. Frames are processed briefly in memory on this Mac. They are not saved, uploaded, or used to identify anyone.";

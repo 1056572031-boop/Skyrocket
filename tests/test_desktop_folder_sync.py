@@ -12,7 +12,7 @@
 """
 import contextlib
 import io
-import os
+import json
 import runpy
 import sys
 import tempfile
@@ -59,7 +59,7 @@ class CommandLineShape(SFCase):
     """链上工具的参数形状规矩：未知参数与缺少动作一律退 2，绝不落到默认动作。"""
 
     def test_unknown_argument_and_missing_action_exit_two(self):
-        for argv in (["--bogus"], [], ["--adopt", "x.md"], ["--check", "--refresh"]):
+        for argv in (["--bogus"], [], ["--adopt", "x.md"], ["--check", "--refresh"], ["--stage", "--check"]):
             with self.subTest(argv=argv):
                 self.assertEqual(run_main(argv)[0], 2)
 
@@ -152,6 +152,123 @@ class ReleaseChainWiring(SFCase):
         self.assertIn('DESKTOP_NOTE=""', self.source)
         self.assertIn('if [ -n "${DESKTOP_NOTE:-}" ]; then', self.source)
         self.assertLess(self.source.index(self.call), self.source.index('if [ -n "${DESKTOP_NOTE:-}" ]; then'))
+
+    def test_update_assets_are_staged_after_publish_and_verified_by_reconcile(self):
+        stage = '"$VENV_PY" tools/desktop_folder_sync.py --stage --version "$VERSION"'
+        self.assertEqual(self.source.count(stage), 1)
+        at = self.source.index(stage)
+        self.assertGreater(at, self.source.index("tools/publish_update_release.py --assets"))
+        self.assertLess(at, self.source.index(self.call))
+        prepare_exit = self.source.index("exit 0", self.source.index("== 仅制作候选产物"))
+        self.assertGreater(at, prepare_exit)
+        self.assertIn("DESKTOP_STAGE_RC", self.source[at:self.source.index(self.call)])
+
+
+class StageUpdateAssets(SFCase):
+    """6.3 步：把本轮更新 ZIP 与清单复制到桌面，并回收旧版 ZIP。"""
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory(prefix="sf_dfs_stage_")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.folder = self.tmp / "Desktop" / "Skyrocket"
+        self.folder.mkdir(parents=True)
+        self.repo = self.tmp / "repo"
+        self.assets = self.repo / "build" / "update_assets" / ("V" + DFS.VER)
+        self.assets.mkdir(parents=True)
+        self.zip_bytes = b"new zip bytes"
+        self.zip_name = "Skyrocket-%s-macos.zip" % DFS.VER
+        self.zip = self.assets / self.zip_name
+        self.zip.write_bytes(self.zip_bytes)
+        self.manifest_text = json.dumps({
+            "version": DFS.VER, "bundle_id": DFS.BUNDLE_ID,
+            "published_at": "2026-01-01T00:00:00Z",
+            "archive": {"url": "https://example.invalid/" + self.zip_name,
+                        "size": len(self.zip_bytes), "sha256": DFS.sha256_of(self.zip)},
+        }) + "\n"
+        (self.assets / DFS.CURRENT_JSON).write_text(self.manifest_text, encoding="utf-8")
+        self.backup = self.tmp / "backup"
+
+    def stage(self, *extra):
+        return run_main(["--stage", "--dir", str(self.folder), "--repo", str(self.repo),
+                         "--version", DFS.VER, "--backup-dir", str(self.backup), *extra])
+
+    def test_stage_copies_current_assets_and_retires_old_zip_files_only(self):
+        old = self.folder / "Skyrocket-0.0.1-macos.zip"
+        legacy = self.folder / "StockFloatTargetPrice-0.0.1-macos.zip"
+        frozen = self.folder / "StockFloatTargetPrice-update.json"
+        dmg = self.folder / "Skyrocket-V0.0.1.dmg"
+        old.write_bytes(b"old")
+        legacy.write_bytes(b"legacy")
+        frozen.write_text('{"version": "1.4.54"}\n', encoding="utf-8")
+        dmg.write_bytes(b"dmg")
+        code, out, err = self.stage()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.folder / self.zip_name).read_bytes(), self.zip_bytes)
+        self.assertEqual((self.folder / DFS.CURRENT_JSON).read_text(encoding="utf-8"), self.manifest_text)
+        self.assertFalse(old.exists())
+        self.assertFalse(legacy.exists())
+        self.assertTrue((self.backup / old.name).is_file())
+        self.assertTrue((self.backup / legacy.name).is_file())
+        self.assertEqual(frozen.read_text(encoding="utf-8"), '{"version": "1.4.54"}\n')
+        self.assertEqual(dmg.read_bytes(), b"dmg")
+        self.assertIn("桌面更新 ZIP", out)
+
+    def test_stage_refuses_unreadable_or_wrong_version_manifest(self):
+        (self.assets / DFS.CURRENT_JSON).write_text("{", encoding="utf-8")
+        code, _out, err = self.stage()
+        self.assertEqual(code, 1)
+        self.assertIn("读不出来", err)
+        (self.assets / DFS.CURRENT_JSON).write_text(json.dumps({"version": "0.0.1"}), encoding="utf-8")
+        code, _out, err = self.stage()
+        self.assertEqual(code, 1)
+        self.assertIn("版本不是", err)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_stage_copy_failure_and_hash_mismatch_are_reported(self):
+        with mock.patch.object(DFS.os, "replace", side_effect=OSError("replace failed")):
+            with self.assertRaises(OSError):
+                self.stage()
+        self.assertEqual([p.name for p in self.folder.iterdir()], [])
+        def corrupt(source, destination):
+            Path(destination).write_bytes(Path(source).read_bytes() + b"tampered")
+        with mock.patch.object(DFS.shutil, "copyfile", side_effect=corrupt):
+            code, _out, err = self.stage()
+        self.assertEqual(code, 1)
+        self.assertIn("字节不一致", err)
+
+    def test_stage_retire_collision_and_retire_failure_are_handled(self):
+        path = self.tmp / "existing.zip"
+        path.write_bytes(b"x")
+        self.assertNotEqual(DFS._unique_destination(path), path)  # discipline-ok(R5): 直接验证回收重名处理
+        with mock.patch.object(Path, "exists", return_value=True):
+            with self.assertRaises(OSError):
+                DFS._unique_destination(path)  # discipline-ok(R5): 直接验证回收名耗尽
+        old = self.folder / "Skyrocket-0.0.1-macos.zip"
+        old.write_bytes(b"old")
+        with mock.patch.object(DFS, "_retire_file", side_effect=OSError("denied")):
+            code, _out, err = self.stage()
+        self.assertEqual(code, 0)
+        self.assertIn("旧 ZIP 回收失败", err)
+        self.assertTrue(old.exists())
+
+    def test_stage_refuses_missing_or_mismatched_assets_without_touching_desktop(self):
+        old = self.folder / "Skyrocket-0.0.1-macos.zip"
+        old.write_bytes(b"old")
+        bad = json.loads(self.manifest_text)
+        bad["archive"]["sha256"] = "0" * 64
+        (self.assets / DFS.CURRENT_JSON).write_text(json.dumps(bad), encoding="utf-8")
+        code, _out, err = self.stage()
+        self.assertEqual(code, 1)
+        self.assertIn("哈希", err)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), [old.name])
+        (self.assets / self.zip_name).unlink()
+        code, _out, err = self.stage()
+        self.assertEqual(code, 1)
+        self.assertIn("缺少或为空", err)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), [old.name])
+
 
 
 class ManifestAndFrozenFailures(FixtureCase):

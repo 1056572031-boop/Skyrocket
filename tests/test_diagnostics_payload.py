@@ -29,9 +29,7 @@ import pathlib
 import shutil
 import sys
 import tempfile
-import threading
 import time
-import zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,7 +38,6 @@ from PyQt6.QtCore import QRectF
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QApplication
 
-import sf_calendar
 import sf_diag
 import sf_glass
 import sf_constants
@@ -458,7 +455,6 @@ class PayloadCase(DiagnosticsBranchCase):
 
     def test_targets_json_reports_disk_queue_size_without_opening_it(self):
         """磁盘队列积压要看得出来；只读文件属性，绝不打开数据库（这个库用默认日志模式）。"""
-        import sqlite3
         from sf_quote_delivery import TargetTickBuffer
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "ticks.sqlite")

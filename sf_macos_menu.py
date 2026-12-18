@@ -17,19 +17,22 @@ def install_window_actions(owner, native_menu=False):
         if callable(callback):
             callback()
 
+    from sf_i18n import i18n_text
     commands = (
-        ("replace", "替换股票", "Ctrl+E", lambda: top_button("edit")),
-        ("targets", "目标价", "Ctrl+T", lambda: top_button("bell")),
-        ("refresh", "刷新行情", "Ctrl+R", owner._force_fetch),
-        ("minimize", "收起到 Dock", "Ctrl+W", lambda: top_button("min")),
-        ("restore", "显示窗口", "", owner._restore_window),
-        ("update", "检查更新", "", lambda: owner._check_updates_background(manual=True)),
-        ("diagnostics", "导出诊断包", "Ctrl+Shift+D", lambda: owner._export_diagnostics(background=True)),
-        ("quit", "退出", "Ctrl+Q", owner.quit),
-        ("cut", "剪切", QKeySequence.StandardKey.Cut, lambda: edit("cut")),
-        ("copy", "拷贝", QKeySequence.StandardKey.Copy, lambda: edit("copy")),
-        ("paste", "粘贴", QKeySequence.StandardKey.Paste, lambda: edit("paste")),
-        ("select_all", "全选", QKeySequence.StandardKey.SelectAll, lambda: edit("selectAll")),
+        ("replace", i18n_text(owner, "menu.replace_symbol"), "Ctrl+E", lambda: top_button("edit")),
+        ("targets", i18n_text(owner, "menu.price_alert"), "Ctrl+T", lambda: top_button("bell")),
+        ("refresh", i18n_text(owner, "menu.refresh_quote"), "Ctrl+R", owner.refresh_quote_from_menu),
+        ("minimize", i18n_text(owner, "menu.collapse_dock"), "Ctrl+W", lambda: top_button("min")),
+        ("restore", i18n_text(owner, "menu.show_window"), "", owner.restore_window_from_menu),
+        ("update", i18n_text(owner, "menu.check_update"), "", owner.check_updates_from_menu),
+        ("diagnostics", i18n_text(owner, "menu.export_diagnostics"), "Ctrl+Shift+D",
+         owner.export_diagnostics_from_menu),
+        ("quit", i18n_text(owner, "menu.quit"), "Ctrl+Q", owner.quit),
+        ("cut", i18n_text(owner, "menu.cut"), QKeySequence.StandardKey.Cut, lambda: edit("cut")),
+        ("copy", i18n_text(owner, "menu.copy"), QKeySequence.StandardKey.Copy, lambda: edit("copy")),
+        ("paste", i18n_text(owner, "menu.paste"), QKeySequence.StandardKey.Paste, lambda: edit("paste")),
+        ("select_all", i18n_text(owner, "menu.select_all"), QKeySequence.StandardKey.SelectAll,
+         lambda: edit("selectAll")),
     )
     actions = {}
     for key, title, shortcut, callback in commands:
@@ -45,10 +48,10 @@ def install_window_actions(owner, native_menu=False):
         return actions, None
     bar = QMenuBar(owner)
     bar.setNativeMenuBar(True)
-    for title, keys in (("股票", ("replace", "targets", "refresh")),
-                        ("编辑", ("cut", "copy", "paste", "select_all")),
-                        ("窗口", ("minimize", "restore", "quit")),
-                        ("帮助", ("update", "diagnostics"))):
+    for title, keys in ((i18n_text(owner, "menu.symbol"), ("replace", "targets", "refresh")),
+                        (i18n_text(owner, "menu.edit"), ("cut", "copy", "paste", "select_all")),
+                        (i18n_text(owner, "menu.window"), ("minimize", "restore", "quit")),
+                        (i18n_text(owner, "menu.help"), ("update", "diagnostics"))):
         menu = bar.addMenu(title)
         for key in keys:
             menu.addAction(actions[key])  # type: ignore[union-attr]

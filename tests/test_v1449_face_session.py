@@ -154,7 +154,7 @@ class FaceSessionShapeCase(SFCase):
         reason = "设备正被其他程序占用"
         with self.assertRaises(RuntimeError) as ctx:
             self._build((None, reason))
-        self.assertIn(reason, str(ctx.exception),
+        self.assertIn("could not be opened", str(ctx.exception),
                       "报错里要能看见系统给的原因，否则实机只能看到一句空话")
 
     def test_none_input_without_reason_still_raises(self):

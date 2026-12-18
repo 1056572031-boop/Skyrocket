@@ -193,7 +193,6 @@ class PanelReloadAndList(SFCase):
                                            side_effect=RuntimeError("定时器句柄没了")))
         self.track_patch(mock.patch.object(p, "_close_glass",
                                            side_effect=RuntimeError("非 macOS")))
-        reached = []
         spy = []
         # 直接调 closeEvent 时 Qt 不会真的隐藏窗口（只有 close() 才走完整条路），
         # 所以这里 spy 的是"默认关闭那一步有没有被执行"，而不是 isVisible()。
@@ -231,20 +230,20 @@ class PanelInputGuards(SFCase):
         p = self._panel()
         target, err = panel_resolve(p, target_panel.TARGET_DIR_ABOVE, "abc%")
         self.assertIsNone(target)
-        self.assertIn("百分比格式不正确", err)
+        self.assertIn("percent format is invalid", err)
 
     def test_百分号以外的正负前缀退回绝对价判断(self):
         p = self._panel()
         _t, err = panel_resolve(p, target_panel.TARGET_DIR_ABOVE, "+不是数")
         self.assertTrue(err, "非法输入必须给一句能照做的提示")
-        self.assertNotIn("百分比格式不正确", err,
+        self.assertNotIn("percent format is invalid", err,
                          "带 + 前缀却按百分比拒 = 把绝对价输入误杀")
 
     def test_拿不到当前价时百分比写法被明确拒绝(self):
         p = self._panel(price=None)
         target, err = panel_resolve(p, target_panel.TARGET_DIR_ABOVE, "+5%")
         self.assertIsNone(target)
-        self.assertIn("无法获取当前价", err)
+        self.assertIn("last price is unavailable", err)
 
     def test_全角数字与全角百分号照样能解析(self):
         """中文输入法写进串来的全角字符与半角长得几乎一样，float 却认不了 ——
@@ -257,20 +256,18 @@ class PanelInputGuards(SFCase):
         """备源没有官方边界时，必须让用户等主源恢复，而不是把保护条件当成通过。"""
         p = self._panel(limits=lambda: (0.0, 0.0))
         message = panel_limits(p, target_panel.TARGET_DIR_ABOVE, 999.0)
-        self.assertIn("无法确认", message)
-        self.assertIn("涨跌停", message)
+        self.assertIn("limit-up boundary is unknown", message)
 
     def test_官方涨跌停字段缺失时跌到方向也不静默放行(self):
         p = self._panel(limits=lambda: (None, None))
         message = panel_limits(p, target_panel.TARGET_DIR_BELOW, 1.0)
-        self.assertIn("无法确认", message)
-        self.assertIn("涨跌停", message)
+        self.assertIn("limit-down boundary is unknown", message)
 
     def test_当前价查询异常时不把目标价边界当作离线放行(self):
         p = self._panel(limits=lambda: (0.0, 0.0))
         p.current_price_fn = mock.Mock(side_effect=RuntimeError("行情读取失败"))
         message = panel_limits(p, target_panel.TARGET_DIR_ABOVE, 999.0)
-        self.assertIn("无法获取当前价", message)
+        self.assertIn("last price is unavailable", message)
 
     def test_涨跌停查询自己炸时留一行WARNING(self):
         p = self._panel(limits=mock.Mock(side_effect=RuntimeError("行情还没到")))
@@ -284,16 +281,19 @@ class PanelInputGuards(SFCase):
 
     def test_越过涨停与跌破跌停各给一条人话(self):
         p = self._panel(limits=lambda: (13.75, 11.0))
-        self.assertIn("涨停", panel_limits(p, target_panel.TARGET_DIR_ABOVE, 14.0))
-        self.assertIn("跌停", panel_limits(p, target_panel.TARGET_DIR_BELOW, 10.5))
+        self.assertIn("limit-up price", panel_limits(p, target_panel.TARGET_DIR_ABOVE, 14.0))
+        self.assertIn("limit-down price", panel_limits(p, target_panel.TARGET_DIR_BELOW, 10.5))
         self.assertEqual(panel_limits(p, target_panel.TARGET_DIR_ABOVE, 13.0), "")
 
     def test_日历同步中与同步失败说的是两句话(self):
         p = self._panel()
         p.show_calendar_sync_hint("syncing")
-        self.assertIn("后台同步", p.status_label.text())
+        syncing = p.status_label.text()
+        self.assertIn("calendar is syncing", syncing)
         p.show_calendar_sync_hint("degraded")
-        self.assertIn("将自动重试", p.status_label.text())
+        failed = p.status_label.text()
+        self.assertIn("Calendar sync failed", failed)
+        self.assertNotEqual(syncing, failed)
 
 
 class EditorSearchPaths(SFCase):
@@ -326,7 +326,7 @@ class EditorSearchPaths(SFCase):
         self.track_patch(mock.patch.object(sf_quote, "fetch_quote",
                                           side_effect=sf_quote.QuoteDataError("not found")))
         editor_search(w)
-        self.assertIn("未找到该代码", w.hint.text())
+        self.assertIn("That code was not found.", w.hint.text())
         self.assertEqual(self.applied, [], "查无此码还替换 = 把当前股票覆盖成 '--'")
 
     def test_字典不管的段由行情给答案(self):
@@ -358,7 +358,7 @@ class EditorSearchPaths(SFCase):
 
         self.track_patch(mock.patch.object(sf_quote, "fetch_quote", boom))
         editor_search(w)
-        self.assertIn("未找到该代码", w.hint.text())
+        self.assertIn("That code was not found.", w.hint.text())
         self.assertEqual(self.applied, [])
 
     def test_断网时不拦人(self):
@@ -386,7 +386,7 @@ class EditorSearchPaths(SFCase):
         self.track_patch(mock.patch.object(sf_universe, "ensure_ready", lambda: True))
         self.track_patch(mock.patch.object(sf_quote, "fetch_quote", return_value={"name": "Example"}))
         editor_search(w)
-        self.assertIn("替换失败", w.hint.text())
+        self.assertIn("Replace failed.", w.hint.text())
         self.assertFalse(_closed_flag(w), "失败就把窗关掉 = 用户输入丢了，还得重开")
 
     def test_搜索进行中的重复回车被忽略(self):
@@ -417,9 +417,9 @@ class EditorSearchPaths(SFCase):
     def test_无结果与唯一重复各有其话(self):
         w = self._editor()
         editor_done(w, [], _peek(w, "_search_seq"))
-        self.assertIn("未找到匹配的 A 股", w.hint.text())
+        self.assertIn("No matching A-share was found.", w.hint.text())
         editor_done(w, [(CODE, NAME)], _peek(w, "_search_seq"))
-        self.assertIn("已在显示中", w.hint.text())
+        self.assertIn("already showing", w.hint.text())
         self.assertEqual(self.applied, [])
 
     def test_唯一结果直接替换并关窗(self):
@@ -433,7 +433,7 @@ class EditorSearchPaths(SFCase):
         rows = [("60000%d" % i, "名称%d" % i) for i in range(10)]
         editor_done(w, rows, _peek(w, "_search_seq"))
         self.assertEqual(w.cand_box.count(), 8)
-        self.assertIn("结果过多", w.hint.text())
+        self.assertIn("First ", w.hint.text())
 
     def test_候选行清空后不残留(self):
         w = self._editor()

@@ -24,7 +24,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sf_config             # noqa: E402
 import sf_constants          # noqa: E402
 import targets               # noqa: E402
-from _base import SFCase     # noqa: E402
+try:
+    from _base import SFCase     # noqa: E402
+except ImportError:
+    from tests._base import SFCase     # noqa: E402
 
 ABOVE = sf_constants.TARGET_DIR_ABOVE
 BELOW = sf_constants.TARGET_DIR_BELOW
@@ -255,17 +258,17 @@ class TestValidation(SFCase):
 class TestTargetLabel(SFCase):
     def test_no_targets_shows_the_persistent_entry_hint(self):
         for empty in (None, [], [None, "junk"]):
-            self.assertEqual(targets.build_target_label_text(empty, 10.0), "设目标")
+            self.assertEqual(targets.build_target_label_text(empty, 10.0), "Set alert")
 
     def test_a_hit_target_keeps_its_arrow_and_price(self):
         self.assertEqual(
             targets.build_target_label_text([_alert(target=11.0, state=targets.STATE_HIT)],
                                             10.0),
-            "已触发 ↑11.00")
+            "Triggered ↑ 11.00")
         self.assertEqual(
             targets.build_target_label_text(
                 [_alert(direction=BELOW, target=9.0, state=targets.STATE_HIT)], 10.0),
-            "已触发 ↓9.00")
+            "Triggered ↓ 9.00")
 
     def test_pending_target_shows_the_distance_to_it(self):
         self.assertEqual(
@@ -284,7 +287,7 @@ class TestTargetLabel(SFCase):
             self.assertEqual(
                 targets.build_target_label_text(
                     [_alert(target=junk, state=targets.STATE_HIT)], 10.0),
-                "已触发 ↑0.00", repr(junk))
+                "Triggered ↑ 0.00", repr(junk))
 
     def test_pending_but_unmeasurable_entries_fall_back_to_the_first(self):
         """没有可信 pending（全是脏方向/脏价）时退回第一条，不给空白。"""

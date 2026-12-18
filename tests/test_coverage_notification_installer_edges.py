@@ -263,7 +263,7 @@ class InstallerLaunchEdges(SFCase):
 
     def test_missing_helper_refuses_before_staging(self):
         self.helper.unlink()
-        with self.assertRaisesRegex(update.UpdateError, "助手不可用"):
+        with self.assertRaisesRegex(update.UpdateError, "update helper is unavailable"):
             self.launch()
         self.process.assert_not_called()
         self.assertFalse(self.staging.exists())
@@ -276,13 +276,13 @@ class InstallerLaunchEdges(SFCase):
     def test_partial_signing_identity_cannot_start_a_process(self):
         for key in ("UPDATE_SIGNING_TEAM_ID", "UPDATE_SIGNING_CERT_SHA1"):
             with self.subTest(key=key), mock.patch.object(update, key, "only-one-half"):
-                with self.assertRaisesRegex(update.UpdateError, "配置不完整"):
+                with self.assertRaisesRegex(update.UpdateError, "signing identity configuration is incomplete"):
                     self.launch()
         self.process.assert_not_called()
 
     def test_popen_failure_removes_copied_helper_and_preserves_original(self):
         self.process.side_effect = OSError("cannot spawn")
-        with self.assertRaisesRegex(update.UpdateError, "无法启动"):
+        with self.assertRaisesRegex(update.UpdateError, "Could not start the update helper"):
             self.launch()
         self.assertEqual(list(self.staging.glob("update_helper-*.sh")), [])
         self.assertEqual(self.helper.read_bytes(), HELPER_BYTES)

@@ -51,7 +51,8 @@ SHELL_DIR = "git-hooks"
 # 而 MIN_SHELL_FILES 那条范围红线也跟着失真。
 NON_SHELL_SUFFIXES = frozenset({".md", ".txt", ".json", ".yml", ".yaml", ".py", ".pyc"})
 SKIP_PARTS = frozenset({".venv", "build", "node_modules", "__pycache__", ".git",
-                        "dist", "backups", ".mypy_cache", ".ruff_cache"})
+                        "dist", "backups", ".mypy_cache", ".ruff_cache",
+                        "资料归档（本地不提交）"})
 
 # 本仓当前实测 8 枚（2026-10-13：build_release / run_tests / update_helper /
 # 两枚 tools/*.command / installer/*.command / git-hooks 两枚），下限留 2 枚余量。

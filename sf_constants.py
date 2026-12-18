@@ -44,9 +44,9 @@ MINUTE_URL = 'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/minute/query?c
 SEARCH_URL = 'https://smartbox.gtimg.cn/s3/?v=2&q=%s&t=all'
 EASTMONEY_SEARCH_URL = 'https://searchapi.eastmoney.com/api/suggest/get?input=%s&type=14&token=%s&count=%s'
 EASTMONEY_TOKEN_DEFAULT = 'D43BF722C8E33BDC906FB84D85E326E8'
-APP_VERSION = '1.4.125'
+APP_VERSION = '1.4.126'
 # 强制更新协议的发布序号；由 tools/release_sequence.py 分配并由发布链核对账本。
-RELEASE_SEQUENCE = 6
+RELEASE_SEQUENCE = 7
 # PREFETCH_GAP / FORCE_GAP 从无副作用模块再导出，供产品常量兼容访问。
 # v1.3.52：测试隔离改为**自动生效**（不再只靠 run_tests.sh 设环境变量）
 #   实测：工程师直接敲 `python -m unittest tests.test_xxx` 会绕过 run_tests.sh 的
@@ -336,13 +336,9 @@ FACE_GUARD_BODY_MAX_FAILS = 3
 #   需要授权后看 max_face_width 的真实分布再定，本轮不动。
 FACE_GUARD_WIDE_ZOOM = 1.0
 FACE_GUARD_NEAR_FACE_SCALE_MIN = 0.5
-# 菜单项的**唯一**文案来源。为什么提成常量（v1.4.50）：状态行与 monitor 的
-# `last_error` 都要指着这一项告诉用户"点哪里"，而它们各自硬写了一遍名字，
-# 其中一处写的是「人脸在场守卫」—— 屏幕上从来没有这个菜单项（真实文案是
-# 真实文案见本常量）。用户照着提示去找一个不存在的项，"未授权"就成了死路。
-# v1.4.53 文案改为「自动隐藏窗口」（用户看图要求）：名字只说"会发生什么"，
-# 不再假设用户知道触发条件 —— 触发条件本来就不在界面上讲了（v1.4.51/52 撤掉
-# 菜单灰字与说明框），留在诊断包 status_text 与日志里。
+# 屏幕上的菜单名在 resources/i18n 的 menu.auto_hide_window。
+# 动作身份是 QAction data「face_guard」，不要拿这句译文做比较。
+# 本常量只留下历史中文名，界面不再读取它。
 FACE_GUARD_MENU_TEXT = "自动隐藏窗口"
 # 置信度下限：Vision 给的 confidence，实测清晰正脸 0.82；远处/边缘的假框通常低于此。
 FACE_GUARD_CONF_MIN = 0.6
@@ -620,9 +616,10 @@ BTN_ICON_PT = 12                 # 逻辑边长（pt），sf_ui_render.BTN_ICON_
 BTN_ICON_DEVICE_RATIO = 2.0      # 出图倍率：与 Retina 的 1pt=2px 对齐
 # 右键菜单行首图标的出图口径（2026-10-13，用户看图要求给菜单图标略缩小）。
 # 保留 16pt 透明画布，在画布内居中缩小图形；只缩源图尺寸会被 Qt 重新适配图标槽。
-# 实帧核验四行图标的墨迹高度均略低于文字，菜单文字、行高与图标列位置不变。
+# 英文标签墨迹比中文矮。内容比例从 0.65 收到 0.62，使图标仍略低于文字，
+# 且不低于文字高度的 70%。菜单文字、行高与图标列位置不变。
 MENU_ICON_PT = 16
-MENU_ICON_CONTENT_SCALE = 0.65
+MENU_ICON_CONTENT_SCALE = 0.62
 MENU_ICON_DEVICE_RATIO = 2.0
 # 右键菜单版本行改用股价同款数字字体 D-DIN（2026-10-23，用户看图选定「常规 · 14px · 字距 +0.6」）。
 # 取值来源如实写明：字号与字距这两个数是看六档效果图挑出来的（字重固定常规），不是公式算出来的。离屏真帧实测的依据是——

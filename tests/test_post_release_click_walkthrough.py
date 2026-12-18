@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import pathlib
 import plistlib
 import sys
@@ -330,7 +329,7 @@ class SecondaryWindows(WalkthroughStage):
         self.write_state()
         editor = {"X": W.SEED_X + W.LAYOUT.W + 12, "Y": W.SEED_Y,
                   "Width": W.LAYOUT.W, "Height": 300}
-        entry = W.editor_entry_point(editor)
+        W.editor_entry_point(editor)
         confirm = W.editor_confirm_point(editor)
 
         pending = {"code": None}

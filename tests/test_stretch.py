@@ -248,7 +248,7 @@ class TestGlassMaskThrottle(TestStretchBase):
 
     def test_force_mask_rebuilds(self):
         """拉伸结束（force_mask=True）强制立即重建一次圆角 mask。"""
-        gw = self._setup_glass()
+        self._setup_glass()
         self.win._last_glass_mask_ts = time.monotonic()   # 模拟刚重建过
         # v1.4.33：_sync_glass_frame 取内容窗改走 sf_glass.content_ns_window()，
         # 它第一行就问平台（offscreen 下 winId() 不是 NSView*，真转换是不可捕获的
@@ -261,7 +261,7 @@ class TestGlassMaskThrottle(TestStretchBase):
 
     def test_rebuild_after_throttle_window(self):
         """超过节流窗口后再 resize：恢复重建圆角 mask。"""
-        gw = self._setup_glass()
+        self._setup_glass()
         self.win._last_glass_mask_ts = time.monotonic() - (GLASS_MASK_THROTTLE + 0.1)
         # v1.4.33：_sync_glass_frame 取内容窗改走 sf_glass.content_ns_window()，
         # 它第一行就问平台（offscreen 下 winId() 不是 NSView*，真转换是不可捕获的

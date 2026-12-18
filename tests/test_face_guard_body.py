@@ -469,20 +469,20 @@ class TestStatusSentenceIsHonestAboutBodies(SFCase):
                                                          self.data(**changes))
 
     def test_body_available_says_upper_body(self):
-        self.assertIn("脸看不到时也认上半身", self.text(body_available=True, body_disabled=False))
+        self.assertIn("can use the upper body", self.text(body_available=True, body_disabled=False))
 
     def test_body_unavailable_falls_back_to_the_face_only_wording(self):
         text = self.text(body_available=False, body_disabled=False)
-        self.assertNotIn("上半身", text, "类缺失或开关关掉时不能声称认上半身")
-        self.assertIn("第二张脸", text)
+        self.assertNotIn("can use the upper body", text, "类缺失或开关关掉时不能声称认上半身")
+        self.assertIn("2 or more faces", text)
 
     def test_old_diagnostic_data_without_body_keys_is_face_only(self):
-        self.assertNotIn("上半身", self.text())
+        self.assertNotIn("can use the upper body", self.text())
 
     def test_session_that_gave_up_bodies_says_so_and_drops_the_claim(self):
         text = self.text(body_available=True, body_disabled=True)
-        self.assertNotIn("脸看不到时也认上半身", text)
-        self.assertIn("已放弃", text, "放弃了人体检测要如实说出来")
+        self.assertNotIn("can use the upper body", text)
+        self.assertIn("Only faces are counted", text, "放弃了人体检测要如实说出来")
 
 
 class _ZoomLockDevice:

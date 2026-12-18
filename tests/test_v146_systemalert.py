@@ -84,8 +84,8 @@ class TestBuildLaunch(unittest.TestCase):
 
     def test_blank_title_defaults_and_empty_optional(self):
         launch = sf_system_alert.build_launch(None, "正文")
-        self.assertEqual(launch[1], "提示")          # 标题兜底
-        self.assertEqual(launch[3], "好")            # 默认按钮=唯一按钮
+        self.assertEqual(launch[1], "Notice")          # 标题兜底
+        self.assertEqual(launch[3], "OK")            # 默认按钮=唯一按钮
         self.assertEqual(launch[4], "")              # 无取消
         self.assertEqual(launch[5], "")              # 无图标
 
@@ -125,7 +125,7 @@ class TestSystemDialog(unittest.TestCase):
         results = []
         proc = _FakeProc()
         with patch.object(sf_system_alert.subprocess, "Popen", return_value=proc):
-            dialog = sf_system_alert.SystemDialog(
+            sf_system_alert.SystemDialog(
                 sf_system_alert.build_launch("软件更新", "正文"), on_result=results.append)
             # 等待必须在 patch 生效期内完成，否则后台线程会调用真实 osascript。
             ok = wait_for(lambda: len(results) == 1, timeout=5.0)
@@ -165,7 +165,6 @@ class TestSystemDialog(unittest.TestCase):
     def test_forced_system_dialog_represent_waits_after_give_up_and_callback_errors_are_swallowed(self):
         gate = threading.Event()
         proc = _FakeProc(out="gave up:true", gate=gate)
-        called = []
         with patch.object(sf_system_alert.subprocess, "Popen", return_value=proc), \
                 patch.object(sf_system_alert, "_swallow") as swallow:
             dialog = sf_system_alert.SystemDialog(

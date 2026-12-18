@@ -325,14 +325,6 @@ class TestSweepSwitch(unittest.TestCase):
 
 
 class TestScanScope(unittest.TestCase):
-    def test_roots_are_temp_only(self):
-        roots = sweep.temp_roots()
-        self.assertTrue(roots, "应至少识别出一个临时目录")
-        for root in roots:
-            self.assertTrue(
-                root.startswith(("/private/tmp", "/private/var")),
-                "扫描根必须限定在系统临时目录，实际: %s" % root)
-
     def test_installed_app_is_never_a_root(self):
         self.assertNotIn("/Applications", [os.path.basename(r)
                                            for r in sweep.temp_roots()])

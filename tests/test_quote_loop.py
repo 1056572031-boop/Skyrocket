@@ -18,7 +18,7 @@ from sf_quote_loop import (QuoteLoopSchedule, minute_retry_state,
                            ui_top_poll_interval_ms)
 from sf_constants import (POLL_DEGRADED, POLL_FAIL_TO_DEGRADED,
                           POLL_FAIL_TO_OPEN, POLL_INTERVAL_MINIMIZED,
-                          POLL_INTERVAL_NORMAL, POLL_NORMAL, POLL_OPEN,
+                          POLL_NORMAL, POLL_OPEN,
                           UI_WATCHDOG_INTERVAL_MS)
 
 

@@ -29,6 +29,16 @@
 
 # 本轮 FinderInfo 修复位于候选 DMG 的构建与验证工具；客户端运行时没有新增独立运行态。
 # 其余本轮产品模块改动分别按现有诊断通路申报，避免把已发布 v1.4.121 的登记拿来覆盖新候选。
+version 1.4.126
+skip renderer 只把已经算好的行情画到窗口上，自己不保存状态；价格、涨跌幅和分时仍由 runtime.json 的 quote 与 minute 输出。
+skip sf_bootstrap 只在从临时目录误启动时弹出一次系统提示并退出，不写入配置，也没有正常运行时的常驻状态。
+skip sf_editor 替换股票窗口不单独存档；选中的代码由主窗口写入自选，并出现在配置和 runtime.json 的股票列表里。
+skip sf_feedback_bundle 只读校验已经导出的诊断压缩包，不另建记录；反馈队列和阶段仍由 feedback.json 与 feedback_ui.json 输出。
+skip sf_macos_menu 只把菜单和快捷键接到现有窗口动作，不保存自己的状态；导出诊断和检查更新仍走原来的诊断与更新通路。
+skip sf_notify_v2 新提醒记录放在配置键 target_notification_outbox_v2；诊断导出按设计整段去掉这一键，成功或过期后记录会删除，用户能看到的目标价状态仍由 targets.json 输出。
+skip sf_system_alert 系统弹窗随一次调用结束，不保留常驻状态；弹不出来时记入 debug.log 和 last_failures.json，更新进度仍由 runtime.json.update 输出。
+skip sf_target_lifecycle 只负责目标价保存和清空的事务，不另存一份状态；保存结果由 targets.json 的目标价与提醒字段输出。
+
 version 1.4.125
 
 version 1.4.124

@@ -32,8 +32,20 @@ def package_resources(datas, binaries=()):
         "COLLECT": collect,
         "BUNDLE": lambda *args, **kwargs: collected.update(bundle_kwargs=kwargs) or object(),
     }
-    constants = (ROOT / "sf_constants.py").read_text(encoding="utf-8")
-    with patch("builtins.open", mock_open(read_data=constants)):
+    sources = {
+        "sf_constants.py": (ROOT / "sf_constants.py").read_text(encoding="utf-8"),
+        "sf_i18n.py": (ROOT / "sf_i18n.py").read_text(encoding="utf-8"),
+        "resources/i18n/en-US.json": (ROOT / "resources/i18n/en-US.json").read_text(encoding="utf-8"),
+    }
+
+    def open_source(path, *args, **kwargs):
+        key = str(path).replace("\\", "/")
+        for name, data in sources.items():
+            if key.endswith(name):
+                return mock_open(read_data=data)()
+        raise FileNotFoundError(path)
+
+    with patch("builtins.open", open_source):
         runpy.run_path(str(ROOT / "StockFloat.spec"), init_globals=constructors)
     return collected
 

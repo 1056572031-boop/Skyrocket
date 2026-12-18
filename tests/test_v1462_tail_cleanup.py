@@ -75,7 +75,7 @@ class PanelFontHasOneSource(SFCase):
         self.track_widget(p)
         rows = [c for c in p.findChildren(
             __import__("PyQt6.QtWidgets", fromlist=["QLabel"]).QLabel)
-            if c.text() in ("涨到", "跌到")]
+            if c.text() in ("Rises to", "Falls to")]
         self.assertEqual(len(rows), 2, "面板里那两行标签没找到，这条判据要重新设计")
         for lab in rows:
             lab.ensurePolished()
@@ -96,7 +96,7 @@ class PanelFontHasOneSource(SFCase):
             seen.add(title.font().pixelSize())
             for lab in [c for c in p.findChildren(
                     __import__("PyQt6.QtWidgets", fromlist=["QLabel"]).QLabel)
-                    if c.text() in ("涨到", "跌到")]:
+                    if c.text() in ("Rises to", "Falls to")]:
                 lab.ensurePolished()
                 seen.add(lab.font().pixelSize())
             self.assertEqual(seen, {11, 12},

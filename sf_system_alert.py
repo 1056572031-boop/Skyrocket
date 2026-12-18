@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from sf_i18n import i18n_text
 """macOS 原生弹窗桥接：首选 NSAlert（真·系统弹窗），降级 osascript。
 
 为什么不是 QMessageBox：它是 Qt 自绘窗口（气泡图标、红绿灯按钮），用户已两次
@@ -73,11 +74,11 @@ end run'''
 def build_launch(title, text, buttons=(), default=None, cancel=None,
                  icon_path=None):
     """拼 osascript 启动参数：[固定脚本, 各动态文本…]；脚本源码保持常量。"""
-    titles = list(buttons) or ["好"]
+    titles = list(buttons) or [i18n_text(None, 'common.ok')]
     if not default:
         default = titles[-1]
     return [FALLBACK_SCRIPT,
-            title or "提示",
+            title or i18n_text(None, 'common.notice_title'),
             str(text),
             default,
             cancel or "",
@@ -853,7 +854,28 @@ def native_available():
     return AppKit is not None and threading.current_thread() is threading.main_thread()
 
 
-def show_alert(title, text, buttons=("好",), default=None, cancel=None,
+def _split_button(item):
+    """按钮可以是展示文字，或 (稳定 action id, 展示文字)。回调只收到 action id。"""
+    if isinstance(item, tuple) and len(item) == 2:
+        return item[0], item[1]
+    return item, item
+
+
+def _prepare_buttons(buttons, default, cancel):
+    labels = []
+    mapping = {}
+    for item in buttons or ():
+        action_id, label = _split_button(item)
+        labels.append(label)
+        mapping[label] = action_id
+    def label_of(item):
+        if item is None:
+            return None
+        return _split_button(item)[1]
+    return labels, mapping, label_of(default), label_of(cancel)
+
+
+def show_alert(title, text, buttons=(i18n_text(None, 'common.ok'),), default=None, cancel=None,
                icon_path=None, on_result=None, message=None, info=None,
                center_text=False, dismissible=True):
     """弹一条 macOS 原生样式对话框，立即返回句柄，不阻塞调用线程。
@@ -864,12 +886,17 @@ def show_alert(title, text, buttons=("好",), default=None, cancel=None,
     center_text=True 让文案的每一行都居中（默认贴左，更新说明靠这个读）。
     只对原生弹窗生效；osascript 降级路径画不了段落样式，忽略它。
     """
-    if default is None and buttons:
-        default = buttons[-1]
+    labels, mapping, default_label, cancel_label = _prepare_buttons(buttons, default, cancel)
+    if default_label is None and labels:
+        default_label = labels[-1]
+    if on_result is not None:
+        callback = on_result
+        def on_result(label, mapping=mapping, callback=callback):
+            callback(mapping.get(label, label))
     if native_available():
         try:
-            return NativeAlert(message or text, info or "", buttons,
-                               default, cancel, icon_path, on_result,
+            return NativeAlert(message or text, info or "", labels,
+                               default_label, cancel_label, icon_path, on_result,
                                center_text=center_text, dismissible=dismissible)
         except Exception as exc:
             # 这里是"降不降级"的决策点，必须留痕（AGENTS §6 第 9 条；复核 B1）：
@@ -880,13 +907,13 @@ def show_alert(title, text, buttons=("好",), default=None, cancel=None,
     merged = text
     if message and info is not None and not text:
         merged = message + "\n\n" + info if info else message
-    launch = build_launch(title, merged, buttons=buttons, default=default,
-                          cancel=cancel,
+    launch = build_launch(title, merged, buttons=labels, default=default_label,
+                          cancel=cancel_label,
                           icon_path=icon_path if icon_path and os.path.isfile(icon_path) else None)
     return SystemDialog(launch, on_result=on_result, dismissible=dismissible)
 
 
-def show_progress_alert(message, info="", cancel="取消", on_result=None,
+def show_progress_alert(message, info="", cancel=None, on_result=None,
                         icon_path=None):
     """下载进度用的原生弹窗：NSAlert + 系统进度条；不可用时返回 None。
 
@@ -894,10 +921,17 @@ def show_progress_alert(message, info="", cancel="取消", on_result=None,
     display dialog 装不下进度条，弹出一个"看不到进展"的框比让调用方退回
     Qt 自绘框更糟（用户会以为程序卡死）。返回 None 由调用方决定兜底。
     """
+    if cancel is None:
+        cancel = ("common.cancel", i18n_text(None, 'common.cancel'))
+    labels, mapping, _default_label, cancel_label = _prepare_buttons((cancel,), None, cancel)
+    if on_result is not None:
+        callback = on_result
+        def on_result(label, mapping=mapping, callback=callback):
+            callback(mapping.get(label, label))
     if not native_available():
         return None
     try:
-        return NativeAlert(message, info, (cancel,), None, cancel,
+        return NativeAlert(message, info, tuple(labels), None, cancel_label,
                            icon_path, on_result, progress=True, center_text=True)
     except Exception:
         return None

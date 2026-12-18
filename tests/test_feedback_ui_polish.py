@@ -13,7 +13,8 @@ from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QToo
 
 from sf_feedback_capture import MAX_DESCRIPTION
 from sf_feedback_ui import (
-    FeedbackDialog, FeedbackHistoryDialog, _COUNTER_SHOW_AT, _DEFAULT_SIZE, _REOPEN_TAIL, _TITLE_BUTTON_H,
+    FeedbackDialog, FeedbackHistoryDialog, _COUNTER_SHOW_AT, _DEFAULT_SIZE, _TITLE_BUTTON_H,
+    _reopen_tail,
     _UploadTiming, _failure_detail, _failure_hint, _failure_kind, _timing_line, feedback_diagnostics,
 )
 from sf_feedback_ui import FeedbackOutbox, build_archive
@@ -163,18 +164,18 @@ class HistoryLayout(_DialogCase):
         self.assertEqual(len(cards), 3)
         text = "\n".join(label.text() for label in history.findChildren(QLabel))
         self.assertIn("case-001", text)
-        self.assertIn("等待确认，可重试", text)
-        self.assertIn("已收件，本机资料待清理", text)
-        buttons = [button for button in history.findChildren(QToolButton) if button.text() == "清理"]
+        self.assertIn("Waiting for confirmation", text)
+        self.assertIn("Local material is waiting to be cleaned up", text)
+        buttons = [button for button in history.findChildren(QToolButton) if button.text() == "Clean up"]
         self.assertEqual(len(buttons), 2, "夹具里有两条已收件记录")
 
     def test_waiting_records_stand_out_from_settled_ones(self):
         history = self.track_widget(FeedbackHistoryDialog(_Outbox(3), self.dialog))
         texts = {label.text() for label in history.findChildren(QLabel)}
-        waiting = next(t for t in texts if "等待确认" in t)
-        settled = next(t for t in texts if "已收件，本机资料待清理" in t)
-        self.assertIn("font-weight:bold", waiting.split("等待确认")[0].rsplit("<span", 1)[-1])
-        self.assertNotIn("font-weight:bold", settled.split("已收件")[0].rsplit("<span", 1)[-1])
+        waiting = next(t for t in texts if "Waiting for confirmation" in t)
+        settled = next(t for t in texts if "Local material is waiting to be cleaned up" in t)
+        self.assertIn("font-weight:bold", waiting.split("Waiting for confirmation")[0].rsplit("<span", 1)[-1])
+        self.assertNotIn("font-weight:bold", settled.split("Received")[0].rsplit("<span", 1)[-1])
 
     def test_case_id_text_is_escaped_in_the_rich_label(self):
         outbox = _Outbox(1)
@@ -187,7 +188,7 @@ class HistoryLayout(_DialogCase):
     def test_empty_and_unavailable_notes_are_centered_and_dim(self):
         history = self.track_widget(FeedbackHistoryDialog(_Outbox(0), self.dialog))
         note = next(l for l in history.findChildren(QLabel) if l.objectName() == "feedbackEmpty")
-        self.assertEqual(note.text(), "还没有反馈记录。")
+        self.assertEqual(note.text(), "There are no feedback records yet.")
         self.assertTrue(note.alignment() & Qt.AlignmentFlag.AlignHCenter)
 
     def test_an_unreadable_history_says_so_and_leaves_a_trace(self):
@@ -197,7 +198,7 @@ class HistoryLayout(_DialogCase):
         with patch("sf_feedback_ui.log_swallow") as swallowed:
             history = self.track_widget(FeedbackHistoryDialog(Broken(0), self.dialog))
         note = next(l for l in history.findChildren(QLabel) if l.objectName() == "feedbackEmpty")
-        self.assertEqual(note.text(), "本机反馈记录暂时不可用。")
+        self.assertEqual(note.text(), "Feedback records on this Mac are temporarily unavailable.")
         self.assertEqual(swallowed.call_count, 1, "记录读不出来必须在 debug.log 里留一行（§6 第 9 条），不能只在界面上说一句")
         self.assertIn("FeedbackHistoryDialog.refresh", swallowed.call_args.args[0])
 
@@ -290,12 +291,12 @@ class FailureEvidence(_DialogCase):
         self.assertEqual(_failure_detail(URLError("plain text reason"), 0.0)["network_reason"], "unknown")
 
     def test_hints_only_cover_known_situations(self):
-        self.assertIn("1~2 分钟", _failure_hint({"http_status": 409}))
-        self.assertIn("1~2 分钟", _failure_hint({"server_code": "submission_in_progress"}))
-        self.assertIn("较忙", _failure_hint({"http_status": 429}))
-        self.assertIn("较忙", _failure_hint({"server_code": "daily_byte_budget"}))
-        self.assertIn("超时", _failure_hint({"network_reason": "timeout"}))
-        self.assertIn("暂时不可用", _failure_hint({"http_status": 503}))
+        self.assertIn("1 to 2 minutes", _failure_hint({"http_status": 409}))
+        self.assertIn("1 to 2 minutes", _failure_hint({"server_code": "submission_in_progress"}))
+        self.assertIn("busy", _failure_hint({"http_status": 429}))
+        self.assertIn("busy", _failure_hint({"server_code": "daily_byte_budget"}))
+        self.assertIn("timed out", _failure_hint({"network_reason": "timeout"}))
+        self.assertIn("temporarily unavailable", _failure_hint({"http_status": 503}))
         self.assertEqual(_failure_hint({}), "")
         self.assertEqual(_failure_hint({"http_status": 400}), "", "认不出的情况不编原因")
 
@@ -326,13 +327,13 @@ class FailureEvidence(_DialogCase):
 
     def test_the_failure_popup_adds_the_hint_for_a_known_situation(self):
         alerts, _log = self.fail_with(self.http_error(429, b'{"error":"receiver_busy"}'))
-        self.assertIn("较忙", alerts.call_args.kwargs["info"])
-        self.assertIn("反馈已保存到本机", alerts.call_args.kwargs["info"])
+        self.assertIn("busy", alerts.call_args.kwargs["info"])
+        self.assertIn("saved on this Mac", alerts.call_args.kwargs["info"])
 
     def test_an_unrecognized_failure_adds_no_made_up_reason(self):
         alerts, _log = self.fail_with(self.http_error(404, b'{"error":"not_found"}'))
         info = alerts.call_args.kwargs["info"]
-        self.assertEqual(info, "反馈已保存到本机，重试会使用原反馈编号。\n" + _REOPEN_TAIL)
+        self.assertEqual(info, "The feedback was saved on this Mac. Retry uses the original reference.\n" + _reopen_tail())
 
     def test_diagnostics_export_carries_the_last_failure_detail(self):
         self.fail_with(self.http_error(503, b'{"error":"submission_unconfirmed"}'))
@@ -490,7 +491,7 @@ class TitleRowCloseButton(_DialogCase):
     def test_the_bottom_row_no_longer_has_a_text_close_button(self):
         texts = [b.text() for b in self.dialog.findChildren(QPushButton) if b.parentWidget() is self.dialog]
         self.assertNotIn("关闭", texts, "底部那枚「关闭」文字按钮应已被右上角 ✕ 取代")
-        self.assertIn("上传反馈", texts)
+        self.assertIn("Upload feedback", texts)
 
     def test_the_title_is_still_centered_with_two_buttons_on_the_right(self):
         center = self.dialog.title.geometry().center().x()
@@ -498,12 +499,32 @@ class TitleRowCloseButton(_DialogCase):
                              "标题必须仍在整窗中线，实测标题中心 %d / 窗宽 %d" % (center, self.dialog.width()))
 
     def test_the_input_box_size_the_user_fixed_on_2026_10_22_is_unchanged(self):
-        """加一枚 ✕ 不许把用户钉死的输入框尺寸带跑（见 _DEFAULT_SIZE 那段注释）。"""
+        """2026-12-17：译文放不下时允许加宽，取代 2026-10-22 把输入框宽度钉死在 250、
+        把整窗宽度钉死在 _DEFAULT_SIZE。高度 188 与窗口高度 309 仍保持。"""
         box = self.dialog.description.geometry()
-        self.assertEqual((box.width(), box.height()), (250, 188),
-                         "输入框尺寸变了：标题行/底部行的改动挤到了正文区")
-        self.assertEqual((self.dialog.width(), self.dialog.height()), _DEFAULT_SIZE,
-                         "整窗尺寸不再是 _DEFAULT_SIZE")
+        needed = max(
+            self.dialog.description.fontMetrics().horizontalAdvance(
+                self.dialog.description.placeholderText() or ""),
+            self.dialog.upload_button.fontMetrics().horizontalAdvance(self.dialog.upload_button.text()),
+            self.dialog.history_button.fontMetrics().horizontalAdvance(self.dialog.history_button.text()),
+        )
+        self.assertGreaterEqual(box.width(), needed,
+                                "输入框必须不窄于当前占位符或按钮文字，宽度可以大于 250")
+        pinned_input_height = 188
+        self.assertEqual(box.height(), pinned_input_height, "高度必须仍是 188")
+        self.assertEqual(self.dialog.height(), _DEFAULT_SIZE[1], "窗口高度必须仍是 309")
+        self.assertGreaterEqual(self.dialog.width(), _DEFAULT_SIZE[0],
+                                "窗口宽度可以大于默认 290")
+        title_w = self.dialog.title.fontMetrics().horizontalAdvance(self.dialog.title.text())
+        side_w = self.dialog.history_button.width() + self.dialog.close_button.width()
+        self.assertGreaterEqual(self.dialog.width(), title_w + side_w,
+                                "窗口必须能放下标题和两侧按钮")
+        for widget in (self.dialog.title, self.dialog.history_button,
+                       self.dialog.close_button, self.dialog.upload_button):
+            rect = widget.geometry()
+            self.assertGreaterEqual(rect.left(), 0, widget.objectName() or widget.text())
+            self.assertLessEqual(rect.right(), self.dialog.width(),
+                                 "不能裁切：%s" % (widget.text() or widget.objectName()))
         self.assertEqual(self.dialog.history_button.height(), _TITLE_BUTTON_H,
                          "标题行被新按钮撑高，正文区就会跟着缩")
 
@@ -535,7 +556,7 @@ class CounterAndNewEntry(_DialogCase):
     def test_over_the_limit_says_by_how_much_and_blocks_upload(self):
         self.type_chars(MAX_DESCRIPTION + 7)
         self.assertFalse(self.dialog.counter.isHidden())
-        self.assertIn("已超出 7 字", self.dialog.counter.text())
+        self.assertIn("Over by 7 characters", self.dialog.counter.text())
         self.assertFalse(self.dialog.upload_button.isEnabled())
         self.type_chars(10)
         self.assertTrue(self.dialog.counter.isHidden(), "删回去以后提示要消失")
@@ -579,8 +600,8 @@ class CounterAndNewEntry(_DialogCase):
         during = self.dialog.upload_button.text()
         gate.set()
         self.finish()
-        self.assertEqual(during, "上传中…", "上传期间重开窗口要能看出正在上传")
-        self.assertEqual(self.dialog.upload_button.text(), "已上传")
+        self.assertEqual(during, "Uploading...", "上传期间重开窗口要能看出正在上传")
+        self.assertEqual(self.dialog.upload_button.text(), "Uploaded")
 
     def test_history_button_keeps_its_height_so_the_input_box_is_not_squeezed(self):
         self.assertEqual(self.dialog.history_button.height(), _TITLE_BUTTON_H)
@@ -590,21 +611,21 @@ class RejectedVersusRetryable(FailureEvidence):
     def test_a_409_that_waiting_cannot_fix_does_not_say_wait(self):
         for code in ("remote_binding", "identity_conflict"):
             hint = _failure_hint({"server_code": code, "http_status": 409})
-            self.assertNotIn("1~2 分钟", hint, code)
-            self.assertIn("拒收", hint, code)
-        self.assertIn("1~2 分钟", _failure_hint({"server_code": "lease_superseded", "http_status": 409}))
+            self.assertNotIn("1 to 2 minutes", hint, code)
+            self.assertIn("rejected", hint, code)
+        self.assertIn("1 to 2 minutes", _failure_hint({"server_code": "lease_superseded", "http_status": 409}))
 
     def test_deleted_case_is_permanently_rejected_not_retried(self):
         detail = {"server_code": "case_deleted", "http_status": 409}
         self.assertEqual(_failure_kind(detail), "rejected")
-        self.assertIn("拒收", _failure_hint(detail))
+        self.assertIn("rejected", _failure_hint(detail))
         alerts, _log = self.fail_with(self.http_error(409, b'{"error":"case_deleted"}'))
-        self.assertNotIn(_REOPEN_TAIL, alerts.call_args.kwargs["info"])
+        self.assertNotIn(_reopen_tail(), alerts.call_args.kwargs["info"])
 
     def test_an_unknown_409_gets_no_made_up_reason(self):
         self.assertEqual(_failure_hint({"server_code": "some_future_conflict", "http_status": 409}), "",
                          "不认识的 409 不知道等一会儿有没有用，不能编“可能仍在处理”")
-        self.assertIn("1~2 分钟", _failure_hint({"http_status": 409}), "没有错误码的 409（旧版服务端）沿用原提示")
+        self.assertIn("1 to 2 minutes", _failure_hint({"http_status": 409}), "没有错误码的 409（旧版服务端）沿用原提示")
 
     def test_permanent_and_full_codes_the_worker_really_sends(self):
         self.assertEqual(_failure_kind({"server_code": "zip_members", "http_status": 422}), "rejected")
@@ -631,25 +652,25 @@ class RejectedVersusRetryable(FailureEvidence):
     def test_a_rejected_feedback_does_not_promise_that_retrying_helps(self):
         alerts, _log = self.fail_with(self.http_error(422, b'{"error":"diagnostic_member"}'))
         info = alerts.call_args.kwargs["info"]
-        self.assertIn("拒收", info)
-        self.assertIn("导出诊断包", info)
-        self.assertNotIn(_REOPEN_TAIL, info, "被拒收的反馈再重试没有意义，不能再劝用户重试")
+        self.assertIn("rejected", info)
+        self.assertIn("Export Diagnostic Package", info)
+        self.assertNotIn(_reopen_tail(), info, "被拒收的反馈再重试没有意义，不能再劝用户重试")
 
     def test_a_full_service_is_not_called_busy(self):
         alerts, _log = self.fail_with(self.http_error(429, b'{"error":"case_budget"}'))
         info = alerts.call_args.kwargs["info"]
-        self.assertIn("存储已满", info)
-        self.assertNotIn("较忙", info, "容量是永久上限，不是“稍后再试”")
+        self.assertIn("storage is full", info)
+        self.assertNotIn("busy", info, "容量是永久上限，不是“稍后再试”")
 
     def test_a_retryable_failure_tells_the_user_how_to_come_back(self):
         alerts, _log = self.fail_with(self.http_error(503, b'{"error":"submission_unconfirmed"}'))
         info = alerts.call_args.kwargs["info"]
-        self.assertTrue(info.endswith(_REOPEN_TAIL))
-        self.assertIn("暂时不可用", info)
+        self.assertTrue(info.endswith(_reopen_tail()))
+        self.assertIn("temporarily unavailable", info)
 
     def test_a_bare_socket_timeout_is_recognised_as_a_timeout(self):
         self.assertEqual(_failure_detail(TimeoutError("secret"), 0.0)["network_reason"], "timeout")
-        self.assertIn("超时", _failure_hint({"network_reason": "timeout"}))
+        self.assertIn("timed out", _failure_hint({"network_reason": "timeout"}))
 
 
 class BlockingReasonAndRestore(_DialogCase):
@@ -661,7 +682,7 @@ class BlockingReasonAndRestore(_DialogCase):
         self.assertEqual(broken.last_error, "configuration_or_storage_unavailable")
         self.assertFalse(broken.upload_button.isEnabled())
         self.assertTrue(broken.status.isVisible(), "按钮灰着却没有任何可见原因")
-        self.assertIn("尚未就绪", broken.status.text())
+        self.assertIn("not ready", broken.status.text())
 
     def test_the_status_line_stays_hidden_when_nothing_blocks_upload(self):
         self.assertFalse(self.dialog.status.isVisible())
@@ -716,13 +737,13 @@ class CleanupIsImmediate(_DialogCase):
         outbox_id = self.dialog.current_id
         archive = Path(self.dialog.outbox.get(outbox_id)["archive_path"])
         self.assertEqual(len(self.cards(history)), 1)
-        self.assertEqual(history.findChild(QToolButton).text(), "清理")
+        self.assertEqual(history.findChild(QToolButton).text(), "Clean up")
         history.findChild(QToolButton).click()
         self.assertFalse(archive.exists(), "点一下就要清掉本机资料，不能还要再点一次")
         self.assertEqual(self.dialog.outbox.get(outbox_id)["status"], "cleaned")
         self.assertEqual(self.cards(history), [], "清理后这条记录不能再展示")
         self.assertEqual(history.findChildren(QToolButton), [])
-        self.assertIn("还没有反馈记录", "\n".join(label.text() for label in history.findChildren(QLabel)))
+        self.assertIn("There are no feedback records yet", "\n".join(label.text() for label in history.findChildren(QLabel)))
 
     def test_a_cleaned_record_stays_gone_after_reopening_the_window(self):
         history = self.received_history()
@@ -755,7 +776,7 @@ class CleanupIsImmediate(_DialogCase):
 
     def test_cleaning_one_record_leaves_the_others_in_place(self):
         history = self.track_widget(FeedbackHistoryDialog(_Outbox(3), self.dialog))
-        buttons = [button for button in history.findChildren(QToolButton) if button.text() == "清理"]
+        buttons = [button for button in history.findChildren(QToolButton) if button.text() == "Clean up"]
         self.assertEqual(len(buttons), 2, "夹具里有两条已收件记录")
         buttons[0].click()
         remaining = self.cards(history)
@@ -894,9 +915,9 @@ class DialogEdges(_DialogCase):
         self.assertEqual(self.dialog.stage, "pending")
 
     def test_new_server_codes_get_their_own_wording(self):
-        self.assertIn("今天的上传次数已用完", _failure_hint({"server_code": "daily_client_budget"}))
-        self.assertIn("约 30 秒", _failure_hint({"server_code": "receiver_busy", "http_status": 429, "retry_after_sec": 30}))
-        self.assertIn("较忙", _failure_hint({"server_code": "receiver_busy", "http_status": 429}))
-        self.assertIn("上游超时", _failure_hint({"server_code": "upstream_timeout", "http_status": 503}))
+        self.assertIn("used today's uploads", _failure_hint({"server_code": "daily_client_budget"}))
+        self.assertIn("about 30 seconds", _failure_hint({"server_code": "receiver_busy", "http_status": 429, "retry_after_sec": 30}))
+        self.assertIn("busy", _failure_hint({"server_code": "receiver_busy", "http_status": 429}))
+        self.assertIn("upstream", _failure_hint({"server_code": "upstream_timeout", "http_status": 503}))
         self.assertEqual(_failure_kind({"server_code": "archive_invalid"}), "rejected")
-        self.assertIn("现在重试多半仍会失败", _failure_hint({"server_code": "archive_invalid"}))
+        self.assertIn("Retrying now will probably fail", _failure_hint({"server_code": "archive_invalid"}))

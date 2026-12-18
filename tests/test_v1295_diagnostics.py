@@ -113,7 +113,7 @@ class _ExportCase(unittest.TestCase):
         # 会让这一族用例整批红，而报错内容完全看不出是改名）。
         self.assertEqual(os.path.dirname(out), desktop)
         self.assertRegex(os.path.basename(out), r"^" + sf_constants.APP_DISPLAY_NAME
-                         + r"-诊断-\d{8}_\d{6}\.zip$")
+                         + r"-diagnostic-\d{8}_\d{6}\.zip$")
         self.assertIsNotNone(out, "诊断包未生成")
         self.assertTrue(os.path.exists(out), "诊断包未生成")
         return zipfile.ZipFile(out)

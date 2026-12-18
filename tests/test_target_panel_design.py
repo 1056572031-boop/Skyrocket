@@ -42,8 +42,8 @@ class ApprovedPanelDesign(SFCase):
         self.assertEqual(panel.btn_clear.width(), panel.btn_apply.width())
         self.assertEqual(panel.btn_clear.height(), TP.BUTTON_H)
         self.assertEqual(panel.btn_apply.height(), TP.BUTTON_H)
-        self.assertEqual(panel.edit_up.placeholderText(), "多少钱或 +5%")
-        self.assertEqual(panel.edit_dn.placeholderText(), "多少钱或 -5%")
+        self.assertEqual(panel.edit_up.placeholderText(), "A price or +5%")
+        self.assertEqual(panel.edit_dn.placeholderText(), "A price or -5%")
         self.assertEqual(panel.btn_up.width(), panel.btn_up.height())
         self.assertEqual(panel.btn_up.height(), panel.input_up_group.height())
         up_top = panel.input_up_group.mapTo(panel, QPoint()).y()
@@ -193,8 +193,8 @@ class ApprovedPanelDesign(SFCase):
                             (panel.edit_dn, C.TARGET_PLACEHOLDER_DOWN_HEX)):
             self.assertEqual(edit.palette().color(QPalette.ColorRole.PlaceholderText), QColor(color))
         distance = panel.findChild(QLabel, "targetDistance")
-        unit = panel.findChild(QLabel, "targetDistanceUnit")
-        self.assertEqual(unit.x() - distance.geometry().right() - 1, 2)
+        self.assertIsNone(panel.findChild(QLabel, "targetDistanceUnit"))
+        self.assertIsNotNone(distance)
         price = panel.findChild(QLabel, "targetPrice")
         pct = panel.findChild(QLabel, "targetPct")
         def baseline(label):

@@ -91,6 +91,14 @@ class TestUpdateManifest(unittest.TestCase):
             },
         }
         data.update(changes)
+        import sf_i18n
+        notes = data.get("notes") if isinstance(data.get("notes"), str) else ""
+        if notes and not sf_i18n.numbered_notes_ok(notes):
+            notes = "1. " + notes.strip()
+            data["notes"] = notes
+        if notes and "i18n_release" not in changes:
+            data["i18n_release"] = True
+            data["notes_by_locale"] = {locale: notes for locale in sf_i18n.RESOURCE_IDS}
         payload = sf_update._canonical_payload(data)
         data["signature"] = {
             "algorithm": "ed25519",
@@ -433,7 +441,6 @@ class TestUpdateRequest(unittest.TestCase):
         # 手动点击后应先用原生弹窗给出“正在检查更新”反馈，再启动后台检查线程，
         # 不再等待网络返回后才有界面反应；非手动检查（启动静默自检）不弹窗，
         # 但仍在后台启动检查线程。
-        window_events = []
         thread_events = []
 
         class _Thread:
@@ -442,7 +449,6 @@ class TestUpdateRequest(unittest.TestCase):
             def start(self):
                 thread_events.append("thread")
 
-        import stock_float_window
         from stock_float_window import FloatWindow
 
         # 手动与静默检查都不再预先打开自绘面板；网络完成后才显示 macOS 默认提示框。
@@ -475,7 +481,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "setText": lambda self, text: updates.append(("label", text)),
         })()
         fake = type("FakeWindow", (), {"_update_flow_box": dialog, "_update_flow_progress": dialog})()
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._handle_update_progress(fake, 47, 5 * 1048576, 10 * 1048576)
         self.assertEqual(updates[0], ("value", 47))
@@ -501,7 +506,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_update_last_check_at": 0.0,
             "_show_checking_dialog": lambda self: feedback.append("checking"),
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         with patch("stock_float_window.threading.Thread") as thread:
             FloatWindow._check_updates_background(fake, manual=True)
@@ -514,7 +518,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
     def test_cancel_download_sets_cancel_event(self):
         event = threading.Event()
         fake = type("FakeWindow", (), {"_update_cancel": event})()
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._cancel_update_download(fake)
         self.assertTrue(event.is_set())
@@ -538,7 +541,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_update_flow_cancel": object(),
             "close_update_progress": lambda self: FloatWindow.close_update_progress(self),
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._close_update_flow_box(fake)
         self.assertTrue(sip.isdeleted(box),
@@ -554,7 +556,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_download_update_background": lambda self, info: events.append(("download", info)),
         })()
         update = object()
-        import stock_float_window
         from stock_float_window import FloatWindow
         with patch("stock_float_window.QTimer.singleShot",
                    side_effect=lambda _delay, callback: (events.append("queued"), callback())[1]):
@@ -574,7 +575,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_update_flow_cancel": object(),
             "close_update_progress": lambda self: FloatWindow.close_update_progress(self),
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._close_update_flow_box(fake)
         self.assertTrue(sip.isdeleted(box))
@@ -626,7 +626,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_dispose_update_dialog": lambda self, dialog: None,
             "finish_update_check": lambda self, manual: FloatWindow.finish_update_check(self, manual),
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._handle_update_check(fake, False, update, None)
         self.assertEqual(fake._update_pending, update)
@@ -639,7 +638,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
         started = []
         timer = type("Timer", (), {"start": lambda self, delay: started.append(delay)})()
         fake = type("FakeWindow", (), {"_update_retry_timer": timer, "_quitting": False})()
-        import stock_float_window
         from stock_float_window import FloatWindow
         fake._update_failure_count = 1
         FloatWindow._schedule_update_retry(fake)
@@ -653,7 +651,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_check_updates_background": lambda self: events.append("check"),
         })()
         from PyQt6.QtCore import Qt
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._check_updates_after_resume(fake, Qt.ApplicationState.ApplicationInactive)
         FloatWindow._check_updates_after_resume(fake, Qt.ApplicationState.ApplicationActive)
@@ -674,7 +671,7 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             captured.update(kwargs)
             return object()
 
-        update = sf_update.UpdateInfo("9.9.9", "修复若干问题",
+        update = sf_update.UpdateInfo("9.9.9", "1. 修复若干问题",
                                       "https://github.com/a/b/releases/download/v/a.zip",
                                       8, "a" * 64)
         fake = type("FakeWindow", (), {
@@ -688,23 +685,21 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_anchor_update_dialog_screen": lambda self: None,
             "q": _queue.Queue(),
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         with patch.object(sf_system_alert, "show_alert", fake_show_alert), \
              patch.object(sf_system_alert, "bundled_icon_path", return_value=None):
             FloatWindow._prompt_update(fake, update)
-        self.assertEqual(captured["title"], "软件更新")
-        self.assertIn("发现新版本 v9.9.9", captured["text"])
+        self.assertEqual(captured["title"], "Software Update")
+        self.assertIn("v9.9.9", captured["text"])
         self.assertIn("修复若干问题", captured["text"])
-        self.assertEqual(captured["message"], "发现新版本 v9.9.9。",
-                         "原生 NSAlert 的粗体主文案单独传（v1.4.8）")
+        self.assertIn("available", captured["message"])
         self.assertEqual(captured["info"], "1. 修复若干问题",
                          "更新说明作为副文案，不混进主文案")
         self.assertNotIn("现在下载并安装吗", captured["text"])
-        self.assertNotIn("测试版", captured["text"])
-        self.assertEqual(captured["buttons"], ("暂不更新", "立即更新"))
-        self.assertEqual(captured["default"], "立即更新")
-        self.assertEqual(captured["cancel"], "暂不更新")
+        buttons = tuple(item[0] for item in captured["buttons"])
+        self.assertEqual(buttons, ("update.not_now", "update.now"))
+        self.assertEqual(captured["default"][0], "update.now")
+        self.assertEqual(captured["cancel"][0], "update.not_now")
         self.assertTrue(callable(captured["on_result"]),
                         "点击结果必须经回调转投主线程队列")
 
@@ -712,7 +707,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
         """系统弹窗回包：仅"立即更新"触发下载；"暂不更新"与迟到回包静默收口。"""
         import queue as _queue
 
-        import stock_float_window
         from stock_float_window import FloatWindow
         events = []
         fake = type("FakeWindow", (), {
@@ -727,9 +721,9 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
         })()
         with patch("stock_float_window.QTimer.singleShot",
                    side_effect=lambda _delay, callback: events.append(("queued",))):
-            FloatWindow._handle_update_prompt_answer(fake, "立即更新")
+            FloatWindow._handle_update_prompt_answer(fake, "update.now")
             self.assertIsNone(fake._update_prompt_dialog)
-            FloatWindow._handle_update_prompt_answer(fake, "暂不更新")
+            FloatWindow._handle_update_prompt_answer(fake, "update.not_now")
         kinds = [e[0] for e in events]
         self.assertIsNotNone(events[0][1], "首次回包须收口当时持有的弹窗")
         self.assertEqual(kinds.count("queued"), 1, "只有立即更新会启动下载")
@@ -744,10 +738,9 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_ready_update_archive": lambda self, value: None,
             "_dispose_update_dialog": lambda self, dialog: None,
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         with patch("stock_float_window.QTimer.singleShot") as single:
-            FloatWindow._handle_update_prompt_answer(fake, "立即更新")
+            FloatWindow._handle_update_prompt_answer(fake, "update.now")
         single.assert_not_called()
 
     def test_manual_recheck_redisplays_same_available_version(self):
@@ -764,7 +757,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_dispose_update_dialog": lambda self, dialog: None,
             "finish_update_check": lambda self, manual: FloatWindow.finish_update_check(self, manual),
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         FloatWindow._handle_update_check(fake, True, update, None)
         self.assertEqual(events, [("9.9.9", "更新说明")])
@@ -782,7 +774,6 @@ class TestUpdateWindowLifecycle(unittest.TestCase):
             "_quote_thread": None,
             "_minute_thread": None,
         })()
-        import stock_float_window
         from stock_float_window import FloatWindow
         with patch("stock_float_window._NET_POOL.close_all"):
             FloatWindow._shutdown_threads(fake)

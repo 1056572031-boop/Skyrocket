@@ -170,7 +170,7 @@ class RenderFailureEvidence(SFCase):
         painter = RecordingPainter(image)
         try:
             draw_chart(target, painter, QRectF(10, 10, 164, 80))
-            self.assertIn("加载中...", painter.labels)
+            self.assertIn("Loading...", painter.labels)
         finally:
             painter.end()
         self.assertTrue(any(image.pixelColor(x, y).alpha() > 0

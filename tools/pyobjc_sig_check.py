@@ -73,7 +73,10 @@ def _product_files(root):
     不排除它，副本里的每个 ObjC 类都会以 `.qoder.worktrees.<名>.模块.类` 的名字被当成
     "本工程新写的、没进 FACTORIES 的类"而判红（2026-10-28 实测 7 条），红的不是本工程的代码。
     """
-    skip_parts = {".venv", "build", "backups", ".git", "__pycache__", "node_modules", ".qoder"}  # pragma: no cover
+    # 「资料归档（本地不提交）」里是整份历史副本。不排除的话，副本里的 ObjC 类
+    # 会以归档目录名被当成产品新类，提交关卡误红。
+    skip_parts = {".venv", "build", "backups", ".git", "__pycache__", "node_modules", ".qoder",
+                  "资料归档（本地不提交）"}  # pragma: no cover
     for path in sorted(root.rglob("*.py")):
         rel_parts = path.relative_to(root).parts
         if "archive" in rel_parts or any(p in skip_parts for p in rel_parts):

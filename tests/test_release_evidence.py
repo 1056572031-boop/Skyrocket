@@ -206,7 +206,8 @@ class TestReleaseEvidence(SFCase):
                 self.assertEqual(1, len(tool.gh_runs("r/o", "sha")))
 
     def complete_in(self, label=None, *, frozen=False, source_fp="fp", current_fp=None,
-                    manifest_data=None, include_manifest=True, candidate_source=None):
+                    manifest_data=None, include_manifest=True, candidate_source=None,
+                    scope=None):
         """Run complete() against a minimal repo; returns (output path, record)."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -217,7 +218,7 @@ class TestReleaseEvidence(SFCase):
             subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
                             "commit", "-qm", "fixture"], cwd=root, env=clean_env, check=True, capture_output=True)
             record = quality.template()
-            record.update({"intent": "fixture", "scope": ["quality.json"], "acceptance": ["fixture"],
+            record.update({"intent": "fixture", "scope": scope or ["quality.json"], "acceptance": ["fixture"],
                            "acceptance_map": [{"acceptance": "fixture", "evidence_index": 0}],
                            "verification_evidence": [{"command": "true", "exit_code": 0}],
                            "unverified_limitations": ["fixture"],
@@ -234,11 +235,12 @@ class TestReleaseEvidence(SFCase):
             quality.atomic_json(tool.manifest_path(root, self.version), {
                 "source": candidate_source or {"fingerprint": source_fp}})
             evidence_dir = root / "complete-evidence"
-            read = self.receipt(evidence_dir / "0", "python readback.json", source_fp)
-            walk = self.receipt(evidence_dir / "1", "python click.json", source_fp)
+            current_fp = current_fp or source_fp
+            receipt_fp = current_fp if frozen else source_fp
+            read = self.receipt(evidence_dir / "0", "python readback.json", receipt_fp)
+            walk = self.receipt(evidence_dir / "1", "python click.json", receipt_fp)
             state = root / "state.json"
             state.write_text("{}", encoding="utf-8")
-            current_fp = current_fp or source_fp
             with patch.object(quality, "source_snapshot", return_value={"fingerprint": current_fp}), \
                     patch.object(tool, "write_qualification") as write_qualification, \
                     patch.object(tool.release_state, "finish"), \
@@ -256,6 +258,11 @@ class TestReleaseEvidence(SFCase):
                              [item["source"] for item in quality.load(out)["verification_evidence"][-2:]])
             self.assertTrue(out.exists())
             return out, quality.load(out)
+
+    def test_complete_preserves_declared_scope_after_maintenance_commit(self):
+        scope = ["quality.json", "tools/release_readback.py", "history/old.json"]
+        _, record = self.complete_in(frozen=True, source_fp="fp", current_fp="maintenance", scope=scope)
+        self.assertTrue(set(scope).issubset(record["scope"]))
 
     def test_complete_can_use_frozen_source_fingerprint_after_maintenance_commit(self):
         out, record = self.complete_in(frozen=True, source_fp="fp", current_fp="maintenance", label="frozen")

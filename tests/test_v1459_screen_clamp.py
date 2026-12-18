@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt6.QtCore import QRect, QPoint                                # noqa: E402
 from PyQt6.QtGui import QGuiApplication                       # noqa: E402
-from PyQt6.QtWidgets import QApplication, QWidget             # noqa: E402
+from PyQt6.QtWidgets import QApplication             # noqa: E402
 
 import stock_float_window as m                                # noqa: E402
 
@@ -190,10 +190,6 @@ class RestoreClampsToScreen(SFCase):
             self.track_widget(win)
         self.assertEqual((win.x(), win.y()), (333, 222))
         self.assertEqual(placed.call_args.args[1:], (win.width(), win.height()))
-
-
-    def test_first_install_uses_active_screen_position_after_final_resize(self):
-        self.test_first_install_uses_selected_screen_after_final_resize()
 
     def test_restore_clamps_and_repositions(self):
         self.win._minimized = True   # discipline-ok(R5): offscreen 下没有公开入口能构造这个现场

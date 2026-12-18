@@ -241,7 +241,7 @@ class TestUpdateDownload(WindowCase):
                          (0, 0, 0, token))
 
     def test_a_download_failure_is_queued_for_the_ui_instead_of_lost(self):
-        boom = sf_update.UpdateError("无法连接更新服务")
+        boom = sf_update.UpdateError("Could not connect to the update service.")
         with patch.object(sf_update, "download_update", side_effect=boom):
             self.win._download_update_background(self.update)
             self.assertTrue(wait_for(
@@ -281,9 +281,9 @@ class TestHandleUpdateDownload(WindowCase):
         self.win._handle_update_download(self.update, None, OSError("net down"))
         self.assertEqual(len(self.messages), 1)
         title, text, detail = self.messages[0]
-        self.assertEqual(title, "更新未完成")
-        self.assertIn("下载或校验失败", text)
-        self.assertIn("当前版本未受影响", detail)
+        self.assertEqual(title, "Update incomplete")
+        self.assertIn("The download or verification failed.", text)
+        self.assertIn("This version was not changed.", detail)
         self.assertEqual(self.quits, [], "下载失败绝不能退出程序")
 
     def test_a_failed_handoff_says_so_instead_of_quitting_silently(self):
@@ -293,7 +293,7 @@ class TestHandleUpdateDownload(WindowCase):
             self.win._handle_update_download(
                 self.update, "/tmp/a.zip", None)
         self.assertEqual(len(self.messages), 1)
-        self.assertIn("无法启动安装助手", self.messages[0][1])
+        self.assertIn("Couldn't start the installer.", self.messages[0][1])
         self.assertEqual(self.quits, [])
 
     def test_a_successful_handoff_launches_then_quits(self):
@@ -306,7 +306,7 @@ class TestHandleUpdateDownload(WindowCase):
         self.assertEqual(self.messages, [])
 
     def test_nothing_happens_after_the_user_started_quitting(self):
-        """退出流程里再弹"更新未完成"会让收口被模态框挡住。"""
+        """退出流程里再弹"Update incomplete"会让收口被模态框挡住。"""
         self.win._quitting = True
         self.win._handle_update_download(self.update, None, OSError("late"))
         self.assertEqual(self.messages, [], "退出中不该再弹任何框")

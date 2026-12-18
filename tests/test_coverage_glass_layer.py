@@ -276,7 +276,7 @@ class GlassRealStateThrottleTest(SFCase):
                             "确实发过查询却没查到，这才是真「盲区」")
 
     def test_covers_main_only_when_glass_is_on_top(self):
-        host = _Host(_last_z_order_check=0.0)
+        _Host(_last_z_order_check=0.0)
         for state, expect in (({"glass_on_top": True}, True),
                               ({"glass_on_top": False}, False),
                               (None, False)):

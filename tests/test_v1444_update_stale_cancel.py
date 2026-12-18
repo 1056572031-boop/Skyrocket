@@ -136,7 +136,7 @@ class CheckingDialogCanBeCancelled(SFCase):
         """按「取消」后回包照收（状态、日志、退避都走），但界面不再弹任何东西。"""
         prompts, messages = [], []
         host = _fake(prompts=prompts, messages=messages, _update_manual_wait=True)
-        _handle_cancel(host, "取消")
+        _handle_cancel(host, "common.cancel")
         _handle_result(host, True, _NEW, None)
         self.assertEqual((prompts, messages), ([], []), "用户已经说不等了，就别再弹")
 
@@ -144,7 +144,7 @@ class CheckingDialogCanBeCancelled(SFCase):
         """作废只对本次有效：新检查起来后，答复不许被连带吃掉。"""
         prompts, messages = [], []
         host = _fake(prompts=prompts, messages=messages, _update_manual_wait=True)
-        _handle_cancel(host, "取消")
+        _handle_cancel(host, "common.cancel")
         with patch("stock_float_window.threading.Thread"):
             _check_bg(host, manual=True)          # 起新检查 → 作废标记必须被清
         _handle_result(host, True, _NEW, None)    # 这一次是用户主动要求的
@@ -158,7 +158,7 @@ class CheckingDialogCanBeCancelled(SFCase):
         host = _fake(closed=closed, prompts=prompts, **_IN_FLIGHT,
                      _update_check_dialog=box, _update_manual_wait=True,
                      _update_last_check_at=time.time())
-        _handle_cancel(host, "好")
+        _handle_cancel(host, "common.ok")
         self.assertEqual(closed, [box], "点「好」也要收框，否则下一张弹不出来")
         _handle_result(host, False, _NEW, None)
         self.assertEqual(prompts, [_NEW], "「好」不作废诉求")
@@ -167,7 +167,7 @@ class CheckingDialogCanBeCancelled(SFCase):
         closed = []
         box = object()
         host = _fake(closed=closed, _update_check_dialog=box)
-        _handle_cancel(host, "取消")
+        _handle_cancel(host, "common.cancel")
         self.assertEqual(closed, [box])
 
     def test_checking_dialog_offers_a_cancel_button(self):
@@ -191,9 +191,9 @@ class CheckingDialogCanBeCancelled(SFCase):
         with patch.object(sf_system_alert, "show_alert", fake_show_alert), \
              patch.object(sf_system_alert, "bundled_icon_path", return_value=None):
             _show_checking(host)
-        self.assertEqual(captured.get("buttons"), ("取消",))
-        self.assertEqual(captured.get("default"), "取消")
-        self.assertEqual(captured.get("cancel"), "取消")
+        self.assertEqual(captured.get("buttons"), (("common.cancel", "Cancel"),))
+        self.assertEqual(captured.get("default"), ("common.cancel", "Cancel"))
+        self.assertEqual(captured.get("cancel"), ("common.cancel", "Cancel"))
         self.assertTrue(callable(captured.get("on_result")),
                         "点击结果必须转投主线程队列，不能在 AppKit 回调里直接动状态")
 

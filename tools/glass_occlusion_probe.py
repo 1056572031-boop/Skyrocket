@@ -154,7 +154,6 @@ def main(argv=None):  # pragma: no cover - 需要真实窗口服务的人工探�
         return 2
 
     import objc
-    from ctypes import c_void_p
     nsw = objc.objc_object(c_void_p=int(win.winId())).window()
     main_num, glass_num = int(nsw.windowNumber()), int(win._glass_window.windowNumber())
     say("内容窗 %d / 玻璃窗 %d" % (main_num, glass_num))

@@ -234,7 +234,7 @@ class UpdateDialogWiringTest(SFCase):
                 if queued:
                     break
                 QApplication.processEvents()
-        self.assertEqual([t for t, _a in self.shown], ["软件更新"],
+        self.assertEqual([t for t, _a in self.shown], ["Software Update"],
                          "手动检查必须先弹『正在检查更新』")
         self.assertIsNotNone(self.shown[0][1],
                              "检查中提示框没登记选屏：副屏上点检查更新会跑错屏")

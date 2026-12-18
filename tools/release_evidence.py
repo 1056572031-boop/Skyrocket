@@ -441,11 +441,15 @@ def complete(root: Path, version: str, limitations: dict[str, list[str]], state:
     value["change_id"] = "CHANGE-" + uuid.uuid4().hex[:12]
     value["release_qualification"]["stage"] = "complete"
     value["intent"] += "（发布后独立读回与装机版走查）"
-    value["scope"] = [pre_path.name, manifest_path(root, version).name,
-                      record_path(root, version, True).name, manifest_path(root, version, True).name,
-                      f"outputs/release-candidates/{folder}/online-manifest.json",
-                      f"outputs/release-candidates/{folder}/post_release.json",
-                      f"outputs/release-candidates/{folder}/publish.log"]
+    generated_scope = {
+        pre_path.name, manifest_path(root, version).name,
+        record_path(root, version, True).name, manifest_path(root, version, True).name,
+        f"outputs/release-candidates/{folder}/online-manifest.json",
+        f"outputs/release-candidates/{folder}/post_release.json",
+        f"outputs/release-candidates/{folder}/publish.log",
+    }
+    value["scope"] = sorted(set(value.get("scope", []))
+                               | set(expanded_scope(root, sorted(generated_scope))))
     value["unverified_limitations"] = limitations["complete"]
     value["verification_evidence"] += [
         {"command": command_text(read_receipt[1]["argv"]), "exit_code": 0,

@@ -178,7 +178,6 @@ class TestStampLifecycle(_Repo):
             expected = path.endswith("tests/receiver.test.mjs")
             self.assertEqual(path in paths, expected)
 
-        target = os.path.join(self.repo, "target.py")
         link = os.path.join(self.repo, "linked.py")
         self.write("target.py", "X = 1\n")
         os.symlink("target.py", link)

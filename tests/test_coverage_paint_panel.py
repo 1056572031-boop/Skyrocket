@@ -8,8 +8,8 @@
   · 拦 QPainter.drawText / setFont，看"到底画了什么、用什么字号"；
   · 对彩虹渐变这类几何逻辑，直接断言渐变轴端点与色标数量。
 
-面板侧守的是用户能直接感知的四条承诺：Esc 丢弃不保存、清空要二次确认、
-保存失败保持打开并给出文案、切股后拒绝把旧股目标价写到新股上。
+面板侧守的是用户能直接感知的四条承诺：Esc 丢弃不保存、Clear要二次确认、
+Couldn't save保持打开并给出文案、切股后拒绝把旧股目标价写到新股上。
 
 浮窗夹具与 tests/test_render.py 同口径（同样的 patch 清单），此处自带一份
 而不是互相 import —— 测试文件之间保持独立，改一个不会连坐另一个。
@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QEvent, QRectF, Qt
+from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter
 from PyQt6.QtWidgets import QApplication
@@ -167,7 +167,7 @@ class TestMarketStatusPainting(WindowCase):
                           return_value=("已收盘", QColor("#9aa2b8"))):
             self.win._paint_market_status(self._canvas(), self.win.width(),
                                           "贵州茅台")
-        self.assertIn("已收盘", drawn["texts"])
+        self.assertIn("Market closed", drawn["texts"])
 
     def test_no_hint_means_nothing_is_drawn(self):
         drawn = self._capture_draw_text()
@@ -446,7 +446,7 @@ class TestPanelApply(PanelCase):
         p._pending = [{"direction": ABOVE, "target": 1600.0}]
         p._apply()
         self.assertEqual(self.applied, [])
-        self.assertIn("已切换股票", p.status_label.text())
+        self.assertIn("The symbol changed", p.status_label.text())
         self.assertTrue(p.isVisible() or True, "面板不能因为拒绝保存而自己关掉")
 
     def test_a_failing_current_code_check_does_not_block_the_save(self):
@@ -474,9 +474,9 @@ class TestPanelApply(PanelCase):
         p = self._make(apply_ok=False)
         p._pending = [{"direction": ABOVE, "target": 1600.0}]
         p._apply()
-        self.assertIn("保存失败", p.status_label.text())
+        self.assertIn("Couldn't save", p.status_label.text())
         self.assertFalse(p._close_timer.isActive() if p._close_timer else False)
-        self.assertTrue(p._pending, "保存失败后条目必须还挂在面板上")
+        self.assertTrue(p._pending, "Couldn't save后条目必须还挂在面板上")
 
     def test_an_exception_inside_the_owner_is_reported_as_a_save_failure(self):
         p = self._make()
@@ -484,7 +484,7 @@ class TestPanelApply(PanelCase):
         p.on_apply = lambda alerts: (_ for _ in ()).throw(RuntimeError("磁盘只读"))
         with patch.object(target_panel, "log_line") as lg:
             p._apply()
-        self.assertIn("保存失败", p.status_label.text())
+        self.assertIn("Couldn't save", p.status_label.text())
         self.assertIn("apply error", lg.call_args.args[0])
 
     def test_successful_save_marks_the_state_as_saved(self):
@@ -512,8 +512,8 @@ class TestPanelClear(PanelCase):
         p._clear()
         self.assertEqual(self.clears, [])
         self.assertTrue(p._clear_armed)
-        self.assertEqual(p.btn_clear.text(), "确认清空")
-        self.assertIn("再点一次", p.status_label.text())
+        self.assertEqual(p.btn_clear.text(), "Confirm clear")
+        self.assertIn("Confirm clear", p.status_label.text())
 
     def test_second_click_clears_and_resets_the_confirm_state(self):
         p = self._make(saved=[{"direction": ABOVE, "target": 1600.0,
@@ -523,7 +523,7 @@ class TestPanelClear(PanelCase):
         p._clear()
         self.assertEqual(self.clears, [1])
         self.assertEqual(p._pending, [])
-        self.assertEqual(p.btn_clear.text(), "清空")
+        self.assertEqual(p.btn_clear.text(), "Clear")
         self.assertFalse(p._clear_armed)
         self.assertEqual(p.edit_up.text(), "")
 
@@ -536,7 +536,7 @@ class TestPanelClear(PanelCase):
         p._clear()
         p._clear()
         self.assertEqual(self.clears, [1], "落盘尝试过，只是被拒绝")
-        self.assertIn("清空失败", p.status_label.text())
+        self.assertIn("Couldn't clear", p.status_label.text())
         self.assertTrue(p._clear_armed, "保留确认态，用户可直接再点一次重试")
         self.assertEqual(len(p._pending), 1)
 
@@ -548,7 +548,7 @@ class TestPanelClear(PanelCase):
         with patch.object(target_panel, "log_line"):
             p._clear()
             p._clear()
-        self.assertIn("清空失败", p.status_label.text())
+        self.assertIn("Couldn't clear", p.status_label.text())
 
     def test_lock_blocks_clear_too(self):
         p = self._make(saved=[{"direction": ABOVE, "target": 1600.0,

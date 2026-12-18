@@ -22,7 +22,6 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QRectF          # noqa: E402
 from PyQt6.QtGui import QColor           # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -181,7 +180,6 @@ class TestChartEndpointMatchesTrendToken(SFCase):
         flat = C.FG_DIM
         start, stop = R.chart_line_stop_colors(flat)
         self.assertEqual(stop, flat, "平盘线尾没落在趋势色上")
-        rect = QRectF(0, 0, 100, 40)
         self.assertEqual(R.chart_line_stop_colors(flat)[1], stop)
 
 

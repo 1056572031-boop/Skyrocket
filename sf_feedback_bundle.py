@@ -11,6 +11,7 @@ import unicodedata
 import zipfile
 
 from sf_feedback import PrivacyRejected, check_zip_directory
+from sf_privacy import GITHUB_TOKEN_RE
 from sf_feedback_v3 import V3_DIAGNOSTIC_FILES, is_v3_export, validate_snapshot
 from sf_feedback_versions import POLICY_V2, POLICY_V3
 
@@ -36,7 +37,7 @@ _CREDENTIAL = re.compile(
 def check_privacy(text):
     if re.search(r"-----(?:BEGIN|END) " + r"(?:[A-Z]+ )?PRIVATE KEY-----", text):
         raise PrivacyRejected("诊断包含未脱敏私钥")
-    if re.search(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", text):
+    if GITHUB_TOKEN_RE.search(text):
         raise PrivacyRejected("诊断包含未脱敏凭据")
     for match in _CREDENTIAL.finditer(text):
         value = match.group(2).strip("\"'")

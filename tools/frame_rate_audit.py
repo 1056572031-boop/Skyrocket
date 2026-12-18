@@ -89,12 +89,10 @@ def audit(scenario, seconds, native):
                       ("SF_UNIVERSE_PATH", "securities.json")):
         os.environ[key] = os.path.join(tmp, name)
 
-    import datetime
     from unittest import mock
 
     import stock_float_window as M
     import sf_quote
-    import sf_ui_render as R
     from PyQt6.QtCore import QTimer
     from PyQt6.QtGui import QGuiApplication
     from PyQt6.QtWidgets import QApplication
@@ -107,8 +105,6 @@ def audit(scenario, seconds, native):
                 "dpr": float(s.devicePixelRatio())} for s in QGuiApplication.screens()]
 
     # ---- 时钟注入成盘中：price 场景需要行情线程持续拉取 ----
-    trading = datetime.datetime(
-        2026, 9, 22, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
     M._is_trading_time = lambda now=None: True
     M.market_status = lambda now=None: None
 
@@ -351,8 +347,6 @@ def main():
         "" if args.native else "（离屏虚拟屏，加 --native 取真值）"))
     print("场景      驱动定时器            配置    理论    占空比   平均paint  运行期帧率  判定")
     print("-" * 108)
-    KEY = {"price": "anim_tick", "layout": "anim_tick", "rainbow": "rainbow_tick",
-           "flash": "flash_tick", "drop": "drop_tick", "dot": "paint"}
     for r in rows:
         if "error" in r:
             print("%-10s 子进程失败：%s" % (r["scenario"], r["error"]))

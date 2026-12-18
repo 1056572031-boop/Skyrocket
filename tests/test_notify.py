@@ -105,7 +105,7 @@ class TestOsascriptFallback(unittest.TestCase):
 
     def test_returns_immediately(self):
         """投递即返回，不阻塞（原先同步跑 osascript，最坏 5s 卡界面）。"""
-        with mock.patch.object(sf_notify.subprocess, "run") as m:
+        with mock.patch.object(sf_notify.subprocess, "run"):
             t0 = time.time()
             self.assertEqual(sf_notify._deliver_osascript("T", "", "B"), "osascript")
             # 阈值守的是"不同步跑 osascript"（同步最坏 5s），所以放到 1.0s 仍有
@@ -122,9 +122,12 @@ class TestOsascriptFallback(unittest.TestCase):
             wait_for(lambda: bool(calls), timeout=2.0,
                      msg="osascript 未被调用")
         self.assertTrue(calls)
-        script = calls[0][0][2]
-        self.assertNotIn('say "hi"', script)
-        self.assertIn("say 'hi'", script)
+        argv = calls[0][0]
+        script = argv[2]
+        self.assertIn("on run argv", script)
+        self.assertNotIn('body "x"', script)
+        self.assertNotIn("say \"hi\"", script)
+        self.assertIn('body "x"', argv)
 
     def test_completion_reports_script_exit_status(self):
         outcomes = []

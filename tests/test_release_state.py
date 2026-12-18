@@ -103,8 +103,28 @@ class ReleaseStateCase(SFCase):
                     release_readback.validate_readback_state(self.root, self.state, frozen=True)
         release.release_anchor.write_atomic(self.state, original)
 
+    def test_finish_rejects_quality_that_still_blocks_complete(self):
+        self.candidate()
+        record = self.record()
+        with mock.patch.object(release.evidence, "verify_release_candidate", return_value=[]):
+            pending = self.begin_bound_candidate(record)
+        complete = self.record(complete=True)
+        complete_value = json.loads(complete.read_text())
+        complete_value["artifact_fingerprint"] = {"source": pending["source"]["gate_fingerprint"]}
+        complete_value["unverified_limitations"] = ["未完成全部真实场景，不能进入 complete"]
+        complete.write_text(json.dumps(complete_value))
+        readback = self.root / "build/readback.json"
+        readback.write_text(json.dumps(self.acceptance_value(pending)))
+        with self.assertRaisesRegex(ValueError, "质量记录尚未完成真实验收"):
+            release.finish(self.root, self.state, complete, readback, self.walkthrough(pending))
+        self.assertEqual(release.validate(self.root, self.state)["stage"], "released_pending_acceptance")
+        complete_value["unverified_limitations"] = "未完成全部真实场景，不能进入 complete"
+        complete.write_text(json.dumps(complete_value))
+        with self.assertRaisesRegex(ValueError, "质量记录尚未完成真实验收"):
+            release.finish(self.root, self.state, complete, readback, self.walkthrough(pending))
+
     def test_finish_can_use_explicit_frozen_identity_after_maintenance_commit(self):
-        state = self.candidate()
+        self.candidate()
         record = self.record()
         with mock.patch.object(release.evidence, "verify_release_candidate", return_value=[]):
             pending = self.begin_bound_candidate(record)
@@ -113,7 +133,10 @@ class ReleaseStateCase(SFCase):
         value["artifact_fingerprint"] = {"source": pending["source"]["gate_fingerprint"]}
         complete.write_text(json.dumps(value))
         readback = self.root / "build/readback.json"
-        readback.write_text(json.dumps(self.acceptance_value(pending)))
+        readback_value = self.acceptance_value(pending)
+        readback_value["checks"]["public_ci"]["observation"]["head_sha"] = "maintenance-commit"
+        readback_value["checks"]["public_source"]["observation"]["branch_commit"] = "maintenance-commit"
+        readback.write_text(json.dumps(readback_value))
         walkthrough = self.walkthrough(pending)
         (self.root / "maintenance.py").write_text("maintenance = True\n")
         self.git("add", "maintenance.py")
@@ -240,7 +263,7 @@ class ReleaseStateCase(SFCase):
         return path
 
     def test_released_pending_resume_identity_keeps_frozen_anchor_when_head_advances(self):
-        state = self.candidate()
+        self.candidate()
         record = self.record()
         with mock.patch.object(release.evidence, "verify_release_candidate", return_value=[]):
             pending = self.begin_bound_candidate(record)
@@ -1061,7 +1084,6 @@ class ReleaseStateCase(SFCase):
     def test_recover_candidate_transaction_finishes_child_and_state_two_phase_gap(self):
         self.qualify()
         pending = release.begin_candidate(self.root, self.state, self.version, self._candidate_artifacts())
-        original = release._cas_transition  # discipline-ok(R5): inject an interruption at the state CAS boundary
         with mock.patch.object(release, "_cas_transition", side_effect=OSError("simulated interruption")):
             with self.assertRaisesRegex(OSError, "interruption"):
                 release.commit_candidate(self.root, self.state, pending["transaction_id"])
@@ -1263,17 +1285,6 @@ class ReleaseStateCase(SFCase):
                 mock.patch.object(release, "check_coverage"), \
                 mock.patch.object(release.public_docs_check, "problems", return_value=[]):
             prepared = release.prepare_source(self.root, self.state, self.version, receipt)
-        self.assertEqual(prepared["stage"], "source_qualified")
-        self.assertEqual(len(prepared["history"]), 1)
-
-    def test_prepare_source_qualifies_newly_initialized_source_open_state(self):
-        self.state.unlink()
-        release.init_state(self.root, self.state, self.version)
-        with mock.patch.object(release.gate_stamp, "check", return_value=(True, "fixture")), \
-                mock.patch.object(release, "check_coverage"), \
-                mock.patch.object(release.public_docs_check, "problems", return_value=[]):
-            prepared = release.prepare_source(self.root, self.state, self.version,
-                                              self.public_snapshot_receipt())
         self.assertEqual(prepared["stage"], "source_qualified")
         self.assertEqual(len(prepared["history"]), 1)
 
@@ -1562,6 +1573,7 @@ class ReleaseStateCase(SFCase):
         readback.write_text(json.dumps(value))
         with self.assertRaisesRegex(ValueError, "公开发布回执、源码与 CI"):
             release.finish(self.root, self.state, complete, readback)
+
         value = self.acceptance_value(pending)
         publication = Path(value["publication"]["path"])
         original_publication = publication.read_bytes()

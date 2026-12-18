@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readCloudflareToken } from "../feedback-worker/cloudflare-auth.mjs";
 import {
-  SITE_PATHSPEC, assetDrift, cleanBuildEnv, dirtyPageInputs, dirtySiteInputs, findPreviewForPage, journalVerdict, pageFingerprint, reconciliationState, shipProblems,
+  SITE_PATHSPEC, assetDrift, cleanBuildEnv, dirtyPageInputs, dirtySiteInputs, findPreviewForPage, journalVerdict, pageFingerprint, shipProblems,
   shouldRetryReadback, stampOf, stampOfPage, stampOfTool, syncVerdict, toolFingerprint,
 } from "./site-inputs.mjs";
 import { acquireDeployLock, appendJournal, journalPath, readJournal, releaseDeployLock } from "./deploy-journal.mjs";
@@ -263,14 +263,6 @@ export function isRollbackTarget(target, currentId) {
   return Boolean(target && target.id !== currentId && target.environment === "production" && deploymentSucceeded(target));
 }
 
-export function reconcileDecision(events, liveDeploymentId) {
-  const usable = (events || []).filter(event => event && event.phase !== "unreadable");
-  if (usable.at(-1)?.phase !== "pending") return null;
-  const state = reconciliationState(usable, liveDeploymentId);
-  if (!["interrupted-before-switch", "interrupted-after-switch"].includes(state.state)) return null;
-  return { pending: usable.at(-1), state: state.state };
-}
-
 async function rollback(deploymentId) {
   if (!/^[0-9a-f-]{36}$/i.test(deploymentId)) usage();
   const repoRoot = gitTop();
@@ -305,13 +297,6 @@ async function rollbackLocked(deploymentId) {
 async function previewDeployments() {
   const result = await cloudflare(`/pages/projects/${project}/deployments?env=preview&per_page=25`);
   return Array.isArray(result) ? result : result?.result || [];
-}
-
-async function localSiteVersion() {
-  const constants = await fs.readFile(resolve(root, "../../sf_constants.py"), "utf8");
-  const version = constants.match(/^APP_VERSION\s*=\s*'([0-9]+\.[0-9]+\.[0-9]+)'/m)?.[1];
-  if (!version) throw new Error("APP_VERSION is unavailable");
-  return version;
 }
 
 // ship 自己再跑一遍站点测试：不信任"刚才跑过"，上线的就是此刻这份代码。

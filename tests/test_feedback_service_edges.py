@@ -332,7 +332,7 @@ class FeedbackServiceEdgeCandidates(SFCase):
     def test_analyzer_rejects_invalid_utf8_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            archive = self._archive(root)
+            self._archive(root)
             # Replace only the data member while retaining a valid generated manifest.
             raw = root / "raw.zip"
             build_archive(raw, {"state.json": b"{\xff"}, app_version="1.4.94",

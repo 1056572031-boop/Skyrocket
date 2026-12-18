@@ -1230,6 +1230,9 @@ def _run_helper_on_zip(helper: Path, work: Path, archive: Path) -> tuple[str, st
 
 def main() -> int:
     args = sys.argv[1:]
+    require_all = args == ["--require-all"]
+    if require_all:
+        args = []
     prepared = None
     if args[:1] == ["--prepared-dmg"] and len(args) == 2:
         prepared = Path(args[1]).resolve()
@@ -1239,7 +1242,7 @@ def main() -> int:
     unknown = [a for a in args if a != "--self-test"]
     if unknown or (prepared is not None and "--self-test" in args):
         detail = "、".join(unknown) if unknown else "--self-test 不能与 --prepared-dmg 同用"
-        print("!! 不认识或不兼容的参数：%s\n   用法：verify_install_paths.py [--self-test | --prepared-dmg 候选.dmg]"
+        print("!! 不认识或不兼容的参数：%s\n   用法：verify_install_paths.py [--require-all | --self-test | --prepared-dmg 候选.dmg]"
               % detail)
         return 2
     work = Path(tempfile.mkdtemp(prefix="sf_install_paths_"))
@@ -1316,6 +1319,9 @@ def main() -> int:
               % len(results))
         for label, _, detail in results:
             print("   ⊘ %s —— %s" % (label, detail))
+        return 1
+    if require_all and skipped:
+        print("!! 发版要求所有路线实际执行，没测到的不算通过：%s" % "、".join(skipped))
         return 1
     tail = "（跳过 %d 条：%s —— 没测到的不算通过）" % (len(skipped), "、".join(skipped)) \
         if skipped else ""

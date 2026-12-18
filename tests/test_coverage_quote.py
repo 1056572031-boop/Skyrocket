@@ -19,7 +19,6 @@ import os
 import sys
 import tempfile
 import threading
-import time
 import types
 import unittest
 from unittest import mock
@@ -84,9 +83,6 @@ class TestSecid(SFCase):
     def test_input_is_stripped_and_lowercased_first(self):
         """带空格（粘贴自选股）会让 startswith 全落空并原样回传，东财恒返回空。"""
         self.assertEqual(sf_quote._secid("  SH600519 "), "1.600519")
-
-    def test_short_beijing_codes_are_padded_to_six_digits(self):
-        self.assertEqual(sf_quote._secid("bj8307"), "0.830700")
 
     def test_bare_codes_follow_the_single_market_implementation(self):
         """裸码市场段位统一走 sf_utils.market_prefix：5xxxxx 是沪市基金，

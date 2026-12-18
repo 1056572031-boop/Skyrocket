@@ -5,7 +5,6 @@ from __future__ import annotations
 import multiprocessing
 import sqlite3
 import tempfile
-import unittest
 from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest import mock

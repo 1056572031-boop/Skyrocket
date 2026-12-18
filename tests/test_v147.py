@@ -14,9 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_ui_render import (BTN_CY, BTN_ICON_SZ, BTN_ICON_X, BTN_ICON_Y, BTN_X,
-                          W_NAME)
-from sf_constants import APP_VERSION
+from sf_ui_render import (BTN_CY, BTN_ICON_SZ, BTN_ICON_X, BTN_ICON_Y, BTN_X)
 
 NAMES = ("edit", "min", "close")
 

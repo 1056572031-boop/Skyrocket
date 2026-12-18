@@ -72,7 +72,7 @@ class WalkthroughTargetSampleAgainstRealPanel(SFCase):
     def test_without_a_quote_the_relative_sample_is_refused(self):
         panel = self._panel(0.0, (0.0, 0.0))
         self._add_and_apply(panel, W.TARGET_PRICE)
-        self.assertIn("无法获取当前价", self._status(panel))
+        self.assertIn("last price is unavailable", self._status(panel))
         self.assertEqual(self.applied, [], "没有当前价就不该有任何条目被保存")
 
     def test_without_a_quote_the_offline_sample_is_saved_as_an_above_target(self):
@@ -89,11 +89,11 @@ class WalkthroughTargetSampleAgainstRealPanel(SFCase):
         panel = self._panel(1346.02, (1450.34, 1186.64))
         self._add_and_apply(panel, W.TARGET_PRICE_OFFLINE)
         self.assertEqual(self.applied, [], "有行情时离线整数价低于现价，必须被拒")
-        self.assertIn("需高于当前价", self._status(panel))
+        self.assertIn("rises-to price must be above", self._status(panel))
         panel.edit_up.setText("1688")
         panel.btn_up.click()
         self.assertEqual(self.applied, [], "越过涨停线的绝对价必须被拒")
-        self.assertIn("涨停价", self._status(panel))
+        self.assertIn("limit-up price", self._status(panel))
         panel.edit_up.setText(W.TARGET_PRICE)
         panel.btn_up.click()
         panel.btn_apply.click()

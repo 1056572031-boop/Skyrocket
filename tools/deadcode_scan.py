@@ -462,6 +462,10 @@ REEXPORT_CONTRACT = frozenset({
     "POLL_DEGRADED",
     "POLL_INTERVAL_DEGRADED",
     "POLL_INTERVAL_NORMAL",
+    "RELEASE_SEQUENCE",
+    "UPDATE_STAGING_DIR",
+    "_UpdateWindowControls",
+    "make_update_flow_port",
 })
 
 RISKY_PATTERNS = (

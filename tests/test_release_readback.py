@@ -102,6 +102,16 @@ class ReleaseReadbackCase(SFCase):
                     self.assertRaises(ValueError):
                 readback.check_ci("fixture")
 
+    def test_public_branch_maintenance_commit_keeps_release_source_identity(self):
+        release_sha = "release" * 8
+        maintenance_sha = "maint" * 8
+        self.assertTrue(readback.public_source_commits_compatible(
+            release_sha, maintenance_sha, lambda _path: {"status": "ahead", "behind_by": 0}))
+        self.assertTrue(readback.public_source_commits_compatible(
+            release_sha, release_sha, lambda _path: {"status": "identical", "behind_by": 0}))
+        self.assertFalse(readback.public_source_commits_compatible(
+            release_sha, maintenance_sha, lambda _path: {"status": "behind", "behind_by": 1}))
+
     def test_cross_host_redirect_strips_the_internal_marker(self):
         request = readback.urllib.request.Request("https://skyrocket-downloads.pages.dev/download", headers={
             readback.CHECK_HEADER: "a" * 64,

@@ -33,7 +33,6 @@
 （口径同 sf_constants 的测试隔离；实测一次全量回归就能灌脏 debug.log）。
 """
 import argparse
-import copy
 import datetime
 import json
 import math

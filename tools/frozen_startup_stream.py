@@ -54,8 +54,6 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 from continuous_frames import (  # noqa: E402
-    MAX_BLANK_UPPER,
-    MAX_FRAME_GAP,
     ContinuousCapture,
     join_frames,
     phase_report,

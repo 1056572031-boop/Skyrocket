@@ -20,13 +20,26 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.4.125
+version 1.4.126
+# ---- v1.4.126：安装后的界面跟随 Mac 语言；股价数字仍用小数点 ----
+check sf_i18n::startup_context
+check sf_i18n::choose_language
+check sf_notify_v2::render_notification
+check sf_update_window_port::make_update_flow_port
+check sf_target_lifecycle::commit_target_tick
+checkfile Contents/Resources/docs/README.md::v1.4.126 Beta**
+checkfile Contents/Resources/docs/INSTALL.md::v1.4.126
+testref tests/test_i18n_core.py::LanguageTagTests::test_case_encoding_and_duplicates_collapse_to_zh_hans
+testref tests/test_i18n_notify_v2.py::NotifyV2Tests::test_state_machine_and_rollback_gate
+
+# version 1.4.125
 # ---- v1.4.125：干净环境静态检查与发布链收口修复 ----
 stale-feature 1.4.125 本轮改动集中在 run_tests.sh、PyQt6 存根修复工具、发布链测试与序号账本；不新增装机 APP 字节码符号，完整回归与公开快照回归由对应测试和发布工具覆盖。
 testref tests/test_repair_pyqt6_stubs.py::RepairPyQt6StubsTest::test_entry_point_self_test_returns_zero
 testref tests/test_coverage_chain_wiring.py::TestCoverageChainWiring::test_success_records_exact_order_and_explicit_base
-checkfile Contents/Resources/docs/README.md::v1.4.125 Beta**
-checkfile Contents/Resources/docs/INSTALL.md::v1.4.125
+# 上一版的说明字串已经换成 1.4.126，不能再要求包内仍写着 1.4.125。
+# checkfile Contents/Resources/docs/README.md::v1.4.125 Beta**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.4.125
 
 # version 1.4.124
 # ---- v1.4.124：发布链与冻结包读回修复 ----
@@ -63,7 +76,7 @@ check stock_float_window::make_update_flow_port
 check sf_update_flow::_ForcedUpdateFlowController
 check sf_update_flow::_LegacyUpdateFlowController
 check sf_update_flow::UpdateFlowPort
-check stock_float_window::_call_with_optional_token
+check sf_update_window_port::_call_with_optional_token
 check stock_float_window::_UpdateFlowPort
 check stock_float_window::_WindowFaceGuardPort
 check sf_face_guard_controller::FaceGuardPort
@@ -426,7 +439,7 @@ check sf_feedback_ui::_REJECTED_CODES
 check sf_feedback_ui::FeedbackHistoryDialog
 check sf_feedback_ui::_TitleDragDialog
 check sf_feedback_ui::_history_row_text
-check sf_feedback_ui::_HISTORY_STATUS
+check sf_feedback_ui::_HISTORY_STATUS_KEYS
 # 意外退出后的待处理反馈：首次打开存储时回收上个进程留下的上传，并把残留的采集临时目录移走（不删除）：
 check sf_feedback_outbox::sweep_scratch
 check sf_feedback_ui::_RECOVERED_STORES
@@ -689,7 +702,7 @@ forbid sf_ui_render::ICON_PENCIL_WIDTH
 check stock_float_window::_publish_diagnostics_file
 check stock_float_window::LOG_MAX_BYTES
 check sf_diag::scrub_text
-check sf_diag::_URL_CREDENTIAL_RE
+check sf_diag::_QUERY_SECRET_RE
 check sf_diag::_collect_values
 check stock_float_window::_ready_update_archive
 check stock_float_window::_launch_downloaded_update
@@ -1071,8 +1084,9 @@ check sf_logging::ANCHOR_FUTURE_TOLERANCE_SEC
 check stock_float_window::_face_guard_protecting
 # 提示语必须指着真实菜单项；常量与它在两个使用点的引用都要在包里：
 check sf_constants::FACE_GUARD_MENU_TEXT
-check stock_float_window::FACE_GUARD_MENU_TEXT
-check sf_presence::FACE_GUARD_MENU_TEXT
+# 菜单文案已改从语言目录读取，这两个模块不再直接引用常量名。
+check stock_float_window::i18n_text
+check sf_presence::i18n_text
 # 新观测面：帧计数与检测失败计数（后者守的就是 v1.4.49 之前被丢掉的那个返回值）。
 # ⚠ 这两个名字在主窗那一侧**查不到**：`face_guard_diagnostics` 读它们走的是
 #   `int(getattr(mon, "detect_errors", 0) or 0)` 与 `d["detect_errors"]` —— 都是

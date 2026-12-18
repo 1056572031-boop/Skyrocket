@@ -211,7 +211,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         self.flow.on_manifest_verified(update, automatic=False)
         self.port.start_download = Mock(side_effect=RuntimeError("start failed"))
         with self.assertRaisesRegex(RuntimeError, "start failed"):
-            self.flow.handle_force_action("开始下载", generation=self.flow.generation)
+            self.flow.handle_force_action("update.download", generation=self.flow.generation)
         self.assertEqual(self.port.prompts, [(update, "force_pending"), (update, "force_pending")])
         self.assertFalse(self.flow.diagnostics()["download_active"])
 
@@ -227,7 +227,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
 
         self.port.start_download = start
         with self.assertRaisesRegex(RuntimeError, "start failed"):
-            self.flow.handle_force_action("开始下载", generation=generation)
+            self.flow.handle_force_action("update.download", generation=generation)
         self.assertEqual(self.flow.generation, generation)
         self.assertEqual(self.flow.state, PolicyState.FORCE_READY)
         self.assertEqual(self.port.prompts, [(update, "force_pending"), (update, "force_ready")])
@@ -243,7 +243,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         self.port.start_download = Mock(side_effect=start_error)
         self.port.prompt_update = Mock(side_effect=prompt_error)
         with self.assertRaises(RuntimeError) as raised:
-            self.flow.handle_force_action("开始下载", generation=self.flow.generation)
+            self.flow.handle_force_action("update.download", generation=self.flow.generation)
         self.assertIs(raised.exception, start_error)
         swallowed.assert_called_once_with("sf_update_flow.force_prompt_after_start", prompt_error)
         self.assertFalse(self.flow.diagnostics()["download_active"])
@@ -305,7 +305,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         self.flow.on_manifest_verified(update, automatic=False)
         self.flow.start_download(prompt_when_ready=True, show_progress=True)
         self.flow.on_download_finished(update, None, RuntimeError("offline"), self.flow.download_token)
-        self.assertEqual(self.port.messages[-1][0], "更新未完成")
+        self.assertEqual(self.port.messages[-1][0], "Update incomplete")
 
     def test_background_download_remains_silent_until_user_reveals_progress(self):
         update = self.update_for_gap(4)
@@ -316,7 +316,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
     def test_revealed_background_download_reports_fatal_failure(self):
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=True)
-        self.flow.handle_force_action("开始下载")
+        self.flow.handle_force_action("update.download")
         self.flow.on_download_finished(update, None, UpdateFatal("disk"), self.flow.download_token)
         self.assertTrue(self.port.messages)
 
@@ -479,7 +479,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         with patch.object(self.cache, "write_lock", side_effect=UpdateCacheBusyError("busy")):
             self.flow.on_manifest_verified(pending, automatic=True)
             self.flow.on_manifest_verified(stale, automatic=False)
-        self.assertEqual(self.port.messages[-1][0], "检查更新失败")
+        self.assertEqual(self.port.messages[-1][0], "Couldn't check for updates")
 
     def test_cancelled_older_terminal_does_not_process_pending_while_new_download_runs(self):
         from dataclasses import replace
@@ -520,7 +520,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         with patch.object(self.cache, "write_lock", side_effect=UpdateCacheBusyError("busy")):
             self.flow.on_manifest_verified(pending, automatic=True)
             self.flow.on_manifest_verified(conflict, automatic=False)
-        self.assertEqual(self.port.messages[-1][0], "检查更新失败")
+        self.assertEqual(self.port.messages[-1][0], "Couldn't check for updates")
 
     def test_manual_check_retains_pending_and_schedules_retry_when_busy(self):
         from dataclasses import replace
@@ -646,7 +646,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
                             published_at=update.published_at)
         decision = self.flow.on_manifest_verified(update, automatic=False)
         self.assertEqual(decision.state, PolicyState.UP_TO_DATE)
-        self.assertEqual(self.port.messages, [("检查更新", "当前已是最新版本。")])
+        self.assertEqual(self.port.messages, [("Check for Updates", "You're up to date.")])
 
     def test_older_signed_manifest_cannot_use_cached_package(self):
         from dataclasses import replace
@@ -714,13 +714,13 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         update = self.update_for_gap(1)
         with patch.object(self.cache, "write_lock", side_effect=RuntimeError("busy")):
             self.assertIsNone(self.flow.on_manifest_verified(update, automatic=False))
-        self.assertEqual(self.port.messages, [("检查更新失败", "暂时无法检查更新。")])
+        self.assertEqual(self.port.messages, [("Couldn't check for updates", "Updates can't be checked right now.")])
         self.assertIsNone(self.flow.state)
 
     def test_clicked_force_pending_prompt_is_restored_after_cancelled_download(self):
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=False)
-        self.assertTrue(self.flow.handle_force_action("开始下载"))
+        self.assertTrue(self.flow.handle_force_action("update.download"))
         token = self.flow.download_token
         self.flow.on_download_finished(update, None, UpdateCancelled("cancelled"), token)
         self.assertEqual(self.flow.state, PolicyState.FORCE_PENDING)
@@ -764,7 +764,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         with patch.object(self.cache, "write_lock", side_effect=sf_update_cache.UpdateCacheBusyError("busy")):
             self.flow.on_manifest_verified(new, automatic=True)
         self.assertFalse(self.flow.is_current(generation=old_generation))
-        self.assertFalse(self.flow.handle_force_action("开始下载", generation=old_generation))
+        self.assertFalse(self.flow.handle_force_action("update.download", generation=old_generation))
 
     def test_older_manifest_does_not_replace_newer_pending_manifest(self):
         from dataclasses import replace
@@ -866,7 +866,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         update = self.update_for_gap(8)
         self.port.show_download_progress = Mock()
         self.flow.on_manifest_verified(update, automatic=True)
-        self.assertTrue(self.flow.handle_force_action("开始下载"))
+        self.assertTrue(self.flow.handle_force_action("update.download"))
         self.port.show_download_progress.assert_called_once_with()
         self.assertEqual(len(self.port.downloads), 1)
 
@@ -940,11 +940,11 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         self.assertIsNone(self.flow.on_check_result(None, None))
         self.assertIsNone(self.flow.state)
         self.assertFalse(self.flow.on_check_result(None, OSError("offline"), automatic=False))
-        self.assertEqual(self.port.messages[-1][0], "检查更新失败")
+        self.assertEqual(self.port.messages[-1][0], "Couldn't check for updates")
         with patch.object(self.cache, "write_lock", side_effect=sf_update_cache.UpdateCacheBusyError("busy")):
             self.assertIsNone(self.flow.on_manifest_verified(update, automatic=False))
         self.assertEqual(self.flow.diagnostics()["errors"]["counts"]["manifest_busy"], 1)
-        self.assertEqual(self.port.messages[-1][0], "检查更新失败")
+        self.assertEqual(self.port.messages[-1][0], "Couldn't check for updates")
 
     def test_manual_offer_start_download_and_fatal_terminal(self):
         update = self.update_for_gap(1)
@@ -1006,9 +1006,9 @@ class ForcedUpdateFlowMatrixTest(SFCase):
 
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=False)
-        self.assertTrue(self.flow.handle_force_action("开始下载"))
+        self.assertTrue(self.flow.handle_force_action("update.download"))
         self.assertEqual(self.port.downloads, [(update, False, True)])
-        self.assertTrue(self.flow.handle_force_action("继续使用"))
+        self.assertTrue(self.flow.handle_force_action("update.continue"))
         self.assertEqual(self.port.cancels, [])
         self.assertEqual(self.flow.state, PolicyState.FORCE_PENDING)
 
@@ -1056,7 +1056,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
     def test_cancel_keeps_force_pending_without_immediate_redownload(self):
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=True)
-        self.flow.handle_force_action("开始下载")
+        self.flow.handle_force_action("update.download")
         self.flow.cancel_download()
         self.assertEqual(self.port.cancels, [update])
         self.assertEqual(self.flow.state, PolicyState.FORCE_PENDING)
@@ -1065,7 +1065,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
     def test_cancelled_download_does_not_prompt_or_retry(self):
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=True)
-        self.flow.handle_force_action("开始下载")
+        self.flow.handle_force_action("update.download")
         self.assertFalse(self.flow.on_download_finished(update, None, UpdateCancelled("下载已取消")))
         self.assertEqual(self.port.prompts, [(update, "force_pending")])
         self.assertEqual(len(self.port.downloads), 1)
@@ -1073,7 +1073,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
     def test_deterministic_download_error_stops_without_install(self):
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=True)
-        self.flow.handle_force_action("开始下载")
+        self.flow.handle_force_action("update.download")
         self.assertFalse(self.flow.on_download_finished(update, None, UpdateFatal("更新暂存空间不足")))
         self.assertEqual(self.port.installs, [])
         self.assertEqual(len(self.port.downloads), 1)
@@ -1184,7 +1184,7 @@ class ForcedUpdateFlowMatrixTest(SFCase):
     def test_successful_download_is_recorded_and_prompts_ready(self):
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=False)
-        self.assertTrue(self.flow.handle_force_action("开始下载"))
+        self.assertTrue(self.flow.handle_force_action("update.download"))
         token = self.flow.download_token
         self.cache.ready[update.archive_sha256] = "/tmp/ready.zip"
         self.assertTrue(self.flow.on_download_finished(update, "/tmp/ready.zip", None, token))
@@ -1197,12 +1197,12 @@ class ForcedUpdateFlowMatrixTest(SFCase):
         self.flow.start_download(prompt_when_ready=False, show_progress=True)
         token = self.flow.download_token
         self.assertFalse(self.flow.on_download_finished(update, None, OSError("network"), token))
-        self.assertEqual(self.port.messages, [("更新未完成", "下载或校验失败。")])
+        self.assertEqual(self.port.messages, [("Update incomplete", "The download or verification failed.")])
         self.assertEqual(self.flow.diagnostics()["errors"]["counts"], {"download": 1})
 
     def test_force_action_and_install_refuse_wrong_state(self):
-        self.assertFalse(self.flow.handle_force_action("开始下载"))
-        self.assertFalse(self.flow.handle_force_action("继续使用"))
+        self.assertFalse(self.flow.handle_force_action("update.download"))
+        self.assertFalse(self.flow.handle_force_action("update.continue"))
         self.assertFalse(self.flow.install_ready())
         update = self.update_for_gap(8)
         self.flow.on_manifest_verified(update, automatic=False)

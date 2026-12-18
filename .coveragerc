@@ -7,7 +7,6 @@ omit =
     backups/*
     build/*
     dist/*
-    build_*.py
 
 [report]
 show_missing = True

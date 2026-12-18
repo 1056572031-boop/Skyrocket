@@ -315,7 +315,7 @@ class WindowP0BehaviorCase(SFCase):
             log.assert_called_once_with("config save failed; notify user", "WARNING")
             show.assert_called_once_with(
                 origin + QPoint(CARD_W // 2, 10),
-                "配置保存失败：请检查磁盘空间或 config 文件权限", host)
+                "Could not save settings. Check free disk space or the config file permissions.", host)
             schedule.assert_called_once_with(5000, hide)
             hide.assert_not_called()
             schedule.call_args.args[1]()

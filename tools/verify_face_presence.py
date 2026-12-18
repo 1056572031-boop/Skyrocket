@@ -649,7 +649,6 @@ def _draw(ctx_env, tag, scale=1.0, face_center=None, dark=1.0, td=None):
     合成：2026-10-12 实测那条路把均值**抬高**了（0.386→0.574），拿它当压暗就是
     在用亮图冒充暗图自证通过（自检里 `_check_darkness` 专门钉这一条）。
     """
-    import tempfile
     from AppKit import (NSBezierPath, NSBitmapImageRep, NSCalibratedRGBColorSpace,
                         NSColor, NSGraphicsContext, NSImage)
     td = td or _tmpdir("draw")
@@ -791,7 +790,6 @@ def _skip(env, why) -> int:
 
 def run_edge(path: str = DEFAULT_IMAGE) -> int:
     """贴边曲线：第二个人的脸被画面右边界切掉多少，还算不算第二个人。"""
-    import tempfile
     env, why = _prepare(path)
     if env is None:
         return _skip(env, why)
@@ -855,7 +853,6 @@ def run_edge(path: str = DEFAULT_IMAGE) -> int:
 
 def run_near(path: str = DEFAULT_IMAGE) -> int:
     """距离曲线：主人坐在正常距离，第二个人的脸由近到远，几成开始不算第二个人。"""
-    import tempfile
     env, why = _prepare(path)
     if env is None:
         return _skip(env, why)
@@ -884,7 +881,6 @@ def run_near(path: str = DEFAULT_IMAGE) -> int:
 
 def run_lowlight(path: str = DEFAULT_IMAGE) -> int:
     """暗光曲线：自动增益后的成品帧长什么样 —— 噪点与运动模糊，而不是单纯的暗。"""
-    import tempfile
     env, why = _prepare(path)
     if env is None:
         return _skip(env, why)
@@ -920,7 +916,6 @@ def _check_darkness() -> list:
     实测均值反而从 0.386 升到 0.574 —— 那种核验器会拿亮图当暗图自证"暗光通过"。
     所以判据不能是"函数调用了"，只能是"像素真的变暗了"。
     """
-    import tempfile
     bad = []
     env, why = _prepare()
     if env is None:

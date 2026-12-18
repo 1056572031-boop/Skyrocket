@@ -21,7 +21,6 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sf_quote
-from sf_constants import APP_VERSION
 
 # 测试用固定时钟：代理真实 datetime，但 now()/today() 固定，便于模拟时段。
 # 用两层嵌套类：datetime/date 是嵌套类，now()/today() 是 staticmethod，类访问正确打桩。

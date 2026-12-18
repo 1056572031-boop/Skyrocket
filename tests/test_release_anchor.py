@@ -7,7 +7,6 @@ import os
 import stat
 import subprocess
 import tempfile
-import unittest
 from tests._base import SFCase
 from pathlib import Path
 from unittest import mock
@@ -227,28 +226,6 @@ class ReleaseAnchorTests(SFCase):
         with self.assertRaisesRegex(ValueError, "invalid release candidate|symlink"):
             release_anchor.load_candidate(link, self.root, self.anchor_path)
 
-    def test_lock_rejects_symlinked_lock_directory_and_lock_file_duplicate_2(self):
-        anchor_id = "REL-0123456789ab"
-        outside = Path(self.temp.name).parent / f"sf-lock-outside-{os.getpid()}"
-        outside.mkdir()
-        try:
-            lock_dir = self.root / ".release-session-locks"
-            lock_dir.symlink_to(outside, target_is_directory=True)
-            with self.assertRaisesRegex(RuntimeError, "session_busy"):
-                with acquire_session_lock(self.root, anchor_id):
-                    pass
-            lock_dir.unlink()
-            lock_dir.mkdir()
-            (lock_dir / f"{anchor_id}.lock").symlink_to(outside / "lock")
-            with self.assertRaisesRegex(RuntimeError, "session_busy"):
-                with acquire_session_lock(self.root, anchor_id):
-                    pass
-        finally:
-            if outside.exists():
-                for item in outside.iterdir():
-                    item.unlink()
-                outside.rmdir()
-
     def test_lock_stays_in_open_directory_when_parent_is_replaced_before_lock_open(self):
         anchor_id = "REL-0123456789ab"
         lock_dir = self.root / ".release-session-locks"
@@ -372,7 +349,6 @@ class ReleaseAnchorTests(SFCase):
 
     def test_concurrent_candidate_creation_allows_only_one_writer_and_never_overwrites(self):
         anchor, _candidate, candidate_path = self._create_candidate()
-        original = candidate_path.read_bytes()
         candidate_path.unlink()
         ctx = multiprocessing.get_context("spawn")
         results = ctx.Queue()
@@ -786,10 +762,6 @@ class ReleaseAnchorTests(SFCase):
         artifact = self.root / "candidate.dmg"
         artifact.write_bytes(b"candidate")
         anchor = create_anchor(self.root, self.anchor_path, "9.9.9", None)
-        cases = (
-            (None, "parent anchor"),
-            (anchor["source_identity"], "version"),
-        )
         with self.assertRaises(ValueError):
             candidate_identity(self.root, anchor["source_identity"], "9.9.9", {"dmg": artifact},
                                parent_anchor=None, candidate_generation=1)

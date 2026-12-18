@@ -17,6 +17,7 @@ from unittest import mock
 import sf_config
 import sf_credentials
 import sf_diag
+import sf_feedback_bundle
 import sf_http
 import sf_logging
 import sf_privacy
@@ -231,7 +232,7 @@ class UpdateDeadlineTests(SFCase):
         response = ChunkResponse(clock, step=2)
         with mock.patch.object(sf_update.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(sf_update, "_open_limited", return_value=response):
-            with self.assertRaisesRegex(sf_update.UpdateError, "总时限"):
+            with self.assertRaisesRegex(sf_update.UpdateError, "The update manifest could not be read or the total time limit was exceeded."):
                 sf_update.fetch_manifest(timeout=1)
         self.assertTrue(response.closed)
 
@@ -243,7 +244,7 @@ class UpdateDeadlineTests(SFCase):
             path.write_bytes(b"0000")
             with mock.patch.object(sf_update.time, "monotonic", side_effect=lambda: clock[0]), \
                     mock.patch.object(sf_update, "safe_urlopen", return_value=response) as opened:
-                with self.assertRaisesRegex(sf_update.UpdateError, "总时限"):
+                with self.assertRaisesRegex(sf_update.UpdateError, "The update request exceeded the total time limit."):
                     download_range(response.geturl(), 0, 3, path, threading.Event(), 1)
             self.assertEqual(path.read_bytes(), b"ab00", "an expired read must not write its bytes")
             self.assertEqual(opened.call_count, 1)
@@ -258,7 +259,7 @@ class UpdateDeadlineTests(SFCase):
             path.write_bytes(b"KEEP")
             with mock.patch.object(sf_update.time, "monotonic", side_effect=lambda: clock[0]), \
                     mock.patch.object(sf_update, "safe_urlopen", return_value=response) as opened:
-                with self.assertRaisesRegex(sf_update.UpdateError, "取消"):
+                with self.assertRaisesRegex(sf_update.UpdateError, "Download cancelled"):
                     download_range(response.geturl(), 0, 3, path, cancel, 5)
             self.assertEqual(path.read_bytes(), b"KEEP")
             self.assertEqual(opened.call_count, 1)
@@ -273,7 +274,7 @@ class UpdateDeadlineTests(SFCase):
         with tempfile.TemporaryDirectory() as root, \
                 mock.patch.object(sf_update.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(sf_update, "safe_urlopen", side_effect=fail) as opened:
-            with self.assertRaisesRegex(sf_update.UpdateError, "总时限"):
+            with self.assertRaisesRegex(sf_update.UpdateError, "The update request exceeded the total time limit."):
                 download_range("https://github.com/example/a", 0, 3,
                                Path(root) / "part", threading.Event(), 1)
             self.assertEqual(opened.call_count, 2)
@@ -282,7 +283,7 @@ class UpdateDeadlineTests(SFCase):
         cancel = threading.Event()
         cancel.set()
         with mock.patch.object(sf_update, "_file_matches", return_value=True) as cached:
-            with self.assertRaisesRegex(sf_update.UpdateError, "取消"):
+            with self.assertRaisesRegex(sf_update.UpdateError, "Download cancelled"):
                 sf_update.download_update(mock.Mock(), cancel_event=cancel)
         cached.assert_not_called()
 
@@ -339,6 +340,26 @@ class UpdateDeadlineTests(SFCase):
         fp.close.assert_called_once()
         fp.read.assert_not_called()
         self.assertEqual(response.read(), b"ok")
+
+
+class SharedCredentialPatternTests(SFCase):
+    def test_credential_shapes_are_defined_once(self):
+        self.assertIs(sf_diag.URL_USERINFO_RE, sf_privacy.URL_USERINFO_RE)
+        self.assertIs(sf_config.URL_USERINFO_RE, sf_privacy.URL_USERINFO_RE)
+        self.assertIs(sf_diag.SECRET_ASSIGNMENT_RE, sf_privacy.SECRET_ASSIGNMENT_RE)
+        self.assertIs(sf_diag.AUTHORIZATION_ASSIGNMENT_RE, sf_privacy.AUTHORIZATION_ASSIGNMENT_RE)
+        self.assertIs(sf_feedback_bundle.GITHUB_TOKEN_RE, sf_privacy.GITHUB_TOKEN_RE)
+        self.assertIs(sf_diag.GITHUB_TOKEN_RE, sf_privacy.GITHUB_TOKEN_RE)
+
+    def test_shared_patterns_still_redact_the_same_shapes(self):
+        scrubbed = sf_privacy.scrub_secrets('token="abc" Authorization: Bearer secret')
+        self.assertNotIn("abc", scrubbed)
+        self.assertNotIn("Bearer secret", scrubbed)
+        self.assertIn("Authorization=<REDACTED>", scrubbed)
+        token = "ghp_" + "a" * 20
+        self.assertNotIn(token, sf_diag.scrub_text(token, ()))
+        self.assertNotIn("user:pw@", sf_config.redact_log_text(
+            "https://user:pw@example.invalid/q"))
 
 
 class DependencyAuditTests(SFCase):

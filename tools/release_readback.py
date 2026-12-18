@@ -96,6 +96,16 @@ def check_token() -> str:
     return check_token_state()[0]
 
 
+def public_source_commits_compatible(release_commit: str, branch_commit: str,
+                                     api_call=None) -> bool:
+    if release_commit == branch_commit:
+        return True
+    if api_call is None:
+        api_call = api
+    compared = api_call("compare/%s...%s" % (release_commit, branch_commit))
+    return compared.get("status") == "ahead" and compared.get("behind_by") == 0
+
+
 def asset_url(name: str, version: str, token: str = "") -> str:
     if token:
         query = urllib.parse.urlencode({"version": version, "asset": name, "route": "release-check"})
@@ -277,14 +287,15 @@ def verify(root: Path, state_path: Path, publication: Path, out: Path, installed
         item = receipt["source_zip"]
         raw = asset(Path(item["path"]).name, item["content_sha256"])
         commit = receipt["public_commit"]
-        if api("git/ref/heads/public-source")["object"]["sha"] != commit:
-            raise ValueError("公开分支已不是本次发布提交")
+        branch_commit = api("git/ref/heads/public-source")["object"]["sha"]
+        if not public_source_commits_compatible(commit, branch_commit):
+            raise ValueError("公开分支不是本次发行提交或其后代")
         files = source_archive(raw, api("git/trees/" + commit + "?recursive=1"))
         for name in ("README.md", "docs/INSTALL.md", "SECURITY.md", "NOTICE.md", "LICENSE"):
             online = api("contents/" + name + "?ref=main")
             if base64.b64decode(online["content"]) != files[name]:
                 raise ValueError("主分支公开资料与源码包不一致: " + name)
-        return {"commit": commit, "file_count": len(files)}
+        return {"commit": commit, "branch_commit": branch_commit, "file_count": len(files)}
 
     def checksums():
         item = receipt["checksums"]
@@ -315,7 +326,7 @@ def verify(root: Path, state_path: Path, publication: Path, out: Path, installed
     observe("dmg", dmg)
     observe("public_source", public_source)
     observe("checksums", checksums)
-    observe("public_ci", lambda: check_ci(receipt["public_commit"]))
+    observe("public_ci", lambda: check_ci(api("git/ref/heads/public-source")["object"]["sha"]))
     observe("final_startup", startup)
     final_state = validate_readback_state(root, state_path, frozen=frozen)
     if frozen:

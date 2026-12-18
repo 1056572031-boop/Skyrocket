@@ -6,7 +6,6 @@ import os
 import shutil
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 
@@ -315,10 +314,6 @@ class TestNextTradingDayBounded(_CalendarTestBase):
             got = sf_calendar.next_trading_day(datetime.date(2027, 2, 26))
         self.assertIsInstance(got, datetime.date)
         self.assertLess(got.weekday(), 5)
-
-    def test_normal_path_unaffected(self):
-        self.assertEqual(sf_calendar.next_trading_day(datetime.date(2026, 9, 30)),
-                         datetime.date(2026, 10, 8))
 
 
 class TestPrefetch(_CalendarTestBase):

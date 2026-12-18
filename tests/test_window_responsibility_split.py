@@ -62,7 +62,7 @@ class LegacyPromptDisposalTests(_WinCase):
             with mock.patch.object(win, "_ready_update_archive", return_value=None), \
                     mock.patch.object(win, "_q_put") as queue:
                 win._prompt_update(update)  # discipline-ok(R5): legacy prompt entry
-                callback("立即更新")
+                callback("update.now")
                 _, answer = queue.call_args.args[0]
                 win._handle_update_prompt_answer(answer)  # discipline-ok(R5): deliver queued callback
             self.assertIs(win.current_update_prompt_dialog(), legacy)
@@ -87,7 +87,7 @@ class LegacyPromptDisposalTests(_WinCase):
             with mock.patch.object(win, "_q_put") as queue, mock.patch.object(win, "quit") as quit_app:
                 port.flow.on_manifest_verified(update, automatic=False)
                 callback = alert.call_args.kwargs["on_result"]
-                callback("退出程序")
+                callback("app.quit")
                 _, answer = queue.call_args.args[0]
                 win._handle_update_prompt_answer(answer)  # discipline-ok(R5): deliver queued response
                 quit_app.assert_called_once_with()
@@ -97,7 +97,7 @@ class LegacyPromptDisposalTests(_WinCase):
                     mock.patch.object(win, "_accept_update_prompt") as accept:
                 win._update_pending = update  # discipline-ok(R5): legacy session state has no public setter
                 win._prompt_update(update)  # discipline-ok(R5): legacy prompt entry
-                alert.call_args.kwargs["on_result"]("立即更新")
+                alert.call_args.kwargs["on_result"]("update.now")
                 _, answer = queue.call_args.args[0]
                 win._handle_update_prompt_answer(answer)  # discipline-ok(R5): deliver queued response
                 accept.assert_called_once_with(None, update)
@@ -125,7 +125,7 @@ class LegacyPromptDisposalTests(_WinCase):
             dialog.close.assert_called_once_with()
             self.assertIsNone(win.current_update_prompt_dialog())
             self.assertIsNone(_peek(win, "_legacy_update_prompt_token"))
-            callback("立即更新")
+            callback("update.now")
             self.assertEqual(queue.call_count, 1)
             kind, answer = queue.call_args.args[0]
             self.assertEqual(kind, "update_prompt_answer")
@@ -170,7 +170,7 @@ class UpdateFlowPortTests(SFCase):
             controller = SimpleNamespace(**{operation: failing})
             target = mock.Mock()
             target.update_controller.return_value = controller
-            with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()):
+            with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()):
                 port = window_module.make_update_flow_port(target)
                 with self.subTest(operation=operation), self.assertRaisesRegex(TypeError, "internal failure"):
                     if operation == "download":
@@ -207,7 +207,7 @@ class UpdateFlowPortTests(SFCase):
         for error in (TypeError("unknown"), ValueError("unknown")):
             calls.clear()
             with self.subTest(error=type(error).__name__), \
-                    mock.patch.object(window_module.inspect, "signature", side_effect=error), \
+                    mock.patch("sf_update_window_port.inspect.signature", side_effect=error), \
                     self.assertRaisesRegex(TypeError, "operation failure"):
                 controls.download_started(threading.Event(), True, False, "task")
             self.assertEqual(len(calls), 1)
@@ -454,7 +454,7 @@ class UpdateFlowPortTests(SFCase):
         from sf_update_cache import UpdateCacheBusyError
         owner = mock.Mock()
         cache = FakeCache()
-        with mock.patch.object(window_module, "UpdateCache", return_value=cache):
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=cache):
             port = window_module.make_update_flow_port(owner)
             initial = sf_update.UpdateInfo("2.0.0", "notes", "https://github.com/x/y", 8, "a" * 64,
                                            release_sequence=4, published_at="2026-11-19T00:00:00Z")
@@ -549,7 +549,7 @@ class UpdateFlowPortTests(SFCase):
         import sf_update
         import stock_float_window as window_module
         legacy = sf_update.UpdateInfo("3.0.0", "notes", "https://github.com/x/y", 8, "b" * 64)
-        with mock.patch.object(window_module, "UpdateCache", side_effect=OSError("unavailable")):
+        with mock.patch("sf_update_window_port.UpdateCache", side_effect=OSError("unavailable")):
             port = window_module.make_update_flow_port(mock.Mock())
         port.finish_update_check = mock.Mock(return_value=True)
         host = SimpleNamespace(_update_port=port, _show_update_message=mock.Mock())
@@ -576,7 +576,7 @@ class UpdateFlowPortTests(SFCase):
         from tests.test_force_update_flow import FakeCache
         owner = mock.Mock()
         cache = FakeCache()
-        with mock.patch.object(window_module, "UpdateCache", return_value=cache):
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=cache):
             port = window_module.make_update_flow_port(owner)
             update = sf_update.UpdateInfo("9.9.9", "notes", "https://github.com/x/y", 8, "a" * 64,
                                           release_sequence=999, published_at="2026-11-20T00:00:00Z")
@@ -703,7 +703,7 @@ class UpdateFlowPortTests(SFCase):
             _update_cancel=event, _update_download_token=token)
         host.clear_legacy_update_token = lambda: setattr(host, "_update_download_token", None)
         update = SimpleNamespace(version="fixture")
-        with self.assertRaisesRegex(RuntimeError, "更新下载未能启动") as raised:
+        with self.assertRaisesRegex(RuntimeError, "The update download did not start") as raised:
             self.flow.download(host, update, prompt_when_ready=False, show_progress=False)
         self.backend.download.assert_called_once()
         called_update, event, token = self.backend.download.call_args.args
@@ -729,7 +729,7 @@ class UpdateFlowPortTests(SFCase):
         controller.download.side_effect = start_error
         target.finish_update_download.side_effect = cleanup_error
         update, token = object(), object()
-        with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()), \
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()), \
                 mock.patch.object(window_module, "log_swallow") as swallowed:
             port = window_module.make_update_flow_port(target)
             with self.assertRaises(RuntimeError) as raised:
@@ -758,7 +758,7 @@ class UpdateFlowPortTests(SFCase):
         controller = target.update_controller.return_value
         controller.download.side_effect = TypeError("start failed")
         update, token = object(), object()
-        with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()):
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()):
             port = window_module.make_update_flow_port(target)
             with self.assertRaisesRegex(TypeError, "start failed"):
                 port.start_download(update, prompt_when_ready=True, show_progress=True, token=token)
@@ -773,7 +773,7 @@ class UpdateFlowPortTests(SFCase):
         cache = FakeCache()
         update = sf_update.UpdateInfo("9.9.9", "notes", "https://github.com/x/y", 8, "a" * 64,
                                       release_sequence=2, published_at="2026-11-25T00:00:00Z")
-        with mock.patch.object(window_module, "UpdateCache", return_value=cache):
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=cache):
             port = window_module.make_update_flow_port(target)
             port.flow.on_manifest_verified(update, automatic=False)
             port.flow.start_download(prompt_when_ready=True, show_progress=True)
@@ -794,7 +794,7 @@ class UpdateFlowPortTests(SFCase):
         target.update_controller.return_value = controller
         update = sf_update.UpdateInfo("9.9.9", "notes", "https://github.com/x/y", 8, "a" * 64,
                                       release_sequence=2, published_at="2026-11-25T00:00:00Z")
-        with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()):
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()):
             port = window_module.make_update_flow_port(target)
             port.flow.on_manifest_verified(update, automatic=False)
             with self.assertRaises(RuntimeError):
@@ -869,38 +869,40 @@ class UpdateFlowPortTests(SFCase):
         update = sf_update.UpdateInfo("9.9.9", "1. 更新", "https://github.com/o/r/a.zip", 3, "a" * 64,
                                       release_sequence=999, published_at="2026-11-19T00:00:00Z")
         cache = FakeCache()
-        with mock.patch.object(window_module, "UpdateCache", return_value=cache), \
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=cache), \
                 mock.patch.object(sf_system_alert, "show_alert") as alert, \
                 mock.patch.object(window_module, "_bundle_version", return_value="1.0.0"):
             port = window_module.make_update_flow_port(target)
             port.flow.on_manifest_verified(update, automatic=False)
             options = alert.call_args.kwargs
-            self.assertEqual(options["buttons"], ("开始下载", "退出程序"))
+            self.assertEqual(tuple(item[0] for item in options["buttons"]), ("update.download", "app.quit"))
             self.assertFalse(options["dismissible"])
-            options["on_result"]("开始下载")
+            options["on_result"]("update.download")
             queued = target.queue_update_message.call_args.args[0]
             self.assertTrue(port.handle_prompt_answer(queued[1]))
             task = target.update_controller.return_value.download.call_args.args[2]
             self.assertTrue(port.accepts_progress(task))
             self.assertFalse(port.accepts_progress(object()))
-            self.assertFalse(port.handle_prompt_answer(("退出程序", -1, None)))
-            self.assertFalse(port.handle_prompt_answer(("退出程序", port.flow.generation, ("stale", 1, "bad"))))
+            self.assertFalse(port.handle_prompt_answer(("app.quit", -1, None)))
+            self.assertFalse(port.handle_prompt_answer(("app.quit", port.flow.generation, ("stale", 1, "bad"))))
             cache.ready[update.archive_sha256] = "verified.zip"
             self.assertTrue(port.on_download_finished(update, "verified.zip", None, task))
             ready = alert.call_args.kwargs
-            self.assertEqual(ready["buttons"], ("更新并重启应用", "退出程序"))
-            self.assertTrue(port.handle_prompt_answer("更新并重启应用"))
+            self.assertEqual(tuple(item[0] for item in ready["buttons"]), ("update.restart", "app.quit"))
+            self.assertTrue(port.handle_prompt_answer("update.restart"))
             target.install_update.assert_called_once_with(update, "verified.zip")
-            self.assertTrue(port.handle_prompt_answer("退出程序"))
+            self.assertTrue(port.handle_prompt_answer("app.quit"))
             target.quit.assert_called_once_with()
             self.assertFalse(port.handle_prompt_answer("unknown"))
             port.show_download_progress()
             target.show_background_download_progress.assert_called_once_with()
             port.prompt_update(update, kind="offer")
-            self.assertEqual(alert.call_args.kwargs["buttons"], ("暂不更新", "立即更新"))
-            self.assertTrue(port.handle_prompt_answer("立即更新"))
+            self.assertEqual(tuple(item[0] for item in alert.call_args.kwargs["buttons"]),
+                             ("update.not_now", "update.now"))
+            self.assertTrue(port.handle_prompt_answer("update.now"))
             port.prompt_update(update, kind="ready")
-            self.assertEqual(alert.call_args.kwargs["buttons"], ("暂不更新", "更新并重启应用"))
+            self.assertEqual(tuple(item[0] for item in alert.call_args.kwargs["buttons"]),
+                             ("update.not_now", "update.restart"))
 
     def test_real_port_dependency_failures_are_bounded_and_legacy_controller_works(self):
         import sys
@@ -908,7 +910,7 @@ class UpdateFlowPortTests(SFCase):
         from tests.test_force_update_flow import FakeCache
         update = SimpleNamespace(version="fixture", archive_sha256="a" * 64)
         target = mock.Mock()
-        with mock.patch.object(window_module, "UpdateCache", side_effect=RuntimeError("unavailable")), \
+        with mock.patch("sf_update_window_port.UpdateCache", side_effect=RuntimeError("unavailable")), \
                 mock.patch.object(window_module, "log_swallow") as swallowed:
             port = window_module.make_update_flow_port(target)
             self.assertIsNone(port.cache)
@@ -917,7 +919,7 @@ class UpdateFlowPortTests(SFCase):
         legacy = SimpleNamespace(download=lambda item, event: downloads.append((item, event)),
                                  check=lambda manual: checks.append(manual))
         target.update_controller.return_value = legacy
-        with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()), \
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()), \
                 mock.patch.object(window_module, "log_swallow") as swallowed:
             port = window_module.make_update_flow_port(target)
             port.start_download(update, prompt_when_ready=False, show_progress=True)
@@ -945,7 +947,7 @@ class UpdateFlowPortTests(SFCase):
                             _update_retry_timer=None, _quitting=False)
         update = sf_update.UpdateInfo("9.9.9", "notes", "https://github.com/x/y", 8, "a" * 64,
                                       release_sequence=999, published_at="2026-11-20T00:00:00Z")
-        with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()):
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()):
             port = window_module.make_update_flow_port(target)
             vars(target)["_update_port"] = port
             result = window_module.FloatWindow._handle_update_check(target, True, update, None)  # discipline-ok(R5): actual queued response
@@ -989,13 +991,13 @@ class UpdateFlowPortTests(SFCase):
         update = sf_update.UpdateInfo("9.9.9", "notes", "https://github.com/x/y", 8, "a" * 64,
                                       stage="beta", release_sequence=999, published_at="2026-11-20T00:00:00Z")
         owner = mock.Mock()
-        with mock.patch.object(window_module, "UpdateCache", return_value=FakeCache()), \
+        with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()), \
                 mock.patch.object(sf_system_alert, "show_alert") as alert:
             port = window_module.make_update_flow_port(owner)
             for kind in ("offer", "ready", "force_pending", "force_ready"):
                 with self.subTest(kind=kind):
                     port.prompt_update(update, kind=kind)
-                    self.assertIn("Beta", alert.call_args.kwargs["message"])
+                    self.assertIn("beta", alert.call_args.kwargs["message"].lower())
 
     def test_legacy_prompt_answers_cannot_control_later_modern_session(self):
         import sf_system_alert
@@ -1004,7 +1006,7 @@ class UpdateFlowPortTests(SFCase):
         from tests.test_force_update_flow import FakeCache
 
         api = window.FloatWindow
-        for button in ("立即更新", "更新并重启应用"):
+        for button in ("update.now", "update.restart"):
             with self.subTest(button=button):
                 queued, dialogs = [], []
                 owner = mock.Mock()
@@ -1021,7 +1023,7 @@ class UpdateFlowPortTests(SFCase):
                     dialogs.append((dialog, kwargs["on_result"]))
                     return dialog
 
-                with mock.patch.object(window, "UpdateCache", return_value=FakeCache()), \
+                with mock.patch("sf_update_window_port.UpdateCache", return_value=FakeCache()), \
                         mock.patch.object(sf_system_alert, "show_alert", side_effect=show_alert):
                     port = window.make_update_flow_port(owner)
                     vars(owner)["_update_port"] = port
@@ -1053,7 +1055,7 @@ class UpdateFlowPortTests(SFCase):
         with mock.patch.object(sf_system_alert, "show_alert") as alert:
             api._prompt_update(owner, update)  # discipline-ok(R5): real legacy prompt callback
             callback = alert.call_args.kwargs["on_result"]
-            callback("立即更新")
+            callback("update.now")
             api._handle_update_prompt_answer(owner, queued.pop()[1])  # discipline-ok(R5): real queue entry
         _peek(owner, "_accept_update_prompt").assert_called_once_with(None, update)
 
@@ -1077,8 +1079,8 @@ class UpdateFlowPortTests(SFCase):
         port.accepts_check.return_value = True
         api._handle_update_check(target, False, update, None, "current")  # discipline-ok(R5): modern check entry
         port.handle_modern_check_result.assert_called_once_with(update, False, aborted=False)
-        api._handle_update_prompt_answer(target, "立即更新")  # discipline-ok(R5): actual button queue entry
-        port.handle_prompt_answer.assert_called_once_with("立即更新")
+        api._handle_update_prompt_answer(target, "update.now")  # discipline-ok(R5): actual button queue entry
+        port.handle_prompt_answer.assert_called_once_with("update.now")
         api._cancel_update_download(target)  # discipline-ok(R5): cancellation queue entry
         flow.cancel_download.assert_called_once_with()
         self.assertFalse(api._handle_update_progress(target, 80, 8, 10, "old"))  # discipline-ok(R5): reject stale progress
@@ -1155,7 +1157,7 @@ class UpdateFlowPortTests(SFCase):
 
     def test_stale_download_result_closes_only_its_own_progress(self):
         import stock_float_window as window_module
-        old, new = object(), object()
+        old, _new = object(), object()
         token_old, token_new = object(), object()
         recorded = []
         closed = []
@@ -1265,9 +1267,9 @@ class UpdateFlowPortTests(SFCase):
         port = object.__new__(window_module._UpdateFlowPort)  # discipline-ok(R5): exercise actual port without UI
         port._controls = SimpleNamespace(quit=mock.Mock())  # discipline-ok(R5): isolate quit
         port._flow = SimpleNamespace(generation=1, is_current=lambda **kw: True)  # discipline-ok(R5): isolate session
-        self.assertFalse(port.handle_prompt_answer(("退出程序",)))
+        self.assertFalse(port.handle_prompt_answer(("app.quit",)))
         port._stopped = True  # discipline-ok(R5): exercise stopped lifecycle
-        self.assertFalse(port.handle_prompt_answer(("退出程序", 1, "same")))
+        self.assertFalse(port.handle_prompt_answer(("app.quit", 1, "same")))
         port._controls.quit.assert_not_called()  # discipline-ok(R5): verify no quit
 
     def test_replaced_force_prompt_discards_queued_exit(self):
@@ -1285,7 +1287,7 @@ class UpdateFlowPortTests(SFCase):
         with mock.patch.object(sf_system_alert, "show_alert") as alert:
             port.prompt_update(update, kind="force_pending", generation=1, identity="same")
             old = alert.call_args.kwargs["on_result"]
-            old("退出程序")
+            old("app.quit")
             port.prompt_update(update, kind="force_ready", generation=1, identity="same")
         self.assertFalse(port.handle_prompt_answer(queued.pop()[1]))
         controls.quit.assert_not_called()
@@ -1308,27 +1310,27 @@ class UpdateFlowPortTests(SFCase):
         with mock.patch.object(sf_system_alert, "show_alert") as alert:
             port.prompt_update(update, kind="pending", generation=1, identity="same")
             callback = alert.call_args.kwargs["on_result"]
-            callback("立即更新")
-            callback("立即更新")
+            callback("update.now")
+            callback("update.now")
             self.assertTrue(port.handle_prompt_answer(queued.pop(0)[1]))
             self.assertFalse(port.handle_prompt_answer(queued.pop(0)[1]))
             flow.start_download.assert_called_once()
             port.prompt_update(update, kind="ready", generation=1, identity="same")
-            alert.call_args.kwargs["on_result"]("暂不更新")
+            alert.call_args.kwargs["on_result"]("update.not_now")
             self.assertFalse(port.handle_prompt_answer(queued.pop()[1]))
             port.prompt_update(update, kind="force_ready", generation=1, identity="same")
-            alert.call_args.kwargs["on_result"]("更新并重启应用")
+            alert.call_args.kwargs["on_result"]("update.restart")
             self.assertTrue(port.handle_prompt_answer(queued.pop()[1]))
             flow.install_ready.assert_called_once()
             port.prompt_update(update, kind="force_pending", generation=1, identity="same")
-            alert.call_args.kwargs["on_result"]("退出程序")
+            alert.call_args.kwargs["on_result"]("app.quit")
             host = SimpleNamespace(_update_prompt_dialog=object(), _update_port=port,
                                    _update_check_dialog=None, _update_message_dialog=None,
                                    close_update_progress=mock.Mock())
             window_module.FloatWindow._close_update_flow_box(host)  # discipline-ok(R5): real lifecycle close
             self.assertFalse(port.handle_prompt_answer(queued.pop()[1]))
             controls.quit.assert_not_called()
-        self.assertTrue(port.handle_prompt_answer(("退出程序", 1, "same")))
+        self.assertTrue(port.handle_prompt_answer(("app.quit", 1, "same")))
         controls.quit.assert_called_once()
 
     def test_rollback_prompt_describes_downgrade_and_requires_confirmation(self):
@@ -1344,9 +1346,10 @@ class UpdateFlowPortTests(SFCase):
         with mock.patch.object(sf_system_alert, "show_alert") as alert:
             port.prompt_update(update, kind="rollback")
         options = alert.call_args.kwargs
-        self.assertIn("回退", options["message"])
-        self.assertNotIn("新版本", options["message"])
-        self.assertEqual(options["buttons"], ("暂不回退", "回退到此版本"))
+        self.assertIn("roll back", options["message"].lower())
+        self.assertNotIn("new version", options["message"].lower())
+        self.assertEqual(tuple(item[0] for item in options["buttons"]),
+                         ("update.rollback.decline", "update.rollback"))
 
     def test_shutdown_result_closes_ui_without_prompt_or_install(self):
         host = SimpleNamespace(_update_prompt_when_ready=True, _quitting=True,

@@ -346,7 +346,7 @@ class ExportedPackageMembersTests(SFCase):
 
         import sf_feedback as protocol
         import sf_run_session
-        from sf_feedback_outbox import FeedbackOutbox, read_diagnostics
+        from sf_feedback_outbox import FeedbackOutbox
 
         case = diagnostic_fixtures.DiagnosticsBranchCase()
         case.setUp()

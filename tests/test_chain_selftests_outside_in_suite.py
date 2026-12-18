@@ -30,7 +30,6 @@ AGENTS §6 对号：断言里没有版本号字面量（R1；夹具版本写成�
 from __future__ import annotations
 
 import io
-import os
 import pathlib
 import plistlib
 import sys

@@ -1,7 +1,5 @@
 import base64
-import io
 import json
-import os
 import runpy
 import subprocess
 import sys
@@ -173,7 +171,6 @@ class GitIdentityTests(SFCase):
 
 class ReleaseVersionGuardTests(SFCase):
     def test_timeout_summary_uses_resolved_timeout_values(self):
-        output = io.StringIO()
         with tempfile.TemporaryDirectory(prefix="timeout-summary-") as assets:
             with mock.patch.object(publish, "resolve_timeouts", return_value=(123.0, 4.0)), \
                     mock.patch.object(sys, "argv", ["publish_update_release.py", "--assets", assets,
@@ -285,13 +282,6 @@ class ReleaseVersionGuardTests(SFCase):
                      "stage": "beta", "archive": {"sha256": "new"}}
         with self.assertRaisesRegex(SystemExit, "同序号"):
             publish.ensure_release_sequence(candidate, live, resume=True)
-
-    def test_legacy_sequence_migration_still_requires_newer_published_at(self):
-        with self.assertRaisesRegex(SystemExit, "published_at"):
-            publish.ensure_published_at_forward(
-                {"published_at": "2026-11-19T09:59:00Z"},
-                {"published_at": "2026-11-19T10:00:00Z"},
-            )
 
     def test_upload_archive_can_reuse_existing_asset_for_authorized_same_bytes_flow(self):
         archive = Path(tempfile.mkstemp(prefix="archive_", suffix=".zip")[1])

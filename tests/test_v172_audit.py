@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """v1.2.72 第6轮走查：行情降级、极端布局、诊断脱敏回归。"""
-import datetime
 import json
 import os
 import sys

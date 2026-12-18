@@ -12,7 +12,6 @@ import os
 import sys
 import tempfile
 import threading
-import traceback
 import unittest
 from unittest.mock import patch
 
@@ -25,7 +24,7 @@ import sf_logging
 import sf_quote
 import stock_float_window as m
 from sf_editor import EditorWindow
-from sf_constants import DEFAULT_STOCK, POLL_INTERVAL_OFF_MARKET, CONFIG_SCHEMA_VERSION
+from sf_constants import DEFAULT_STOCK, POLL_INTERVAL_OFF_MARKET
 
 
 def _fake_http_get(url, **kw):
@@ -252,7 +251,7 @@ class TestEditorDuplicate(unittest.TestCase):
         ed, applied = self._make("sh600519")
         ed._choose_candidate("600519")
         self.assertEqual(applied, [], "重复股票不应触发替换")
-        self.assertIn("已在显示中", ed.hint.text())
+        self.assertIn("already showing", ed.hint.text())
         ed.close()
 
     def test_choose_candidate_new_applies(self):

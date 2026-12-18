@@ -113,7 +113,7 @@ class TestEditorBareCodeEntry(SFCase):
                 win.do_search()
                 def complete():
                     QApplication.processEvents()
-                    return bool(applied) or win.hint.text() != "搜索中..."
+                    return bool(applied) or win.hint.text() != "Searching..."
                 self.assertTrue(wait_for(complete), "后台代码核验未结束")
         finally:
             win.close()
@@ -131,7 +131,7 @@ class TestEditorBareCodeEntry(SFCase):
         applied, hint = self._run("123456", [("sh600519", "贵州茅台")],
                                   raises=QuoteDataError("field count too short"))
         self.assertEqual(applied, [], "查无此码不得写进配置")
-        self.assertIn("未找到", hint)
+        self.assertIn("That code was not found", hint)
 
     def test_network_failure_does_not_lock_the_user_out(self):
         # 探测本身失败（断网/超时）时沿用"可用性优先"放行：
@@ -145,7 +145,7 @@ class TestEditorBareCodeEntry(SFCase):
         applied, hint = self._run("600999", [("sh600519", "贵州茅台")],
                                   quote={"name": "贵州茅台", "code": "sh600519"})
         self.assertEqual(applied, [])
-        self.assertIn("未找到", hint)
+        self.assertIn("That code was not found", hint)
 
     def test_empty_input_applies_nothing(self):
         applied, _hint = self._run("", [("sh600519", "贵州茅台")],

@@ -366,8 +366,6 @@ def run(scenarios, mode, native):
         state["in2paint"] = []
         state["queue"] = []
         trace_on[0] = True
-        u0 = sum(upd_src.values())
-        p0 = sum(paint_src.values())
         e0 = {k: v for k, v in evt_types.items()}
         src0 = {k: v for k, v in paint_src.items()}
         n_in0 = state["n_in"]

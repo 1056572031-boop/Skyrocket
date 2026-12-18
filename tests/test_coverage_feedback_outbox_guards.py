@@ -352,7 +352,7 @@ class HistoryDialogDegradationTests(SFCase):
         broken.history.side_effect = sqlite3.OperationalError("database is locked")
         dialog = self.dialog(broken)
         dialog.refresh()
-        self.assertTrue(any(text.startswith("本机反馈记录暂时不可用") for text in self.labels(dialog)))
+        self.assertTrue(any(text.startswith("Feedback records on this Mac are temporarily unavailable") for text in self.labels(dialog)))
         broken.history.assert_called_once()
 
     def test_an_empty_store_is_reported_as_such(self):
@@ -360,7 +360,7 @@ class HistoryDialogDegradationTests(SFCase):
         outbox.history.return_value = []
         dialog = self.dialog(outbox)
         dialog.refresh()
-        self.assertTrue(any(text.startswith("还没有反馈记录") for text in self.labels(dialog)))
+        self.assertTrue(any(text.startswith("There are no feedback records yet.") for text in self.labels(dialog)))
 
     def test_a_failed_cleanup_leaves_the_row_visible_and_the_page_alive(self):
         row = {"outbox_id": "a" * 32, "case_id": "fixture-case", "received_at": None,

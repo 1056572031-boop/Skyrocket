@@ -495,7 +495,7 @@ class DiagnosticsCompletionCases(SFCase):
         diagnostics_ready(self.target, (output, None))
         self.assert_completed()
         self.reveal.assert_called_once_with(["/usr/bin/open", "-R", output])
-        self.tooltip.assert_called_once_with(self.point, "诊断信息已导出：%s" % output, self.target)
+        self.tooltip.assert_called_once_with(self.point, "Diagnostic information exported: %s" % output, self.target)
         self.target.mapToGlobal.assert_called_once_with(window.QPoint(120, 10))
         self.swallowed.assert_not_called()
 
@@ -504,14 +504,14 @@ class DiagnosticsCompletionCases(SFCase):
         self.reveal.side_effect = error
         diagnostics_ready(self.target, ("/fixture/report.zip", None))
         self.assert_completed()
-        self.tooltip.assert_called_once_with(self.point, "诊断信息已导出：/fixture/report.zip", self.target)
+        self.tooltip.assert_called_once_with(self.point, "Diagnostic information exported: /fixture/report.zip", self.target)
         self.swallowed.assert_called_once_with("stock_float_window.reveal_diagnostics", error)
 
     def test_export_failure_does_not_launch_finder(self):
         diagnostics_ready(self.target, (None, "archive failed"))
         self.assert_completed()
         self.reveal.assert_not_called()
-        self.tooltip.assert_called_once_with(self.point, "诊断信息导出失败，请查看日志", self.target)
+        self.tooltip.assert_called_once_with(self.point, "Couldn't export diagnostic information. Check the log.", self.target)
 
     def test_late_completion_after_shutdown_clears_worker_without_ui(self):
         self.target.running = False

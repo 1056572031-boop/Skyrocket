@@ -35,7 +35,6 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sf_diag
-import sf_notify
 from tests._base import SFCase
 from tests.test_coverage_window_diagnostics import DiagnosticsBranchCase
 

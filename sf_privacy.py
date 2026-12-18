@@ -5,10 +5,21 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 _SECRET_HINTS = ("token", "secret", "password", "passwd", "apikey", "api_key",
                  "api-key", "private_key", "private-key", "privatekey", "cookie", "auth", "ticket", "session", "jwt", "sign")
 _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"']+")
-_VALUE_RE = re.compile(
+# 这四条正则各自只在这里定义一次。诊断采集四条都用。
+# 配置日志只用 URL_USERINFO_RE，反馈包校验只用 GITHUB_TOKEN_RE。
+# 替换文案和前后步骤仍由调用方决定，不能互相替换整个函数。
+SECRET_ASSIGNMENT_RE = re.compile(
     r"([\"']?(?:token|api[_-]?key|private[_-]?key|secret|sign(?:ature)?|password|passwd|credential|cookie|auth(?:code)?|session|jwt|ticket)"
     r"[\"']?\s*[:=]\s*)(?:\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|[^\s,;&\"']+)",
     re.IGNORECASE)
+AUTHORIZATION_ASSIGNMENT_RE = re.compile(
+    r"[\"']?\bauthorization\b[\"']?\s*[:=]\s*"
+    r"(?:\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|digest[^\r\n]*|(?:bearer\s+|basic\s+)?[^\s,;]+)",
+    re.IGNORECASE)
+URL_USERINFO_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]+(?::[^\s/@]*)?@")
+GITHUB_TOKEN_RE = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 
 
 def secret_query_name(name):
@@ -50,11 +61,8 @@ def redact_urls_in_text(text, marker="<REDACTED>"):
 
 def scrub_secrets(text, marker="<REDACTED>"):
     result = redact_urls_in_text(text, marker)
-    result = re.sub(
-        r"[\"']?\bauthorization\b[\"']?\s*[:=]\s*"
-        r"(?:\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|digest[^\r\n]*|(?:bearer\s+|basic\s+)?[^\s,;]+)",
-        "Authorization=" + marker, result, flags=re.IGNORECASE)
-    return _VALUE_RE.sub(lambda match: match.group(1) + marker, result)
+    result = AUTHORIZATION_ASSIGNMENT_RE.sub("Authorization=" + marker, result)
+    return SECRET_ASSIGNMENT_RE.sub(lambda match: match.group(1) + marker, result)
 
 
 # 前后边界只认 ASCII：Python 的 \w 和 \b 把汉字也当“单词字符”，“邮箱foo@example.com”里邮箱前面的汉字会让整条地址漏过去。

@@ -165,7 +165,7 @@ class AlertChainTest(unittest.TestCase):
         self.assertEqual(m.get("subtext"), "37%（9.9 / 26.8 MB）")
         self.assertEqual(m.get("repeat_update"), "False",
                          "同一条进度不得再让 AppKit 重排一次弹窗")
-        self.assertEqual(m.get("result"), "取消", "点取消要回调出按钮名，下载才知道要停")
+        self.assertEqual(m.get("result"), "common.cancel", "点取消要回调出取消动作，下载才知道要停")
         self.assertEqual(m.get("visible_after_cancel"), "False")
         self.assertEqual(m.get("late_update_accepted"), "False",
                          "收口后的迟到进度必须被丢弃")

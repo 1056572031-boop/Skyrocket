@@ -111,9 +111,13 @@ class ReadmeDownloadLinksMatchTheVersion(SFCase):
         self.assertTrue(any("dmg file name" in item for item in self.problems()), self.problems())
 
     def test_missing_download_lines_are_rejected(self):
-        # 整段下载行被删掉（而不是写错）同样不能放行。
+        # 整段下载行被删掉（而不是写错）同样不能放行。英文段也会写出当前 DMG 文件名，
+        # 但那一行没有 download?version=。反例必须把这两处一起删掉，否则文件名还在，
+        # 检查器不该报缺失。
+        dmg = "Skyrocket-V%s.dmg" % docs.APP_VERSION
         lines = [line for line in self.original.splitlines()
-                 if "download?version=" not in line and "SHA256SUMS" not in line]
+                 if "download?version=" not in line and "SHA256SUMS" not in line
+                 and dmg not in line]
         self.readme.write_text("\n".join(lines) + "\n", encoding="utf-8")
         found = self.problems()
         for label in ("download link", "dmg file name", "checksum file name"):

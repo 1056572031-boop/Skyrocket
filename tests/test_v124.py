@@ -15,13 +15,11 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter
-from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QFont, QImage, QPainter
 from PyQt6.QtWidgets import QApplication
 
 import stock_float_window as m
 import sf_quote
-from sf_constants import APP_VERSION, VERSION_TEXT
 from sf_ui_render import (load_bundled_fonts, _bundled_font_path, NUM_FONT,
                           BUNDLED_FONT_FILES, ROLL_DUR)
 

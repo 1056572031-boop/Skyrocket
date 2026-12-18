@@ -28,7 +28,7 @@ HEAD = "a" * 40
 STARTED = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.timezone.utc)
 APP = Path("/Applications/Skyrocket.app")
 HARD = ("6.0-public-release", "6.1-download-entry", "6.2-render-guide", "6.2-check-guide", "8-final-smoke")
-SOFT = ("7-push", "7.1-desktop")
+SOFT = ("6.3-desktop-assets", "7-push", "7.1-desktop")
 PUBLISH_LOG = "\n".join((
     "已安装: " + str(APP),
     "版本: " + VERSION,
@@ -123,7 +123,8 @@ class PlanTests(_TempCase):
         source = (REPO / "build_release.sh").read_text(encoding="utf-8")
         # 6.1 必须带自动出处：删掉这个环境变量，发版部署又会变成没有提交号的黑盒。
         markers = ["tools/public_release.py --publish", "SF_DEPLOY_PROVENANCE=auto node deploy-pages.mjs", "tools/render_install_guide.py",
-                   "tools/render_install_guide.py --check", 'push -q origin "HEAD:refs/heads/$SRC_BRANCH"',
+                   "tools/render_install_guide.py --check", "tools/desktop_folder_sync.py --stage --version",
+                   'push -q origin "HEAD:refs/heads/$SRC_BRANCH"',
                    "tools/desktop_folder_sync.py --refresh --version", "tools/smoke_frozen_app.py"]
         self.assertEqual(len(markers), len(self.steps))
         at = 0
@@ -261,7 +262,7 @@ class RunStepsTests(_TempCase):
         # 排在它前面的步骤照常跑完；排在它后面的（推送、桌面对账、最终冷启动）一个都不许开始。
         for earlier in ("6.0-public-release", "6.1-download-entry", "6.2-render-guide"):
             self.assertEqual(resume.step_rc(self.evidence, earlier), 0, earlier)
-        for later in ("7-push", "7.1-desktop", "8-final-smoke"):
+        for later in ("6.3-desktop-assets", "7-push", "7.1-desktop", "8-final-smoke"):
             self.assertIsNone(resume.step_rc(self.evidence, later), later)
         self.assertTrue(any("按脚本口径停在这里" in line for line in out), out)
 
@@ -1675,7 +1676,7 @@ class MainTests(_TempCase):
 
     def test_run_does_not_skip_unbound_fresh_successes(self):
         self.write_results()
-        runner = FakeRunner()
+        FakeRunner()
         with mock.patch.object(resume, "execute", side_effect=lambda runner, argv, cwd, timeout:
                                (0, "offline result\n")) as execute:
             code, _, _ = self.run_main(*self.common("run"), "--apply")

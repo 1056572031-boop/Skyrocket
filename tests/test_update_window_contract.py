@@ -29,7 +29,7 @@ def _wire(host, **members):
 
 def _target_attrs(class_name, holder_names=("_target", "_owner")):
     """收集类里 self._target.X / self._owner.X 形式用到的属性名。"""
-    tree = ast.parse((ROOT / "stock_float_window.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / "sf_update_window_port.py").read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == class_name:
             names = set()
@@ -86,7 +86,7 @@ class UpdateMessageReachesUserTests(_WinCase):
                                     published_at="2026-11-26T01:27:46Z")
         with mock.patch.object(type(port), "accepts_check", lambda self, token: True):
             win._handle_update_check(True, same, None)  # discipline-ok(R5): 后台检查结果进入窗口的真实入口，无公开替代
-        self.assertIn(("检查更新", "当前已是最新版本。"), shown)
+        self.assertIn(("Check for Updates", "You're up to date."), shown)
 
     def test_download_failure_tells_user(self):
         import sf_update
@@ -98,4 +98,4 @@ class UpdateMessageReachesUserTests(_WinCase):
         _wire(flow, _update=update, _manifest_verified=True, _download_active=True,
               _download_update=update, _download_token=token, _download_show_progress=True)
         win._handle_update_download(update, None, RuntimeError("断流"), token)  # discipline-ok(R5): 后台下载结果进入窗口的真实入口，无公开替代
-        self.assertIn(("更新未完成", "下载或校验失败。"), shown)
+        self.assertIn(("Update incomplete", "The download or verification failed."), shown)

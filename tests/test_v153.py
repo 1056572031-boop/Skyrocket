@@ -14,8 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_ui_render import market_status_rect, PAD_X, BTN_X, BTN_ICON_SZ
-from sf_constants import APP_VERSION, VERSION_TEXT
+from sf_ui_render import market_status_rect, PAD_X
 
 
 

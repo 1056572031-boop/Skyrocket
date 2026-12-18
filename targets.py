@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from sf_i18n import i18n_text
 """「目标价」功能：模型 / 状态机 / 生命周期 / 启动恢复（纯逻辑，可脱 Qt 单测）。
 
 所有"当前时间"均经 sf_quote._beijing_now() 取得（北京时间 UTC+8），
@@ -254,7 +255,7 @@ def make_alert(direction, target, now=None):
     }
 
 
-def recover_alerts(alerts, now, price, decimals=2):
+def recover_alerts(alerts, now, price, decimals=2, context=None):
     """启动恢复：过期丢弃 / 未过期保留 / 已越线补提醒。
 
     返回 (kept_alerts, reminders)；reminders 为需补发"已越过"通知的 dict 列表
@@ -286,11 +287,10 @@ def recover_alerts(alerts, now, price, decimals=2):
         elif (know_price and in_effect_window(a, now)
               and is_crossed(price, a["target"], a["direction"])):
             a["state"] = STATE_HIT
-            op = "涨到" if a["direction"] == TARGET_DIR_ABOVE else "跌到"
+            op = i18n_text(context, 'target_price.rises_to') if a["direction"] == TARGET_DIR_ABOVE else i18n_text(context, 'target_price.falls_to')
             reminders.append({"direction": a["direction"], "target": a["target"],
                               "session_date": a["session_date"],
-                              "text": "已%s %s（休市/停牌期间越过）" % (
-                                  op, _fmt_target(a["target"], decimals))})
+                              "text": i18n_text(context, 'notification.crossed_while_closed', direction=op, target=_fmt_target(a['target'], decimals))})
         else:
             a["state"] = STATE_PENDING
         a["last_side"] = (current_price_side(price, a["target"], a["direction"])
@@ -299,7 +299,7 @@ def recover_alerts(alerts, now, price, decimals=2):
     return kept, reminders
 
 
-def evaluate_tick(alerts, price, now=None, decimals=2):
+def evaluate_tick(alerts, price, now=None, decimals=2, context=None):
     """行情 tick：对每条 pending alert 判定是否越过目标。
 
     返回 (updated_alerts, fired)；fired 为触发列表（含 direction/target/price/text）。
@@ -327,13 +327,11 @@ def evaluate_tick(alerts, price, now=None, decimals=2):
         if is_crossed(price, a["target"], a["direction"]):
             a["state"] = STATE_HIT
             a["last_side"] = current_price_side(price, a["target"], a["direction"])
-            op = "涨到" if a["direction"] == TARGET_DIR_ABOVE else "跌到"
+            op = i18n_text(context, 'target_price.rises_to') if a["direction"] == TARGET_DIR_ABOVE else i18n_text(context, 'target_price.falls_to')
             fired.append({"direction": a["direction"], "target": a["target"],
                           "session_date": a["session_date"],
                           "price": price,
-                          "text": "已%s %s（现价 %s）" % (
-                              op, _fmt_target(a["target"], decimals),
-                              _fmt_target(price, decimals))})
+                          "text": i18n_text(context, 'notification.crossed_with_last', direction=op, target=_fmt_target(a['target'], decimals), last_price=_fmt_target(price, decimals))})
         else:
             a["last_side"] = current_price_side(price, a["target"], a["direction"])
         out.append(a)
@@ -511,7 +509,7 @@ def bell_bubble_rows(alerts, price, decimals=2):
     return ([r[1:] for r in pending], [r[1:] for r in hit])
 
 
-def build_target_label_text(alerts, price):
+def build_target_label_text(alerts, price, context=None):
     """构造主窗右上角「目标价」单行标签文本（纯函数，可单测）。
 
     无目标价 → "设目标"（常驻入口）；
@@ -521,7 +519,7 @@ def build_target_label_text(alerts, price):
     """
     alerts = [a for a in (alerts or []) if isinstance(a, dict)]
     if not alerts:
-        return "设目标"
+        return i18n_text(context, 'target_price.set_alert')
     hit = [a for a in alerts if a.get("state") == STATE_HIT]
     if hit:
         a = hit[0]
@@ -530,7 +528,7 @@ def build_target_label_text(alerts, price):
             t = float(a.get("target", 0))
         except (TypeError, ValueError):
             t = 0.0
-        return "已触发 %s%.2f" % (op, t)
+        return i18n_text(context, 'target_price.triggered_summary', marker=op, price="%.2f" % t)
     near = nearest_pending(alerts, price)
     if near is None:
         a = alerts[0]

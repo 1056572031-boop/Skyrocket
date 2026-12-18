@@ -83,7 +83,7 @@ class MenuClickVisibility(SFCase):
             QContextMenuEvent.Reason.Mouse, QPoint(20, 20), QPoint(140, 140)))
         from PyQt6.QtWidgets import QMenu
         menu = next(child for child in self.host.findChildren(QMenu) if child.isVisible())
-        action = next(a for a in menu.actions() if a.text() == "检查更新")
+        action = next(a for a in menu.actions() if a.text() == "Check for Updates")
         QTest.mouseClick(menu, Qt.MouseButton.LeftButton,
                          pos=menu.actionGeometry(action).center())
 
@@ -92,9 +92,9 @@ class MenuClickVisibility(SFCase):
         from PyQt6.QtWidgets import QMenu
         from sf_update_policy import PolicyState
 
-        for state, expected in ((PolicyState.FORCE_PENDING, "开始下载"),
-                                (PolicyState.FORCE_READY, "更新并重启应用"),
-                                (None, "检查更新")):
+        for state, expected in ((PolicyState.FORCE_PENDING, "Start download"),
+                                (PolicyState.FORCE_READY, "Update and restart"),
+                                (None, "Check for Updates")):
             with self.subTest(state=state):
                 vars(self.host)["_update_port"] = SimpleNamespace(
                     _flow=SimpleNamespace(state=state))
@@ -135,10 +135,10 @@ class MenuClickVisibility(SFCase):
             open_progress(self.host)
             vars(self.host)["_update_download_token"] = object()
             open_progress(self.host)
-            captured[0]("取消")
+            captured[0]("common.cancel")
             cancel.assert_not_called()
-            captured[1]("取消")
-            cancel.assert_called_once_with("取消")
+            captured[1]("common.cancel")
+            cancel.assert_called_once_with("common.cancel")
 
     def test_first_real_menu_click_shows_feedback_before_worker_start(self):
         order = []
@@ -171,7 +171,7 @@ class MenuClickVisibility(SFCase):
         prompts = []
         host = _fake(prompts=prompts, _update_checking=True,
                      _update_transition_pending=True, _dispose_update_dialog=lambda self, box: None)
-        _cancel(host, "取消")
+        _cancel(host, "common.cancel")
         _check(host, manual=True)
         _result(host, False, _NEW, None)
         self.assertEqual(prompts, [_NEW], "a new manual click must revoke the previous cancellation")
@@ -181,12 +181,12 @@ class MenuClickVisibility(SFCase):
         first.present.return_value = False
         self.shown.side_effect = [first, second]
         self.click_update()
-        self.shown.call_args.kwargs["on_result"]("取消")
+        self.shown.call_args.kwargs["on_result"]("common.cancel")
         old_result = self.host.results[-1][1]
         self.click_update()
         _cancel(self.host, old_result)
         second.close.assert_not_called()
-        self.shown.call_args.kwargs["on_result"]("取消")
+        self.shown.call_args.kwargs["on_result"]("common.cancel")
         _cancel(self.host, self.host.results[-1][1])
         second.close.assert_called_once_with()
         self.worker.assert_called_once()
@@ -195,7 +195,7 @@ class MenuClickVisibility(SFCase):
         dialog = Mock()
         self.shown.return_value = dialog
         self.click_update()
-        self.shown.call_args.kwargs["on_result"]("取消")
+        self.shown.call_args.kwargs["on_result"]("common.cancel")
         _close_flow(self.host)
         _cancel(self.host, self.host.results[-1][1])
         dialog.close.assert_called_once_with()

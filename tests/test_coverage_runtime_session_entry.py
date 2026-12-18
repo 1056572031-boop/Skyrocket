@@ -443,9 +443,12 @@ class RuntimeSessionEntryWiringTests(SFCase):
         seen = []
         session = mock.Mock(spec=RuntimeSessionLedger)
         session.mark_prompt.side_effect = lambda *args: seen.append(args)
-        shown, opened = self.prompt_once(session, answer="描述问题")
-        self.assertEqual(shown["title"], "反馈问题")
-        self.assertEqual(shown["buttons"], ("暂不", "描述问题"))
+        shown, opened = self.prompt_once(session, answer="feedback.describe")
+        self.assertEqual(shown["title"], "Report a Problem")
+        self.assertEqual(shown["buttons"][0][0], "common.not_now")
+        self.assertEqual(shown["buttons"][1][0], "feedback.describe")
+        self.assertEqual(shown["buttons"][0][1], "Not now")
+        self.assertEqual(shown["buttons"][1][1], "Describe the problem")
         self.assertEqual(opened, ["feedback"])
         self.assertEqual(seen, [("a" * 32, "deferred"), ("a" * 32, "opened_feedback")])
 
@@ -453,7 +456,7 @@ class RuntimeSessionEntryWiringTests(SFCase):
         seen = []
         session = mock.Mock(spec=RuntimeSessionLedger)
         session.mark_prompt.side_effect = lambda *args: seen.append(args)
-        self.prompt_once(session, answer="暂不")
+        self.prompt_once(session, answer="common.not_now")
         self.assertEqual(seen[-1], ("a" * 32, "dismissed"))
 
     def test_a_missing_system_dialog_is_said_out_loud_without_marking_the_session(self):
@@ -486,7 +489,7 @@ class RuntimeSessionEntryWiringTests(SFCase):
     def test_a_prompt_write_back_failure_does_not_escape_into_qt(self):
         session = mock.Mock(spec=RuntimeSessionLedger)
         session.mark_prompt.side_effect = [None, RuntimeError("disk full"), None]
-        _shown, opened = self.prompt_once(session, answer="描述问题")
+        _shown, opened = self.prompt_once(session, answer="feedback.describe")
         self.assertEqual(opened, ["feedback"], "回写失败不该把已经打开的反馈流程吞掉")
         self.swallow.assert_called_once()
         self.assertEqual(self.swallow.call_args.args[0],

@@ -18,6 +18,7 @@
 用法（未知参数与缺少动作一律退 2，不会落到默认动作）
     ./.venv/bin/python tools/desktop_folder_sync.py --check
     ./.venv/bin/python tools/desktop_folder_sync.py --refresh [--adopt 文件名.md]
+    ./.venv/bin/python tools/desktop_folder_sync.py --stage --version X.Y.Z
     ./.venv/bin/python tools/desktop_folder_sync.py --self-test
 退出码  0 一致；1 有硬问题；2 参数错误；3 一致，但文档正文里有待人工订正的失效引用。
 """
@@ -47,7 +48,8 @@ CURRENT_JSON = "Skyrocket-update.json"
 FROZEN = {"StockFloatTargetPrice-update.json": "1.4.54"}
 # 运行期才出现的文件名，不在仓库里是正常的，不算失效引用。
 RUNTIME_NAMES = frozenset({"config.json", "features.ini", "result.json", "debug.log", "state.json"})
-SKIP_DIRS = frozenset({".git", ".venv", "build", "dist", "backups", "node_modules", "__pycache__"})
+SKIP_DIRS = frozenset({".git", ".venv", "build", "dist", "backups", "node_modules", "__pycache__",
+                       "资料归档（本地不提交）"})
 PATHLIKE = re.compile(r"^(?:[\w.\-]+/)*[\w.\-]+\.(?:py|sh|command|spec|json|md|txt|ini)$")
 OWN_FAMILY = re.compile(r"^(Skyrocket-V.*\.dmg|Skyrocket-.*-macos\.zip|"
                         r"StockFloatTargetPrice-.*-macos\.zip|实时股价-目标价版-V.*\.dmg)$")
@@ -229,6 +231,77 @@ def audit(folder: Path, version: str, repo: Path) -> Report:
     check_frozen(folder, version, report)
     check_docs(folder, version, data, repo, report)
     return report
+
+
+def _unique_destination(path: Path) -> Path:
+    if not path.exists():
+        return path
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    for index in range(1, 1000):
+        suffix = "" if index == 1 else "-%d" % index
+        candidate = path.with_name("%s.%s%s" % (path.name, stamp, suffix))
+        if not candidate.exists():
+            return candidate
+    raise OSError("无法为旧文件生成唯一回收名：%s" % path)
+
+
+def _retire_file(path: Path, backup_dir: Path | None) -> Path:
+    target_dir = backup_dir if backup_dir is not None else Path.home() / ".Trash"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    destination = _unique_destination(target_dir / path.name)
+    shutil.move(str(path), str(destination))
+    return destination
+
+
+def stage_assets(folder: Path, version: str, repo: Path, backup_dir: Path | None = None) -> int:
+    """Copy the current update ZIP and manifest to the desktop, retiring older ZIPs."""
+    assets = repo / "build" / "update_assets" / ("V%s" % version)
+    zip_name = "Skyrocket-%s-macos.zip" % version
+    zip_source = assets / zip_name
+    manifest_source = assets / CURRENT_JSON
+    for path in (zip_source, manifest_source):
+        if not path.is_file() or path.stat().st_size == 0:
+            print("!! 缺少或为空：%s（无法更新桌面分发目录）" % path, file=sys.stderr)
+            return 1
+    try:
+        data = json.loads(manifest_source.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print("!! 更新清单读不出来：%s" % exc, file=sys.stderr)
+        return 1
+    if not isinstance(data, dict) or data.get("version") != version:
+        print("!! 更新清单版本不是 %s：%r"
+              % (version, data.get("version") if isinstance(data, dict) else data), file=sys.stderr)
+        return 1
+    archive = data.get("archive") or {}
+    if archive.get("size") != zip_source.stat().st_size or archive.get("sha256") != sha256_of(zip_source):
+        print("!! 更新清单的 ZIP 大小或哈希与本地资产不一致，拒绝写入桌面目录", file=sys.stderr)
+        return 1
+    folder.mkdir(parents=True, exist_ok=True)
+    zip_dest = folder / zip_name
+    manifest_dest = folder / CURRENT_JSON
+    for source, destination in ((zip_source, zip_dest), (manifest_source, manifest_dest)):
+        temporary = destination.with_name(destination.name + ".stage-tmp")
+        try:
+            shutil.copyfile(source, temporary)
+            os.replace(temporary, destination)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+        if sha256_of(destination) != sha256_of(source):
+            print("!! 复制后字节不一致：%s" % destination, file=sys.stderr)
+            return 1
+    for old in sorted(folder.iterdir()):
+        if not old.is_file() or not old.name.endswith("-macos.zip") or old.name == zip_name:
+            continue
+        try:
+            moved = _retire_file(old, backup_dir)
+        except OSError as exc:
+            print("!! 旧 ZIP 回收失败（保留现场）：%s（%s）" % (old.name, exc), file=sys.stderr)
+            continue
+        print("   旧版本 ZIP 已回收：%s -> %s" % (old.name, moved))
+    print("   桌面更新 ZIP: %s" % zip_dest)
+    print("   桌面更新清单: %s" % manifest_dest)
+    return 0
 
 
 def write_atomic(path: Path, text: str, backup_dir: Path) -> None:
@@ -505,6 +578,7 @@ def main(argv: list[str] | None = None) -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true", help="只读核对")
     action.add_argument("--refresh", action="store_true", help="核对通过后改写文档对账段")
+    action.add_argument("--stage", action="store_true", help="同步本轮更新 ZIP 与清单，并回收旧 ZIP")
     action.add_argument("--self-test", action="store_true", help="变异自检（只碰临时目录）")
     parser.add_argument("--adopt", action="append", default=[], metavar="NAME.md", help="首次登记一份文档（配合 --refresh）")
     parser.add_argument("--dir", type=Path, default=Path(DESKTOP_OUTPUT_DIR))
@@ -516,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
         return self_test()
     if args.adopt and not args.refresh:
         parser.error("--adopt 只能和 --refresh 一起用")
+    if args.stage:
+        return stage_assets(args.dir, args.version, args.repo, args.backup_dir)
     if args.check:
         report = audit(args.dir, args.version, args.repo)
         print_report(report, "核对 v%s" % args.version)

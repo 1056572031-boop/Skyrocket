@@ -47,20 +47,22 @@ def guard_temporary_launch():
     exe = os.path.realpath(getattr(sys, "executable", ""))
     if not exe or not is_temporary_location(exe):
         return
-    message = ("检测到从临时目录启动的旧版副本：\n%s\n\n"
-               "这可能是升级过程中残留的副本，无法正常运行。\n"
-               "请在访达「应用程序」文件夹中打开正式版。" % exe)
+    import sf_i18n
+    context, _selection = sf_i18n.startup_context(frozen=True)
+    message = sf_i18n.message(context, "bootstrap.temp_copy_message", path=exe)
+    title = sf_i18n.message(context, "bootstrap.wrong_location_title")
+    if "Skyrocket" not in title:
+        title = "Skyrocket: Wrong launch location"
     try:
         print("[sf_bootstrap] %s" % message.replace("\n", " "), file=sys.stderr)
     except Exception:
         pass
     # 用系统自带的 osascript 弹窗提示（此时不能依赖 PyQt —— 正是它崩溃）。
     # 30 秒无人确认也直接退出，避免留下无窗口的僵尸进程。
-    # 标题里的产品名是**字面量**：本模块恰恰要在 PyQt 起不来时运行，而
-    # sf_constants 会 import PyQt6.QtGui，所以这里不能去读唯一来源 —— 漂移由
-    # tests/test_identity_literals.py 锁住（改名时漏掉这一处，那条用例会红）。
-    script = ('display alert "Skyrocket：启动位置不正确" message "%s" as warning'
-              % message.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n"))
+    # 只沿用原有转义，不新增字数上限。标题和正文都先转义再放进脚本参数。
+    def _escape(value):
+        return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    script = ('display alert "%s" message "%s" as warning' % (_escape(title), _escape(message)))
     try:
         subprocess.run(["/usr/bin/osascript", "-e", script], timeout=30)
     except Exception:

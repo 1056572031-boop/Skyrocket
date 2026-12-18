@@ -7,12 +7,10 @@
      约 1.4 次/秒唤醒，贯穿进程全生命周期，与 App Nap 省电目标相悖。
   3. 单实例本身的功能（多开保护）不受影响。
 """
-import errno
 import inspect
 import os
 import tempfile
 import unittest
-from unittest import mock
 
 import sf_logging
 

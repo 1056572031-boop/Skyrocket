@@ -24,8 +24,7 @@ import sf_quote
 import sf_ui_render
 import targets
 from sf_config import (_base_dict_for_write, load_alerts, redact_config,
-                       redact_log_text, save_alerts, save_config)
-from sf_constants import APP_VERSION, VERSION_TEXT
+                       redact_log_text, save_config)
 from sf_utils import _drop_flash_due, fmt_pct
 
 BJ = timezone(timedelta(hours=8))

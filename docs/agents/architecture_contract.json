@@ -92,8 +92,8 @@
     },
     {
       "name": "update_flow_state",
-      "owner": "stock_float_window.py:FloatWindow",
-      "write_scope": "更新交互状态仍由主窗口兼容承载；新增更新状态须先收窄 host 接口",
+      "owner": "sf_update_window_port.py:_UpdateFlowPort",
+      "write_scope": "更新弹窗、下载交接和清单重试由更新端口写入；主窗口只提供打开、关闭、安装和退出，不再新增更新状态",
       "diagnostic_port": "sf_update_flow.py:update_flow_diagnostics",
       "shutdown": "退出或更新交接时关闭交互并取消后台任务"
     },
@@ -118,6 +118,20 @@
       "write_scope": "更新暂存身份、清单时间戳、断点和启动复核元数据；仅由缓存服务写入",
       "diagnostic_port": "sf_update_cache.py:diagnostics",
       "shutdown": "下载锁退出时释放文件锁，诊断读取不创建或修改缓存文件"
+    },
+    {
+      "name": "i18n_startup_context",
+      "owner": "sf_i18n.py:I18nContext",
+      "write_scope": "一次启动创建一个只读语言和地区快照；不写入模块级可变语言状态，也不写入用户配置",
+      "diagnostic_port": "sf_i18n.py:diagnostics",
+      "shutdown": "上下文随窗口丢弃，不落盘"
+    },
+    {
+      "name": "target_notification_outbox_v2",
+      "owner": "sf_notify_v2.py",
+      "write_scope": "只写配置键 target_notification_outbox_v2；不读取、不投递、不迁移旧键 target_notification_outbox",
+      "diagnostic_port": "sf_notify_v2.py:log_fields",
+      "shutdown": "成功或过期的记录在结果写入后删除；结果不明的审计留到卸载，诊断导出整段排除"
     }
   ]
 }

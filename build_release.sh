@@ -276,6 +276,23 @@ if [ -z "${SF_RELEASE_BASELINE:-}" ]; then
   exit 1
 fi
 
+# BEGIN release_branch_guard
+# 源码同步在第 7 步才用到分支，但游离 HEAD 不该等到不可逆发布之后才发现推不出去。
+# 在具名分支上运行，或显式设置 SF_RELEASE_BRANCH 指定要推送的分支。
+if [ "$LOCAL_ONLY" -eq 0 ] && [ "$PREPARE_ONLY" -eq 0 ]; then
+  if [ -n "${SF_RELEASE_BRANCH:-}" ]; then
+    if ! git -C "$PROJ" check-ref-format --branch "$SF_RELEASE_BRANCH" >/dev/null 2>&1; then
+      echo "!! SF_RELEASE_BRANCH 不是合法的分支名：$SF_RELEASE_BRANCH" >&2
+      exit 2
+    fi
+  elif ! git -C "$PROJ" symbolic-ref --quiet --short HEAD >/dev/null 2>&1; then
+    echo "!! 当前处于游离 HEAD，发布链无法确定源码同步的目标分支；拒绝继续（未移动任何产物）。" >&2
+    echo "   请在具名发布分支上运行，或显式设置 SF_RELEASE_BRANCH=<分支名>。" >&2
+    exit 2
+  fi
+fi
+# END release_branch_guard
+
 # 2026-11-27：质量记录与真实发布基线已经先完成结构校验；从这里开始创建本轮 source_open
 # 状态和 immutable anchor。它位于前置核验/公开快照之前，使失败 receipt 能绑定本轮身份；
 # local-only 不创建发布状态，publish-prepared 复用既有候选状态。
@@ -366,11 +383,13 @@ fi
 # 内部文件而变红（v1.4.102、v1.4.104、v1.4.111 三次，成因各不相同），而公开 CI 排在发布之后：
 # 发布撤不回，只能再发一版。这里把同一口径的回归提前到所有不可逆动作之前：导出快照副本，
 # 在副本里按公开 CI 的环境跑一整轮 run_tests.sh；红了就中止，不移动任何产物。
+# 已有通过回执，且锚点、当前构建输入、导出策略、命令、环境合同和日志哈希都没变时，
+# regress_snapshot 直接复用，不再导出也不再跑测试。失败、改日志或构建输入变化仍整轮重跑。
 # 只导出和本地运行，不提交到公开仓库、不推送、不上传（见 tools/public_release.py 的 regress_snapshot）。
 # 不跑的三种情况：本机模式不发公开快照；--publish-prepared 的候选在 --prepare-only 时已经跑过，
 # 发布阶段只核验不重做；--skip-tests 是“同一份代码重做 DMG/OTA”，回归关卡本身也被跳过。
 if [ "$LOCAL_ONLY" -eq 0 ] && [ "$USE_PREPARED" -eq 0 ] && [ "$SKIP_TESTS" -eq 0 ]; then
-  step_begin "0- 公开快照回归（导出快照副本里跑完整回归）"
+  step_begin "0- 公开快照回归（回执不符才跑完整回归）"
   "$VENV_PY" tools/public_release.py --regress-snapshot \
     --snapshot-anchor "${RELEASE_ANCHOR:-$PROJ/build/release-anchor.json}" \
     --evidence-out "${SNAPSHOT_RECEIPT:-$PROJ/build/public-snapshot-receipt-v${VERSION}.json}" || {
@@ -418,9 +437,14 @@ elif "$VENV_PY" tools/gate_stamp.py check \
   && "$VENV_PY" tools/coverage_provenance.py check; then
   GATE_STAMP_VALID=1
 else
-  echo "== 关卡时间戳不可用：先补跑 ./run_tests.sh（约 2 分钟）=="
+  echo "== 关卡时间戳不可用：先补跑 ./run_tests.sh（自动并行车道）=="
   # 2026-11-02 走查 F-J-04：补跑前先洗掉 run_tests.sh 的探针短路开关（取到就 exit 0、零用例），
   # 免得环境里残留一个，这一步把“没跑回归”当成“补跑成功”。
+  if [ -z "${SF_LANES+x}" ]; then
+    SF_LANES="$("$VENV_PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import lane_runner; print(lane_runner.auto_lanes())' "$PROJ/tools" 2>/dev/null)" || SF_LANES=""
+    case "$SF_LANES" in ""|*[!0-9]*|0|1) SF_LANES="" ;; esac
+    export SF_LANES
+  fi
   env -u SF_GUARD_PROBE -u SF_LOCK_PROBE -u SF_LOCK_PROBE_DIR ./run_tests.sh || {
     echo "!! 回归关卡未过 —— 中止发版（不覆盖桌面 DMG、不动 /Applications、不切 OTA）" >&2
     echo "!!   若上面写的是「检测到正在运行的正式版」：先退出 Skyrocket 再重跑。" >&2
@@ -607,7 +631,7 @@ echo "== 3.75 macOS 26/27 二进制与 Qt 运行库兼容核验 =="
 # archive_layout_invalid —— 也就是改名之后自动更新从未成功过，而全量回归一直是绿的。
 step_begin "3.8 首装与更新路线"
 echo "== 3.8 首装路线：curl 零放行 / DMG 双击 / 助手认两代包名 =="
-"$VENV_PY" tools/verify_install_paths.py \
+"$VENV_PY" tools/verify_install_paths.py --require-all \
   || { echo "!! 安装路线核验未过：照指引装完仍会被拦，或助手认不出本轮包名" >&2; exit 1; }
 # ⚠ 安装说明的渲染**不在这里**，在第 6.2 步（OTA 发布之后）。原因见那里的注释。
 
@@ -968,6 +992,15 @@ echo "== 6.2 对外安装说明（含最终 GitHub 资产可达性核对）=="
 "$VENV_PY" tools/render_install_guide.py --check \
   || { echo "!! 安装说明与本轮不同源，或线上还取不到这一轮的包 —— 别对外发" >&2; exit 1; }
 
+# ---- 6.3) 桌面更新资产（更新 ZIP 与清单）----
+step_begin "6.3 桌面更新资产"
+echo "== 6.3 桌面更新资产：同步本轮更新 ZIP 与清单，旧 ZIP 送回收 =="
+DESKTOP_STAGE_RC=0
+"$VENV_PY" tools/desktop_folder_sync.py --stage --version "$VERSION" || DESKTOP_STAGE_RC=$?
+if [ "$DESKTOP_STAGE_RC" -ne 0 ]; then
+  echo "!! 桌面更新资产同步失败；7.1 对账会将桌面分发目录记为遗留项" >&2
+fi
+
 # ---- 7) 源码同步到 origin（v1.4.62 补）----
 # 为什么必须有这一步：2026-10-10 对账实测，origin 停在 v1.4.45，而本地已经是 v1.4.61 ——
 # **16 个已经发到用户手上的版本在 GitHub 上没有对应源码**，而且 workflow 只在 push 时触发，
@@ -981,12 +1014,20 @@ echo "== 7) 源码同步到 origin =="
 SYNC_NOTE=""
 SRC_BRANCH=""
 if SRC_BRANCH="$(git -C "$PROJ" symbolic-ref --quiet --short HEAD 2>/tmp/sf_branch_err.log)"; then
-  if [ "$SRC_BRANCH" = "HEAD" ] || git -C "$PROJ" show-ref --verify --quiet refs/heads/HEAD; then
-    echo "!! 当前 Git 引用存在保留名称 HEAD，源码同步拒绝继续" >&2
+  :
+elif [ -n "${SF_RELEASE_BRANCH:-}" ]; then
+  SRC_BRANCH="$SF_RELEASE_BRANCH"
+  echo "   源码同步目标分支由 SF_RELEASE_BRANCH 指定：$SRC_BRANCH"
+  if ! git -C "$PROJ" check-ref-format --branch "$SRC_BRANCH" >/dev/null 2>&1; then
+    echo "!! SF_RELEASE_BRANCH 不是合法的分支名，源码未同步：$SRC_BRANCH" >&2
     SRC_BRANCH=""
   fi
 else
   echo "!! 无法确定当前 Git 分支，源码未同步" >&2
+fi
+if [ -n "$SRC_BRANCH" ] && { [ "$SRC_BRANCH" = "HEAD" ] || git -C "$PROJ" show-ref --verify --quiet refs/heads/HEAD; }; then
+  echo "!! 当前 Git 引用存在保留名称 HEAD，源码同步拒绝继续" >&2
+  SRC_BRANCH=""
 fi
 DIRTY_COUNT="$(git -C "$PROJ" status --porcelain | wc -l | tr -d ' ')"
 if [ "$DIRTY_COUNT" != "0" ]; then
@@ -1026,7 +1067,12 @@ step_begin "7.1 桌面分发目录对账"
 echo "== 7.1 桌面分发目录与本轮对账 =="
 DESKTOP_NOTE=""
 DESKTOP_RC=0
-"$VENV_PY" tools/desktop_folder_sync.py --refresh --version "$VERSION" || DESKTOP_RC=$?
+if [ "${DESKTOP_STAGE_RC:-0}" -ne 0 ]; then
+  DESKTOP_RC="${DESKTOP_STAGE_RC:-1}"
+  echo "!! 桌面更新资产同步失败，跳过对账刷新" >&2
+else
+  "$VENV_PY" tools/desktop_folder_sync.py --refresh --version "$VERSION" || DESKTOP_RC=$?
+fi
 case "$DESKTOP_RC" in
   0) ;;
   3) DESKTOP_NOTE="桌面文档正文有失效引用待人工订正" ;;

@@ -43,7 +43,7 @@ except ImportError:                                            # 以包形式被
 
 MENU_BG = QColor(38, 43, 58)      # 菜单底色，与 contextMenuEvent 里那条 rgba(38,43,58,.97) 同值
 EYE_ON, EYE_OFF = "eye_open", "eye_closed"
-ROWS_WITH_ICON = ("刷新行情", "自动隐藏窗口", "检查更新", "导出诊断包")
+ROWS_WITH_ICON = ("Refresh Quote", "Auto-hide Window", "Check for Updates", "Export Diagnostic Package")
 
 
 def _fake_http_get(url, **kw):
@@ -252,7 +252,7 @@ class TestRefreshMenu(_WindowCase):
                 requests.clear()
                 price[0] = "102.00"
                 menu = self.open_menu()
-                self.row(menu, "刷新行情").trigger()
+                self.row(menu, "Refresh Quote").trigger()
                 self.assertTrue(self.wait_for(displayed), "Refresh never reached the window")
                 self.assertCountEqual([(kind, code) for kind, code, _ in requests],
                                       [("quote", "sh600519"), ("minute", "sh600519")])
@@ -272,7 +272,7 @@ class TestRefreshMenu(_WindowCase):
 
         with patch.object(self.win, "_force_fetch", new=refresh):
             menu = self.open_menu()
-            action = self.row(menu, "刷新行情")
+            action = self.row(menu, "Refresh Quote")
             self.assertTrue(action.isEnabled())
             self.assertFalse(action.icon().isNull())
             self.assertNotIn("立即刷新", [row.text() for row in menu.actions()])
@@ -291,7 +291,7 @@ class TestRefreshMenu(_WindowCase):
             actions, bar = install_window_actions(self.win)
             self.assertIsNone(bar)
             action = actions["refresh"]
-            self.assertEqual(action.text(), "刷新行情")
+            self.assertEqual(action.text(), "Refresh Quote")
             self.assertEqual(action.shortcut(), QKeySequence("Ctrl+R"))
             action.trigger()
             self.assertEqual(calls, ["refresh"])
@@ -354,7 +354,7 @@ class TestMenuRowsCarryIcons(_WindowCase):
 
     def test_diagnostics_row_is_now_called_导出诊断包(self):
         texts = [a.text() for a in self.open_menu().actions() if not a.isSeparator()]
-        self.assertIn("导出诊断包", texts, "文案没改：%r" % (texts,))
+        self.assertIn("Export Diagnostic Package", texts, "文案没改：%r" % (texts,))
         self.assertNotIn("导出诊断信息", texts,
                          "旧名字还在菜单里，跟桌面上的 `Skyrocket-诊断-*.zip` 对不上：%r" % (texts,))
 
@@ -365,7 +365,7 @@ class TestMenuRowsCarryIcons(_WindowCase):
         睁着眼却点成"再开一次"（v1.4.67 的原发缺陷换了个载体回来）。
         """
         menu = self.open_menu()
-        act = self.row(menu, "自动隐藏窗口")
+        act = self.row(menu, "Auto-hide Window")
         for on, key in ((True, EYE_ON), (False, EYE_OFF)):
             with patch.object(self.win, "_face_guard_switch_on", return_value=on):
                 self.win._refresh_face_guard_menu_check()   # discipline-ok(R5): 300ms 定时器的回调，等真表会给用例引入抖动
@@ -376,7 +376,7 @@ class TestMenuRowsCarryIcons(_WindowCase):
     def test_the_two_eye_states_are_not_the_same_pixmap(self):
         """两态得真的画得不一样 —— 否则"随状态换图标"这句话是空的。"""
         menu = self.open_menu()
-        act = self.row(menu, "自动隐藏窗口")
+        act = self.row(menu, "Auto-hide Window")
         with patch.object(self.win, "_face_guard_switch_on", return_value=True):
             self.win._refresh_face_guard_menu_check()       # discipline-ok(R5): 同上，直接驱动刷新回调
         on_sig = _signature(act.icon())
@@ -394,7 +394,7 @@ class TestMenuRowsCarryIcons(_WindowCase):
             for text in ROWS_WITH_ICON:
                 self.assertTrue(self.row(menu, text).icon().isNull(),
                                 "拿不到图还硬贴，界面上会是一格空白：%s" % text)
-            act = self.row(menu, "自动隐藏窗口")
+            act = self.row(menu, "Auto-hide Window")
             self.assertTrue(act.isCheckable(), "降级路径把可勾选也一起丢了")
             with patch.object(self.win, "_face_guard_switch_on", return_value=True):
                 self.win._refresh_face_guard_menu_check()   # discipline-ok(R5): 同上
@@ -460,7 +460,7 @@ class TestMenuIconPixels(_WindowCase):
             self.assertLess(first[1], band_right, "「%s」图标画进了文字区" % text)
 
     def _eye_band(self, menu, band_right):
-        act = self.row(menu, "自动隐藏窗口")
+        act = self.row(menu, "Auto-hide Window")
         return _icon_band_ink(menu.grab().toImage(), menu.actionGeometry(act), band_right)
 
     def test_icons_have_breathing_room_on_both_sides(self):

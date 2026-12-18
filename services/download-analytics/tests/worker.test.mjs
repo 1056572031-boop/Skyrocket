@@ -130,6 +130,39 @@ test("the landing page states its supported market coverage after the feature li
   assert.doesNotMatch(body, /market-tags[^>]*\b(?:role|tabindex|href|onclick)=/, "行情标签是说明文字，不是可操作控件");
 });
 
+const UI_LANGUAGES = ["zh-Hans", "zh-Hant", "en-US", "en-GB", "ja", "ko", "es", "pt-BR", "pt-PT", "fr", "de", "it", "ru", "tr", "id", "vi"];
+
+test("the language section sits between market coverage and the showcase and lists all 16 interface languages", () => {
+  const body = page("1.4.104", 27_472_418);
+  const coverage = body.indexOf('<section class="market-coverage"');
+  const languages = body.indexOf('<section class="lang" id="languages" aria-labelledby="lang-title">');
+  const showcase = body.indexOf('<section class="sc-show" id="showcase">');
+  assert.ok(coverage >= 0 && coverage < languages && languages < showcase, "多语言板块在行情覆盖之后、产品演示之前");
+  assert.match(body, /<nav class="nav"[^>]*><a href="#languages">多语言<\/a><a href="#install">/);
+  assert.match(body, /<h2 id="lang-title">语言不是门槛<\/h2><p class="lg-lead">16 种语言，装上就能用<\/p>/);
+  const section = body.slice(languages, showcase);
+  const list = section.match(/<p class="lg-list" aria-label="支持的界面语言">([\s\S]*?)<\/p>/);
+  assert.ok(list, "语言清单存在");
+  assert.deepEqual([...list[1].matchAll(/<span lang="([^"]+)">/g)].map(hit => hit[1]), UI_LANGUAGES);
+  const pills = section.match(/<div class="lg-pills" aria-hidden="true">([\s\S]*?)<\/div><p class="lg-list"/);
+  assert.ok(pills, "四张示意卡是装饰，读屏只读语言清单");
+  assert.deepEqual([...pills[1].matchAll(/<div lang="([^"]+)"><b>[^<]+<\/b><small>[^<]+<\/small><\/div>/g)].map(hit => hit[1]),
+    ["zh-Hans", "en-US", "ja", "de"]);
+  assert.doesNotMatch(pills[1], /tabindex|href|role=/, "示意卡不是可操作控件");
+});
+
+// node 里量不出悬浮效果，这里只守样式表里承载“悬浮哪张亮哪张”的那几条写法；实际效果另在无头 Chrome 里截图看过。
+test("hovering a language card lifts and highlights it, and the default highlight steps aside", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(fileURLToPath(new URL("../public/assets/landing.css", import.meta.url)), "utf8");
+  assert.match(css, /\.lg-pills div\{[^}]*transition:[^}]*transform/, "卡片的变化要有过渡");
+  assert.match(css, /\.lg-pills div:first-child,\.lg-pills div:hover\{[^}]*border-color:rgba\(255,101,117/, "悬浮的卡片和默认那张同样亮红边");
+  assert.match(css, /\.lg-pills div:hover\{transform:translateY\(-3px\)\}/, "悬浮的卡片上浮");
+  assert.match(css, /\.lg-pills:hover div:first-child:not\(:hover\)\{[^}]*box-shadow:none/, "鼠标在别的卡上时，默认高亮让位");
+  assert.match(css, /@media\(hover:none\)\{\.lg-pills div:hover\{transform:none\}\}/, "触屏不留上浮残影");
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.lg-pills div\{transition:none\}\.lg-pills div:hover\{transform:none\}\}/, "减少动态时不做过渡、不上浮");
+});
+
 test("the displayed size is rounded from bytes and simply omitted when unknown", () => {
   assert.match(page("1.4.104", 27_472_418), /1\.4\.104 约 27 MB</);
   assert.match(page("1.4.104", 400_000), /1\.4\.104 约 1 MB</, "不足 1 MB 也不能显示成 0 MB");
@@ -905,6 +938,37 @@ test("robots and favicon requests do not become visible 404 noise", async () => 
   assert.equal(robots.status, 200);
   assert.match(await robots.text(), /Disallow: \//);
   assert.equal((await worker.fetch(request("/favicon.ico"), context)).status, 204);
+});
+
+const PRODUCTION_ORIGIN = "https://skyrocket-downloads.pages.dev";
+
+test("only the production host lets search engines index the landing page", async () => {
+  const context = env("secret");
+  const live = await worker.fetch(new Request(PRODUCTION_ORIGIN + "/"), context);
+  assert.equal(live.status, 200);
+  assert.equal(live.headers.get("x-robots-tag"), null, "正式首页不能带不收录头");
+  const body = await live.text();
+  assert.doesNotMatch(body, /<meta name="robots"/, "正式首页不能带 robots meta");
+  assert.match(body, /<meta name="description" content="[^"]{20,}">/);
+  assert.match(body, /<link rel="canonical" href="https:\/\/skyrocket-downloads\.pages\.dev\/">/);
+  const robots = await (await worker.fetch(new Request(PRODUCTION_ORIGIN + "/robots.txt"), context)).text();
+  assert.doesNotMatch(robots, /^Disallow: \/$/m, "正式域名不能整站禁抓");
+  for (const path of ["/download", "/stats", "/owner", "/health"]) {
+    assert.match(robots, new RegExp(`^Disallow: ${path}$`, "m"), path);
+  }
+  for (const preview of ["https://review-0123456789ab.skyrocket-downloads.pages.dev", "https://downloads.example"]) {
+    const page = await worker.fetch(new Request(preview + "/"), context);
+    assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow", preview);
+    assert.match(await (await worker.fetch(new Request(preview + "/robots.txt"), context)).text(), /^Disallow: \/$/m, preview);
+  }
+});
+
+test("pages that are not the landing page stay out of search results", async () => {
+  const context = env("secret");
+  for (const path of ["/privacy", "/download?version=bad&asset=x"]) {
+    const response = await worker.fetch(new Request(PRODUCTION_ORIGIN + path), context);
+    assert.match(await response.text(), /<meta name="robots" content="noindex,nofollow">/, path);
+  }
 });
 
 test("a public download is recorded once and receives a 30-day cookie", async () => {

@@ -1,3 +1,4 @@
+from sf_i18n import i18n_text
 """Update interaction decisions, separate from native/Qt dialog rendering.
 
 The host port supplies update state and UI commands. All methods execute on the
@@ -73,6 +74,11 @@ class _ForcedUpdateFlowController:
         self._install_started = False
         self._error_counts = {}
         self._last_error = None
+
+    def _copy_context(self):
+        """和窗口确认框用同一份启动快照；没有宿主时交给 i18n_text 回默认上下文。"""
+        port = getattr(self, "_port", None)
+        return getattr(port, "_owner", None)
 
     def _record_error(self, category, error):
         self._error_counts[category] = self._error_counts.get(category, 0) + 1
@@ -177,40 +183,40 @@ class _ForcedUpdateFlowController:
         if (self._pending_manifest is not None and
                 (not isinstance(update.published_at, str) or
                  update.published_at < self._pending_manifest[0].published_at)):
-            self._record_error("manifest_replay", ValueError("更新清单已过期"))
+            self._record_error("manifest_replay", ValueError(i18n_text(self._copy_context(), 'update.manifest_expired')))
             if not automatic:
-                self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+                self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
             return None
         if (self._pending_manifest is not None and
                 update.published_at == self._pending_manifest[0].published_at and
                 (self._identity(update) != self._identity(self._pending_manifest[0]) or
                  getattr(update, "manifest_digest", None) !=
                  getattr(self._pending_manifest[0], "manifest_digest", None))):
-            self._record_error("manifest_replay", ValueError("更新时间相同但身份不同"))
+            self._record_error("manifest_replay", ValueError(i18n_text(self._copy_context(), 'update.same_time_different_identity')))
             if not automatic:
-                self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+                self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
             return None
         if update.release_sequence is not None and self._cache is None:
             self.clear_verified_session()
-            self._record_error("manifest_replay", RuntimeError("更新缓存不可用"))
+            self._record_error("manifest_replay", RuntimeError(i18n_text(self._copy_context(), 'update.cache_unavailable')))
             if not automatic:
-                self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+                self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
             return None
         if update.release_sequence is not None:
             try:
                 with self._cache.write_lock():
                     accepted = self._cache.accept_manifest_identity(update)
                 if not accepted:
-                    raise ValueError("更新清单已过期")
+                    raise ValueError(i18n_text(self._copy_context(), 'update.manifest_expired'))
             except UpdateCacheBusyError as exc:
                 if (self._download_active and self._download_update is not None and
                         self._identity(update) == self._identity(self._download_update) and
                         update.published_at == self._download_update.published_at and
                         getattr(update, "manifest_digest", None) != getattr(self._download_update, "manifest_digest", None)):
                     self.clear_verified_session()
-                    self._record_error("manifest_replay", ValueError("同时间清单内容不同"))
+                    self._record_error("manifest_replay", ValueError(i18n_text(self._copy_context(), 'update.same_time_different_manifest')))
                     if not automatic:
-                        self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+                        self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
                     return None
                 if (self._download_active and self._download_update is not None and
                         self._identity(update) == self._identity(self._download_update) and
@@ -247,7 +253,7 @@ class _ForcedUpdateFlowController:
                     return None
                 self._record_error("manifest_busy", exc)
                 if not automatic:
-                    self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+                    self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
                 return None
             except Exception as exc:
                 # 严格更旧的回放不能撤销已验签的较新会话；同时间冲突或未知错误则失效。
@@ -263,7 +269,7 @@ class _ForcedUpdateFlowController:
                 self._record_error("manifest_replay", exc)
                 self.swallow("sf_update_flow.accept_manifest_timestamp", exc)
                 if not automatic:
-                    self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+                    self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
                 return None
         if self._pending_manifest is not None:
             pending = self._pending_manifest
@@ -293,7 +299,7 @@ class _ForcedUpdateFlowController:
             return None
         if decision.state is PolicyState.UP_TO_DATE:
             if not automatic:
-                self._port.show_update_message("检查更新", "当前已是最新版本。")
+                self._port.show_update_message(i18n_text(self._copy_context(), 'menu.check_update'), i18n_text(self._copy_context(), 'update.up_to_date'))
         elif decision.state is PolicyState.OFFER:
             self._prompt_once("offer")
         elif decision.state is PolicyState.PREPARE:
@@ -370,7 +376,7 @@ class _ForcedUpdateFlowController:
         self._record_error("check", error)
         self.log("update check failed: %r" % (error,), "WARNING")
         if not automatic:
-            self._port.show_update_message("检查更新失败", "暂时无法检查更新。")
+            self._port.show_update_message(i18n_text(self._copy_context(), 'update.check_failed_title'), i18n_text(self._copy_context(), 'update.check_unavailable'))
         return False
 
     def on_download_finished(self, update, archive, error, token=None):
@@ -398,7 +404,7 @@ class _ForcedUpdateFlowController:
         if error is None:
             if self.on_download_ready(update, archive) is not None:
                 return True
-            error = RuntimeError("更新包复核失败")
+            error = RuntimeError(i18n_text(self._copy_context(), 'update.package_recheck_failed'))
         if self.state is PolicyState.FORCE_PENDING:
             self._prompted.discard((self._identity(self._update), "force_pending"))
             try:
@@ -419,11 +425,11 @@ class _ForcedUpdateFlowController:
             self._record_error("download_fatal", error)
             self.log("update download fatal: %r" % (error,), "ERROR")
             if self._download_show_progress:
-                self._port.show_update_message("更新未完成", "下载或校验失败。")
+                self._port.show_update_message(i18n_text(self._copy_context(), 'update.incomplete_title'), i18n_text(self._copy_context(), 'update.download_or_verify_failed'))
             return False
         self._record_error("download", error)
         self.log("update download failed: %r" % (error,), "WARNING")
-        self._port.show_update_message("更新未完成", "下载或校验失败。")
+        self._port.show_update_message(i18n_text(self._copy_context(), 'update.incomplete_title'), i18n_text(self._copy_context(), 'update.download_or_verify_failed'))
         return False
 
 
@@ -470,7 +476,7 @@ class _ForcedUpdateFlowController:
                 (identity is not None and identity != self._identity(self._update)) or
                 (generation is not None and generation != self._generation)):
             return False
-        if action == "开始下载" and self._decision.state is PolicyState.FORCE_PENDING:
+        if action == "update.download" and self._decision.state is PolicyState.FORCE_PENDING:
             if not self._download_active:
                 self._download_active = True
                 identity_before = self._identity(self._update)
@@ -486,7 +492,7 @@ class _ForcedUpdateFlowController:
                 self._download_show_progress = True
                 self._port.show_download_progress()
             return True
-        if action == "继续使用" and self._decision.state is PolicyState.FORCE_PENDING:
+        if action == "update.continue" and self._decision.state is PolicyState.FORCE_PENDING:
             return True
         return False
 
@@ -512,8 +518,8 @@ class _ForcedUpdateFlowController:
         archive = self._validated_archive(self._update)
         if not archive:
             self._archive = None
-            self._record_error("ready_archive", RuntimeError("更新包不存在或校验失败"))
-            self._port.show_update_message("更新未完成", "更新包不存在或校验失败，请重新下载。")
+            self._record_error("ready_archive", RuntimeError(i18n_text(self._copy_context(), 'update.package_missing_title')))
+            self._port.show_update_message(i18n_text(self._copy_context(), 'update.incomplete_title'), i18n_text(self._copy_context(), 'update.package_missing_redownload'))
             decision = self._evaluate(package_ready=False)
             kind = "force_pending" if decision and decision.state is PolicyState.FORCE_PENDING else "offer"
             self._prompted.discard((self._identity(self._update), kind))
@@ -781,8 +787,8 @@ class _LegacyUpdateFlowController:
             self.log("update check failed: %r" % (error,), "WARNING")
             host._schedule_update_retry()
             if manual:
-                host._show_update_message("检查更新失败",
-                                          "暂时无法检查更新。", "当前版本不受影响。")
+                host.show_update_message(i18n_text(host, 'update.check_failed_title'),
+                                          i18n_text(host, 'update.check_unavailable'), i18n_text(host, 'update.current_not_affected'))
             return
         host._update_failure_count = 0
         timer = getattr(host, "_update_retry_timer", None)
@@ -803,7 +809,7 @@ class _LegacyUpdateFlowController:
             host._update_ready_archive = None
             host._update_ready_version = None
             if manual:
-                host._show_update_message("检查更新", "当前已是最新版本。")
+                host.show_update_message(i18n_text(host, 'menu.check_update'), i18n_text(host, 'update.up_to_date'))
             return
         host._update_prompted_version = update.version
         host._update_pending = update
@@ -834,20 +840,20 @@ class _LegacyUpdateFlowController:
         host._update_prompt_dialog = None
         # 弹窗已随用户点击自行结束；这里只兜底收口异常未退出的子进程。
         host._dispose_update_dialog(dialog)
-        if button == "暂不更新" or getattr(host, "_quitting", False):
+        if button == "update.not_now" or getattr(host, "_quitting", False):
             return
         update = getattr(host, "_update_pending", None)
         if update is None:
             return
         ready_archive = host._ready_update_archive(update)
-        if button == "更新并重启应用":
+        if button == "update.restart":
             if ready_archive is not None:
                 host._launch_downloaded_update(update, ready_archive)
             else:
                 # 包被外部清理后，回到自动下载流程；不把旧路径交给安装助手。
                 host._download_update_background(update, prompt_when_ready=True,
                                                  show_progress=False)
-        elif button == "立即更新":
+        elif button == "update.now":
             host._accept_update_prompt(None, update)
 
     def download(self, host, update, prompt_when_ready=False, show_progress=True):
@@ -876,7 +882,7 @@ class _LegacyUpdateFlowController:
                     signature.bind(update, cancel_event)
                     arguments = (update, cancel_event)
             if method(*arguments) is False:
-                raise RuntimeError("更新下载未能启动")
+                raise RuntimeError(i18n_text(host, 'update.download_not_started'))
         except Exception as exc:
             cancel_event.set()
             if getattr(host, "_update_download_token", None) is download_token:
@@ -953,8 +959,8 @@ class _LegacyUpdateFlowController:
         if error is not None:
             self.log("update download failed: %r" % (error,), "WARNING")
             if not prompt_when_ready:
-                host._show_update_message("更新未完成",
-                                          "下载或校验失败。", "当前版本未受影响。")
+                host.show_update_message(i18n_text(host, 'update.incomplete_title'),
+                                          i18n_text(host, 'update.download_or_verify_failed'), i18n_text(host, 'update.current_unchanged'))
             return
         if prompt_when_ready:
             host._update_ready_archive = archive

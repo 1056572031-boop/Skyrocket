@@ -111,7 +111,6 @@ class TestCoverageContinuation(SFCase):
                 "continuation probe failed:\n%s\n%s" % (result.stdout, result.stderr),
             )
             lines = json.loads(result.stdout)
-            outer_file = str(probe)
             outer = coverage.Coverage(outer_data)
             inner = coverage.Coverage(inner_data)
             outer.load()

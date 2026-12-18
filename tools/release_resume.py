@@ -100,6 +100,7 @@ def plan(py: str, version: str, branch: str, app: Path,
         ("6.1-download-entry", True, ["bash", "-c", "cd services/download-analytics && SF_DEPLOY_PROVENANCE=auto node deploy-pages.mjs"]),
         ("6.2-render-guide", True, [py, "tools/render_install_guide.py"]),
         ("6.2-check-guide", True, [py, "tools/render_install_guide.py", "--check"]),
+        ("6.3-desktop-assets", False, [py, "tools/desktop_folder_sync.py", "--stage", "--version", version]),
         ("7-push", False, ["git", "push", "-q", "origin", "HEAD:refs/heads/" + branch]),
         ("7.1-desktop", False, [py, "tools/desktop_folder_sync.py", "--refresh", "--version", version]),
         ("8-final-smoke", True, [py, "tools/smoke_frozen_app.py", str(app), "--platform", "cocoa",
@@ -327,7 +328,7 @@ def binding_data(directory: Path, name: str, argv: list[str], context: dict) -> 
 def validate_ota_resume_binding(root: Path, state: dict, directory: Path,
                                 *, receipt_store: Path | None = None) -> ota_protocol.OtaReceiptStore:
     """Validate local OTA receipt identity before invoking the legacy publisher."""
-    candidate = release_anchor.validate_frozen_candidate(root, state)
+    release_anchor.validate_frozen_candidate(root, state)
     identity = state.get("candidate_identity")
     if not isinstance(identity, dict) or not isinstance(identity.get("candidate_digest"), str):
         raise ValueError("OTA 恢复缺少冻结 candidate identity")

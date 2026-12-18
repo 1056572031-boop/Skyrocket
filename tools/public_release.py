@@ -17,7 +17,7 @@ import sys
 import tarfile
 import tempfile
 from datetime import datetime, timezone
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +39,10 @@ EXCLUDED = ("AGENTS.md", "DELIVERY_CHECKLIST.md", "QC_CHECKLIST.md", "backups", 
 # 带出去会让公开 CI 变红；它可能早已随旧版本公开过，旧历史不能反过来拦住今后的发布。
 # tests/test_agents_pointers.py 只守 AGENTS.md 与 docs/agents/ 的指引关系，这两处本身不外发
 # （v1.4.111 实测：3 条 FileNotFoundError + 1 条断言失败；它也随 v1.4.111 公开快照发布过）。
-EXPORT_ONLY = ("tests/test_agents_pointers.py", "tests/test_reads_overview.py")
+# test_i18n_tool_coverage 会调用文案生成器去读 docs/i18n/start-gate，
+# 那些过程文档不外发；留在公开快照会因找不到 P-01 而变红。
+EXPORT_ONLY = ("tests/test_agents_pointers.py", "tests/test_reads_overview.py",
+               "tests/test_i18n_tool_coverage.py")
 DOCS = ("README.md", "SECURITY.md", "LICENSE", "NOTICE.md", "docs/INSTALL.md",
         "docs/CONTRIBUTING.md")
 # docs/ 下对外公开的文件只有这三份（README 与安装说明链接得到的，加许可与贡献所需）。
@@ -401,17 +404,43 @@ def _snapshot_export_policy_token() -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _snapshot_environment() -> tuple[dict, dict]:
+def _snapshot_environment(lanes: int | None = None) -> tuple[dict, dict]:
     """Build the child environment and a non-sensitive receipt contract."""
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("GIT_") and key not in SNAPSHOT_SCRUBBED_ENV}
     required = {"SF_PUBLIC_REGRESSION": "1", "QT_QPA_PLATFORM": "offscreen"}
     env.update(required)
+    if lanes is not None and "SF_LANES" not in env:
+        env["SF_LANES"] = str(lanes)
     contract = {"required": required, "scrubbed": list(SNAPSHOT_SCRUBBED_ENV),
                 "git_prefix_excluded": True,
+                "lanes": lanes,
                 # Do not copy arbitrary parent values into durable release evidence.
                 "forwarded": {}}
     return env, contract
+
+
+def _snapshot_lanes(snapshot: Path, env: dict[str, str]) -> int | None:
+    """Pick the same measured parallel-lane default as the commit hook when unset."""
+    if "SF_LANES" in env:
+        return None
+    if not (snapshot / "tools" / "lane_runner.py").is_file() or not (snapshot / "run_tests.sh").is_file():
+        return None
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import sys; sys.path.insert(0, sys.argv[1]); import lane_runner; print(lane_runner.auto_lanes())",
+             str(snapshot / "tools")],
+            cwd=snapshot, env=env, capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        lanes = int(result.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+    return lanes if lanes > 1 else None
 
 
 def install_snapshot_node_dependencies(snapshot: Path) -> None:
@@ -431,6 +460,59 @@ def install_snapshot_node_dependencies(snapshot: Path) -> None:
         )
 
 
+def _snapshot_receipt_can_be_reused(root: Path, evidence_out: Path, anchor: dict, argv: list) -> bool:
+    """True only when a passed receipt still describes this anchor and command.
+
+    Lane count is scheduling, not a different test. A missing log, a failed
+    exit, or any identity mismatch must run the snapshot again.
+    """
+    path = Path(evidence_out)
+    if not path.is_file():
+        return False
+    try:
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(receipt, dict):
+        return False
+    if receipt.get("status") != "passed" or receipt.get("exit_code") != 0:
+        return False
+    if receipt.get("inflight") is not False or receipt.get("error_type"):
+        return False
+    import importlib
+    release_anchor = importlib.import_module("tools.release_anchor")
+    environment = receipt.get("environment")
+    log_path = receipt.get("log_path")
+    digest = receipt.get("log_sha256")
+    if not isinstance(environment, dict) or not isinstance(log_path, str) or not isinstance(digest, str):
+        return False
+    if receipt.get("anchor_id") != anchor.get("anchor_id"):
+        return False
+    if receipt.get("anchor_digest") != release_anchor.anchor_digest(anchor):
+        return False
+    current = release_anchor.source_identity(Path(root), str(anchor.get("version") or ""))
+    # Compare the identity that was actually tested. The anchor file stays frozen
+    # for the release tree, so a later passing run must be reusable after an edit.
+    if receipt.get("source_identity") != current:
+        return False
+    if receipt.get("export_policy_token") != _snapshot_export_policy_token():
+        return False
+    if receipt.get("argv") != list(argv):
+        return False
+    if environment.get("required") != {"SF_PUBLIC_REGRESSION": "1", "QT_QPA_PLATFORM": "offscreen"}:
+        return False
+    if environment.get("scrubbed") != list(SNAPSHOT_SCRUBBED_ENV):
+        return False
+    if environment.get("git_prefix_excluded") is not True:
+        return False
+    log = Path(log_path)
+    try:
+        recorded = log.is_file() and hashlib.sha256(log.read_bytes()).hexdigest() == digest
+    except OSError:
+        return False
+    return recorded
+
+
 def regress_snapshot(root: Path = ROOT, command=None, work: Path | None = None, *,
                      anchor_path: Path | None = None, evidence_out: Path | None = None) -> int:
     """Run regression in an exported public snapshot, optionally producing bound evidence.
@@ -447,13 +529,18 @@ def regress_snapshot(root: Path = ROOT, command=None, work: Path | None = None, 
         import importlib
         release_anchor = importlib.import_module("tools.release_anchor")
         anchor = release_anchor.load_anchor(Path(anchor_path), root=root)
+    argv = list(command) if command is not None else ["./run_tests.sh"]
+    if receipt_mode and anchor is not None and evidence_out is not None and _snapshot_receipt_can_be_reused(
+            root, evidence_out, anchor, argv):
+        print("Public snapshot regression reused: " + str(Path(evidence_out)))
+        return 0
     base = work if work is not None else root / "build"
     base.mkdir(parents=True, exist_ok=True)
-    argv = list(command) if command is not None else ["./run_tests.sh"]
     started_at = datetime.now(timezone.utc).isoformat()
     code = 1
     out: Path | None = None
     snapshot_tree_token = None
+    lanes: int | None = None
     error_type = None
     failure: Exception | None = None
     captured_stdout, captured_stderr = io.StringIO(), io.StringIO()
@@ -467,6 +554,11 @@ def regress_snapshot(root: Path = ROOT, command=None, work: Path | None = None, 
             install_snapshot_node_dependencies(out)
             snapshot_tree_token = run(["git", "rev-parse", "HEAD"], out).strip()
             env, _ = _snapshot_environment()
+            if command is None:
+                lanes = _snapshot_lanes(out, env)
+                if lanes is not None:
+                    env["SF_LANES"] = str(lanes)
+                    print("Public snapshot regression lanes: %d" % lanes)
             print("Public snapshot regression in " + str(out))
             result = subprocess.run(argv, cwd=out, env=env, capture_output=True, text=True, check=False)
             captured_stdout.write(result.stdout)
@@ -493,13 +585,13 @@ def regress_snapshot(root: Path = ROOT, command=None, work: Path | None = None, 
         log_text = ("[stdout]\n" + captured_stdout.getvalue() + "\n[stderr]\n"
                     + captured_stderr.getvalue())
         _atomic_bytes(log_path, log_text.encode("utf-8", "replace"))
-        _, environment = _snapshot_environment()
+        _, environment = _snapshot_environment(lanes=lanes)
         receipt = {
             "schema_version": 1,
             "status": "passed" if code == 0 and error_type is None else "failed",
             "anchor_id": anchor["anchor_id"],
             "anchor_digest": release_anchor.anchor_digest(anchor),
-            "source_identity": anchor["source_identity"],
+            "source_identity": release_anchor.source_identity(root, str(anchor["version"])),
             "snapshot_tree_token": snapshot_tree_token,
             "snapshot_path": str(out.resolve()) if out is not None else None,
             "export_policy_token": _snapshot_export_policy_token(),

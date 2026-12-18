@@ -157,7 +157,7 @@ class TestRangeRetry(unittest.TestCase):
                  self.assertRaises(sf_update.UpdateError) as caught:
                 sf_update._download_range("https://github.com/a/b/releases/download/v/a.zip",
                                           self.start, self.end, part, cancel, 60)
-        self.assertIn("取消", str(caught.exception))
+        self.assertIn("Download cancelled", str(caught.exception))
 
 
 class TestAdaptiveStillDegrades(unittest.TestCase):

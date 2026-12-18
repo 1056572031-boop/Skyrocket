@@ -9,7 +9,6 @@ from sf_quote_loop import intraday_minute_retry_interval
 from sf_quote_presentation import QuotePresentationController
 from sf_window_state import QuoteState
 import sf_quote
-import stock_float_window as window
 from tests._base import SFCase
 
 

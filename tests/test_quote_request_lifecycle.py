@@ -5,7 +5,6 @@ from contextlib import ExitStack
 from unittest import mock
 
 import sf_config
-import sf_quote
 import stock_float_window as window
 from tests.test_minute_recovery_latency import _Host
 

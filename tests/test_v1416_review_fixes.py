@@ -23,7 +23,6 @@ import base64
 import io
 import json
 import marshal
-import os
 import pathlib
 import plistlib
 import subprocess

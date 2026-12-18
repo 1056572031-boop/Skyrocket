@@ -121,8 +121,65 @@ class PolicyTests(SFCase):
                        existing, concurrent], commands)
         self.assertEqual(commands[-1], ["/usr/bin/security", "lock-keychain", str(keychain)])
 
-    def test_unlock_retries_only_the_transient_keychain_error(self):
+
+    def test_provision_cleanup_removes_only_the_new_keychain(self):
+        state = self.root / "private"
+        policy_path = self.root / "policy.json"
+        existing = "/tmp/existing.keychain-db"
+        observed = []
+
+        def fake_run(args):
+            observed.append(list(args))
+            if args[:3] == ["/usr/bin/openssl", "req", "-x509"]:
+                Path(args[args.index("-out") + 1]).write_text("certificate", encoding="ascii")
+            if args[:2] == ["/usr/bin/security", "create-keychain"]:
+                Path(args[-1]).parent.mkdir(parents=True, exist_ok=True)
+                Path(args[-1]).touch()
+            if args == ["/usr/bin/security", "list-keychains", "-d", "user"]:
+                return json.dumps(existing) + "\n" + json.dumps(str(state / "identity.keychain-db"))
+            return ""
+
+        with mock.patch.object(S, "run", side_effect=fake_run), \
+                mock.patch("ssl.PEM_cert_to_DER_cert", return_value=b"der"):
+            S.provision(state, policy_path)
+        self.assertIn(
+            ["/usr/bin/security", "list-keychains", "-d", "user", "-s", existing],
+            observed,
+        )
+
+    def test_search_list_mutation_uses_shared_lock(self):
+        entered = []
+
+        @contextlib.contextmanager
+        def lock(state):
+            entered.append(state)
+            yield
+
+        with mock.patch.object(S, "_search_list_lock", lock), \
+                mock.patch.object(S, "check_material", return_value="private-password"), \
+                mock.patch.object(S, "run", return_value="[]"):
+            with S.signing_keychain(self.policy, self.root):
+                self.assertEqual(entered, [self.root])
+        self.assertEqual(entered, [self.root])
+
+    def test_provision_cleanup_removes_keychain_from_search_list(self):
         keychain = self.root / "identity.keychain-db"
+        keychain.write_text("keychain")
+        other = "/tmp/other.keychain-db"
+        commands = []
+
+        def run(args):
+            commands.append(args)
+            if args == ["/usr/bin/security", "list-keychains", "-d", "user"]:
+                return "\n".join(json.dumps(path) for path in (str(keychain), other))
+            return ""
+
+        with mock.patch.object(S, "run", side_effect=run):
+            S._drop_keychain_from_search_list(self.root, keychain)  # discipline-ok(R5): 直接验证 provision 清理私有缝
+        self.assertIn(["/usr/bin/security", "list-keychains", "-d", "user", "-s", other], commands)
+        self.assertEqual(commands[-1], ["/usr/bin/security", "lock-keychain", str(keychain)])
+
+    def test_unlock_retries_only_the_transient_keychain_error(self):
         calls = []
 
         def run(args):
@@ -144,7 +201,6 @@ class PolicyTests(SFCase):
         sleep.assert_called_once()
 
     def test_unlock_does_not_retry_other_security_errors(self):
-        keychain = self.root / "identity.keychain-db"
         calls = []
 
         def run(args):

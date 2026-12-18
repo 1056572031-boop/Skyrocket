@@ -698,7 +698,6 @@ class PublishEndToEndTest(SFCase):
 
     def test_withdrawn_ledger_identity_stops_before_publication_writes(self):
         assets, notes = self._workspace()
-        ledger_path = self.tool.SOURCE_ROOT / "tools" / "release_sequence_ledger.json"
         original = self.tool.load_ledger
         calls = []
         def read_ledger(path):

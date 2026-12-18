@@ -11,9 +11,6 @@ from pathlib import Path
 
 from sf_run_session import (
     PHASE_CLEAN_EXIT,
-    PHASE_FRAME_READY,
-    PHASE_HEALTHY,
-    PHASE_UPDATE_HANDOFF,
     PROMPT_DISMISSED,
     RuntimeSessionLedger,
     SessionLedgerError,

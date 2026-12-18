@@ -11,7 +11,6 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import sf_constants
 import sf_scheduler
 from sf_scheduler import compute_poll_interval
 from sf_constants import (POLL_DEGRADED, POLL_INTERVAL_DEGRADED,

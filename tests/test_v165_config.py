@@ -365,7 +365,6 @@ class TestConfigDurableWrite(_ConfigTestCase):
 
     def test_failed_write_keeps_previous_config_intact(self):
         self._write({"code": "sh600519", "x": 7})
-        real_dump = json.dump
 
         def _boom(obj, fp, *a, **kw):
             fp.write("{\"code\": \"half-")   # 模拟写到一半断电

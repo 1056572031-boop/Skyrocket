@@ -380,7 +380,6 @@ class TestSystemDragHandoff(unittest.TestCase):
     def test_release_stops_follow_and_resyncs_glass(self):
         """松手必须停掉原生定时器并把背景层就地对齐一次：拖拽期间的任何残余误差
         不能留到下一帧，否则用户看到的是永久错位。"""
-        from PyQt6.QtCore import QRect
         w = _win(_drag=False, _sys_drag=True)
         self._press(w, True)          # 复用打桩：置起 _sys_drag 与跟随桩
         w._glass_follow_begin.reset_mock()

@@ -5,7 +5,7 @@ from sf_ui_render import bottom_rows
 from tests.test_power_v1410 import _WinCase
 from tests.test_coverage_render_logging_failures import RecordingPainter
 from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QImage, QPainterPath
+from PyQt6.QtGui import QImage, QPainterPath
 
 
 class ChartPainter(RecordingPainter):

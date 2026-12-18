@@ -10,7 +10,6 @@ import datetime
 import unittest
 from unittest import mock
 
-import sf_quote
 from sf_quote import (_beijing_now, _is_trading_time, _sina_list_symbol,
                      market_status, search_stocks)
 
@@ -125,7 +124,7 @@ class TestSearchStocks(unittest.TestCase):
         data = self._payload(50)
         with mock.patch("sf_quote.http_get", return_value=data), \
                 mock.patch("sf_quote.eastmoney_search_bj",
-                           return_value=[("bj123456", "北交股")]) as bj_search:
+                           return_value=[("bj123456", "北交股")]):
             out = search_stocks("foo")
         codes = [c for c, _ in out]
         self.assertEqual(len(out), 50, "满额时结果不应被北交所候选挤占")

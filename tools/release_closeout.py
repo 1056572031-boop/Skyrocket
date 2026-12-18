@@ -11,7 +11,7 @@ from typing import Any
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import release_identity
+from tools import release_identity, release_state
 
 
 class CloseoutError(ValueError):
@@ -47,6 +47,15 @@ ARCHIVE_REQUIRED_FILES = (
     "post_release.json",
     "publish.log",
     "online-manifest.json",
+)
+READBACK_REQUIRED_CHECKS = (
+    "ota_manifest",
+    "zip",
+    "dmg",
+    "public_source",
+    "checksums",
+    "public_ci",
+    "final_startup",
 )
 
 
@@ -128,10 +137,56 @@ def _archive(root: Path, version: str, label: str | None = None) -> dict[str, An
         actual_hash = _sha256(path)
         if actual_hash != entry.get("sha256"):
             raise CloseoutError("hash mismatch: %s" % entry["to"])
-    receipt = _json(_archive_relative_path(root, folder + "post_release.json"))
+    complete_quality = _json(_archive_relative_path(root, folder + "quality-v%s-complete.json" % version))
+    if (complete_quality.get("status") != "release_candidate"
+            or (complete_quality.get("release_qualification") or {}).get("stage") != "complete"):
+        raise CloseoutError("complete quality record is not a complete frozen qualification")
+    if receipt.get("status") not in {None, "incomplete", "complete"}:
+        raise CloseoutError("post_release.json has invalid status")
+    retrospective = receipt.get("evidence_kind") == "retrospective_readback_not_execution_receipt"
+    if receipt.get("status") == "complete" and retrospective:
+        raise CloseoutError("post_release.json cannot be complete retrospective evidence")
+    if receipt.get("status") == "incomplete" and not retrospective:
+        raise CloseoutError("incomplete post_release.json lacks retrospective boundary")
+    if retrospective:
+        scenarios = receipt.get("scenarios")
+        pending = receipt.get("pending_scenarios")
+        if not isinstance(scenarios, list) or not scenarios:
+            raise CloseoutError("retrospective post_release.json lacks scenario matrix")
+        if not isinstance(pending, list) or pending:
+            raise CloseoutError("retrospective post_release.json still has pending scenarios")
+        for item in scenarios:
+            if (not isinstance(item, dict)
+                    or (item.get("required") is True and item.get("status") != "passed")):
+                raise CloseoutError("retrospective post_release.json has unpassed required scenario")
     if receipt.get("archive_label") != label:
         raise CloseoutError("archive label %r does not match %r" % (receipt.get("archive_label"), label))
     return {"index": str(index_path), "files": sorted(actual)}
+
+def _bound_reference(reference: Any, path: Path, label: str) -> None:
+    if not isinstance(reference, dict) or reference.get("content_sha256") != _sha256(path):
+        raise CloseoutError("%s is not bound to the complete release state" % label)
+
+
+def _complete_state_binding(state: dict[str, Any], quality: Path, readback: Path, click: Path) -> None:
+    if (state.get("schema_version") != 1
+            or not all(isinstance(state.get(key), str) and state[key] for key in
+                       ("anchor_id", "anchor_path", "anchor_digest"))):
+        raise CloseoutError("frozen release identity is not valid")
+    candidate = state.get("candidate_identity")
+    artifacts = state.get("artifacts")
+    if (not isinstance(candidate, dict) or not isinstance(candidate.get("candidate_digest"), str)
+            or not candidate["candidate_digest"] or not isinstance(candidate.get("artifacts"), dict)
+            or not isinstance(artifacts, dict)
+            or set(candidate["artifacts"]) != {"app", "dmg", "zip", "ota_manifest"}
+            or set(artifacts) != {"app", "dmg", "zip", "ota_manifest"}):
+        raise CloseoutError("frozen candidate identity is not valid")
+    observations = state.get("observations")
+    if not isinstance(observations, dict):
+        raise CloseoutError("complete release state lacks acceptance observations")
+    _bound_reference(observations.get("acceptance_quality"), quality, "complete quality")
+    _bound_reference(observations.get("readback"), readback, "frozen readback")
+    _bound_reference(observations.get("click_walkthrough"), click, "click walkthrough")
 
 
 def _git_remote_tip(root: Path, branch: str, remote: str) -> str:
@@ -149,22 +204,38 @@ def check(root: Path, version: str, *, state: Path | None = None, quality: Path 
           readback: Path | None = None, click: Path | None = None, branch: str | None = None,
           remote: str = "origin", label: str | None = None) -> dict[str, Any]:
     root = root.resolve()
-    state_data = _json(_required_file(root, state or root / "build/release-state.json", "release state"))
+    state_path = _required_file(root, state or root / "build/release-state.json", "release state")
+    state_data = _json(state_path)
     if state_data.get("version") != version or state_data.get("stage") != "complete":
         raise CloseoutError("release state is not complete for v%s" % version)
-    quality_data = _json(_required_file(root, quality or root / ("quality-v%s-complete.json" % version), "complete quality record"))
-    if (quality_data.get("release_qualification") or {}).get("stage") != "complete":
+    quality_path = _required_file(root, quality or root / ("quality-v%s-complete.json" % version), "complete quality record")
+    quality_data = _json(quality_path)
+    limitations = quality_data.get("unverified_limitations")
+    if ((quality_data.get("release_qualification") or {}).get("stage") != "complete"
+            or (limitations is not None and (
+                not isinstance(limitations, list)
+                or any("不能进入 complete" in str(item) for item in limitations)))):
         raise CloseoutError("quality record is not complete for v%s" % version)
-    readback_data = _json(_required_file(root, readback or root / "build/release-frozen-readback.json", "frozen readback"))
+    readback_path = _required_file(root, readback or root / "build/release-frozen-readback.json", "frozen readback")
+    readback_data = _json(readback_path)
     if readback_data.get("verified") is not True or readback_data.get("validation_mode") != "frozen_published":
         raise CloseoutError("frozen readback is not verified")
     checks = readback_data.get("checks", {})
-    if not isinstance(checks, dict) or any(item.get("status") != "passed" for item in checks.values()):
-        raise CloseoutError("frozen readback has failed checks")
-    click_data = _json(_required_file(root, click or root / "build/click-final/result.json", "click walkthrough"))
+    if (not isinstance(checks, dict)
+            or set(checks) != set(READBACK_REQUIRED_CHECKS)
+            or any(not isinstance(checks.get(name), dict) or checks[name].get("status") != "passed"
+                   for name in READBACK_REQUIRED_CHECKS)):
+        raise CloseoutError("frozen readback is missing required checks or has failed checks")
+    click_path = _required_file(root, click or root / "build/click-final/result.json", "click walkthrough")
+    click_data = _json(click_path)
     results = click_data.get("results", [])
     if not results or any(item.get("status") != "pass" for item in results):
         raise CloseoutError("click walkthrough is not fully passed")
+    try:
+        release_state.validate_historical(state_path, "complete")
+    except (OSError, ValueError, TypeError) as exc:
+        raise CloseoutError("frozen release identity is not valid: %s" % exc) from exc
+    _complete_state_binding(state_data, quality_path, readback_path, click_path)
     result = {"version": version, "release_state": "complete", "quality": "complete",
               "frozen_readback": "verified", "click_walkthrough": "passed",
               "archive": _archive(root, version, label)}

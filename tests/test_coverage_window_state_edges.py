@@ -179,37 +179,37 @@ class FaceDiagnosticText(SFCase):
         return window.FloatWindow.face_guard_status_text(host(), self.data(**changes))
 
     def test_failed_and_unavailable_states_never_claim_running(self):
-        table = ((presence.STATE_STARTING, "等待摄像头授权"),
-                 (presence.STATE_DENIED, "权限被拒绝"),
-                 (presence.STATE_RESTRICTED, "系统策略限制"),
-                 (presence.STATE_NO_CAMERA, "没有可用摄像头"),
+        table = ((presence.STATE_STARTING, "Waiting for camera permission"),
+                 (presence.STATE_DENIED, "Camera permission was denied"),
+                 (presence.STATE_RESTRICTED, "Camera access is restricted"),
+                 (presence.STATE_NO_CAMERA, "No camera is available"),
                  (presence.STATE_FAILED, "unknown failure"))
         for state, expected in table:
             with self.subTest(state=state):
                 text = self.text(state=state, reason="unknown failure")
                 self.assertIn(expected, text)
-                self.assertNotIn("运行中", text)
+                self.assertNotIn("Running.", text)
 
     def test_privacy_lock_and_missing_permission_are_distinct(self):
-        self.assertIn("配置关闭", self.text(available=False))
-        self.assertIn("未开启", self.text(enabled_by_user=False))
-        self.assertIn("保护已中断", self.text(stalled=True))
-        self.assertIn("已暂停", self.text(paused=True))
-        self.assertIn("显示器休眠", self.text(screen_off=True))
-        self.assertIn("未授权", self.text(state=presence.STATE_NEEDS_AUTH))
-        self.assertIn("未知原因", self.text(state=presence.STATE_FAILED))
+        self.assertIn("turned off in settings", self.text(available=False))
+        self.assertIn("Off.", self.text(enabled_by_user=False))
+        self.assertIn("Protection stopped", self.text(stalled=True))
+        self.assertIn("Paused.", self.text(paused=True))
+        self.assertIn("asleep", self.text(screen_off=True))
+        self.assertIn("Not authorized", self.text(state=presence.STATE_NEEDS_AUTH))
+        self.assertIn("Unknown reason", self.text(state=presence.STATE_FAILED))
 
     def test_zero_frame_and_detection_failure_are_not_mislabelled_running(self):
-        self.assertIn("系统认不出脸", self.text(detect_errors=4))
-        self.assertIn("尚未收到画面", self.text(zero_frame_sec=1))
-        self.assertIn("已收起", self.text(zero_frame_sec=1, hidden_by_guard=True))
+        self.assertIn("has not recognized a face", self.text(detect_errors=4))
+        self.assertIn("No frames yet", self.text(zero_frame_sec=1))
+        self.assertIn("Collapsed.", self.text(zero_frame_sec=1, hidden_by_guard=True))
 
     def test_running_diagnostic_explains_dwell_radius_and_restore_threshold(self):
         text = self.text(hidden_by_guard=True)
-        self.assertIn("运行中", text)
-        self.assertIn("0.4 秒", text)
-        self.assertIn("10.0%", text)
-        self.assertIn("连续 2 次", text)
+        self.assertIn("Running.", text)
+        self.assertIn("0.4", text)
+        self.assertIn("10.0", text)
+        self.assertIn("2 consecutive", text)
 
 
 if __name__ == "__main__":

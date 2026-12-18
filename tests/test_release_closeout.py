@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests._base import SFCase
-from tools import release_closeout
+from tools import release_closeout, release_state
 
 
 class ReleaseCloseoutTests(SFCase):
@@ -24,11 +24,43 @@ class ReleaseCloseoutTests(SFCase):
         quality = root / "quality-v1.4.121-complete.json"
         readback = root / "readback.json"
         click = root / "click.json"
-        state.write_text('{"version":"1.4.121","stage":"complete","generation":6}', encoding="utf-8")
-        quality.write_text('{"release_qualification":{"stage":"complete"}}', encoding="utf-8")
-        readback.write_text('{"verified":true,"validation_mode":"frozen_published",'
-                            '"checks":{"zip":{"status":"passed"}}}', encoding="utf-8")
+        anchor = root / "build/anchor.json"
+        anchor.write_text("anchor\n", encoding="utf-8")
+        artifact_paths = {
+            "app": root / "build/app",
+            "dmg": root / "build/app.dmg",
+            "zip": root / "build/app.zip",
+            "ota_manifest": root / "build/update.json",
+        }
+        artifact_paths["app"].mkdir()
+        for path in artifact_paths.values():
+            if path != artifact_paths["app"]:
+                path.write_text(path.name + "\n", encoding="utf-8")
+        required_checks = ("ota_manifest", "zip", "dmg", "public_source", "checksums",
+                           "public_ci", "final_startup")
+        readback.write_text(json.dumps({"verified": True, "validation_mode": "frozen_published",
+                                        "checks": {name: {"status": "passed"} for name in required_checks}}),
+                            encoding="utf-8")
         click.write_text('{"results":[{"status":"pass"}]}', encoding="utf-8")
+        quality.write_text(json.dumps({
+            "status": "release_candidate",
+            "artifact_fingerprint": {"source": "fixture-source"},
+            "release_qualification": {"stage": "complete"},
+            "release_artifacts": {"version": "1.4.121", "roles": {}},
+        }), encoding="utf-8")
+        refs = {name: release_state.reference(path) for name, path in artifact_paths.items()}
+        state.write_text(json.dumps({
+            "schema_version": 1, "version": "1.4.121", "stage": "complete", "generation": 6,
+            "anchor_id": "REL-fixture", "anchor_path": str(anchor), "anchor_digest": "a" * 64,
+            "source": {"gate_fingerprint": "fixture-source"},
+            "candidate_identity": {"candidate_digest": "candidate", "artifacts": refs},
+            "artifacts": refs,
+            "observations": {
+                "acceptance_quality": release_state.reference(quality),
+                "readback": release_state.reference(readback),
+                "click_walkthrough": release_state.reference(click),
+            },
+        }), encoding="utf-8")
         names = (
             "quality-v1.4.121.json",
             "quality-v1.4.121.manifest.json",
@@ -42,7 +74,15 @@ class ReleaseCloseoutTests(SFCase):
         for name in names:
             path = archive / name
             if name == "post_release.json":
-                path.write_text(json.dumps({"version": "1.4.121", "archive_label": label}), encoding="utf-8")
+                path.write_text(json.dumps({"version": "1.4.121", "archive_label": label,
+                                            "status": "incomplete",
+                                            "evidence_kind": "retrospective_readback_not_execution_receipt",
+                                            "pending_scenarios": [],
+                                            "scenarios": [{"id": "local_mac", "status": "passed",
+                                                           "required": True}]}), encoding="utf-8")
+            elif name == "quality-v1.4.121-complete.json":
+                path.write_text(json.dumps({"status": "release_candidate",
+                                            "release_qualification": {"stage": "complete"}}), encoding="utf-8")
             else:
                 path.write_text(name + "\n", encoding="utf-8")
             entries.append({
@@ -269,10 +309,139 @@ class ReleaseCloseoutTests(SFCase):
                             '"checks":{"zip":{"status":"failed"}}}', encoding="utf-8")
         with self.assertRaisesRegex(release_closeout.CloseoutError, "failed checks"):
             self.check(root, state, quality, readback, click)
-        readback.write_text('{"verified":true,"validation_mode":"frozen_published",'
-                            '"checks":{"zip":{"status":"passed"}}}', encoding="utf-8")
+        readback.write_text(json.dumps({"verified": True, "validation_mode": "frozen_published",
+                                        "checks": {name: {"status": "passed"} for name in release_closeout.READBACK_REQUIRED_CHECKS}}), encoding="utf-8")
         click.write_text('{"results":[{"status":"failed"}]}', encoding="utf-8")
         with self.assertRaisesRegex(release_closeout.CloseoutError, "click walkthrough"):
+            self.check(root, state, quality, readback, click)
+
+    def test_check_refuses_unbound_complete_state_and_quality(self):
+        root, state, quality, readback, click, *_ = self.fixture()
+        state.write_text('{"version":"1.4.121","stage":"complete"}', encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "frozen release identity"):
+            self.check(root, state, quality, readback, click)
+        self.fixture()
+
+    def test_check_refuses_empty_or_missing_required_readback_checks(self):
+        root, state, quality, readback, click, *_ = self.fixture()
+        for checks in ({}, {"zip": {"status": "passed"}}):
+            with self.subTest(checks=checks):
+                readback.write_text(json.dumps({"verified": True, "validation_mode": "frozen_published",
+                                                "checks": checks}), encoding="utf-8")
+                with self.assertRaisesRegex(release_closeout.CloseoutError, "required checks"):
+                    self.check(root, state, quality, readback, click)
+
+    def test_check_refuses_non_list_quality_limitations(self):
+        root, state, quality, readback, click, *_ = self.fixture()
+        data = json.loads(quality.read_text(encoding="utf-8"))
+        data["unverified_limitations"] = "plain string"
+        quality.write_text(json.dumps(data), encoding="utf-8")
+        state_data = json.loads(state.read_text(encoding="utf-8"))
+        state_data["observations"]["acceptance_quality"] = release_state.reference(quality)
+        state.write_text(json.dumps(state_data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "not complete"):
+            self.check(root, state, quality, readback, click)
+
+    def test_check_refuses_archive_with_incomplete_post_release(self):
+        root, state, quality, readback, click, evidence, index = self.fixture()
+        cases = (
+            ({"version": "1.4.121", "archive_label": None, "status": "incomplete",
+              "evidence_kind": "retrospective_readback_not_execution_receipt",
+              "pending_scenarios": ["ota_rollback"],
+              "scenarios": [{"id": "local_mac", "status": "passed", "required": True}]},
+             "pending scenarios"),
+            ({"version": "1.4.121", "archive_label": None, "status": "incomplete",
+              "evidence_kind": "retrospective_readback_not_execution_receipt",
+              "pending_scenarios": [],
+              "scenarios": [{"id": "local_mac", "status": "unverified", "required": True}]},
+             "unpassed required scenario"),
+            ({"version": "1.4.121", "archive_label": None, "status": "incomplete",
+              "evidence_kind": "retrospective_readback_not_execution_receipt",
+              "pending_scenarios": []}, "lacks scenario matrix"),
+        )
+        for receipt, expected in cases:
+            with self.subTest(expected=expected):
+                evidence.write_text(json.dumps(receipt), encoding="utf-8")
+                data = json.loads(index.read_text(encoding="utf-8"))
+                for entry in data["files"]:
+                    if entry["to"].endswith("post_release.json"):
+                        entry["sha256"] = hashlib.sha256(evidence.read_bytes()).hexdigest()
+                index.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(release_closeout.CloseoutError, expected):
+                    self.check(root, state, quality, readback, click)
+
+    def test_check_refuses_complete_quality_with_blocking_limitation(self):
+        root, state, quality, readback, click, *_ = self.fixture()
+        data = json.loads(quality.read_text(encoding="utf-8"))
+        data["unverified_limitations"] = ["未完成全部真实场景，不能进入 complete"]
+        quality.write_text(json.dumps(data), encoding="utf-8")
+        state_data = json.loads(state.read_text(encoding="utf-8"))
+        state_data["observations"]["acceptance_quality"] = release_state.reference(quality)
+        state.write_text(json.dumps(state_data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "not complete"):
+            self.check(root, state, quality, readback, click)
+
+    def test_check_refuses_plain_incomplete_post_release(self):
+        root, state, quality, readback, click, evidence, index = self.fixture()
+        evidence.write_text(json.dumps({"version": "1.4.121", "archive_label": None,
+                                        "status": "incomplete"}), encoding="utf-8")
+        data = json.loads(index.read_text(encoding="utf-8"))
+        for entry in data["files"]:
+            if entry["to"].endswith("post_release.json"):
+                entry["sha256"] = hashlib.sha256(evidence.read_bytes()).hexdigest()
+        index.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "lacks retrospective boundary"):
+            self.check(root, state, quality, readback, click)
+
+    def test_check_covers_state_binding_and_archive_semantic_rejections(self):
+        root, state, quality, readback, click, evidence, index = self.fixture()
+
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "not bound"):
+            release_closeout._bound_reference({}, quality, "complete quality")  # discipline-ok(R5): 私有绑定校验必须直测伪造引用拒绝路径
+
+        valid_state = json.loads(state.read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "frozen release identity"):
+            release_closeout._complete_state_binding(  # discipline-ok(R5): 私有冻结身份防线必须直接验证缺失 anchor 的拒绝路径
+                {**valid_state, "anchor_id": ""}, quality, readback, click)
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "frozen candidate identity"):
+            release_closeout._complete_state_binding(  # discipline-ok(R5): 私有候选身份防线必须直接验证缺失 candidate identity 的拒绝路径
+                {**valid_state, "candidate_identity": {}}, quality, readback, click)
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "acceptance observations"):
+            release_closeout._complete_state_binding(  # discipline-ok(R5): 私有观察证据防线必须直接验证缺失 acceptance observations 的拒绝路径
+                {**valid_state, "observations": None}, quality, readback, click)
+
+        archive_quality = root / "outputs/release-candidates/v1.4.121/quality-v1.4.121-complete.json"
+        archive_quality.write_text(json.dumps({"release_qualification": {"stage": "complete"}}), encoding="utf-8")
+        data = json.loads(index.read_text(encoding="utf-8"))
+        for entry in data["files"]:
+            path = root / entry["to"]
+            entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        index.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "complete frozen qualification"):
+            self.check(root, state, quality, readback, click)
+
+        archive_quality.write_text(json.dumps({"status": "release_candidate",
+                                               "release_qualification": {"stage": "complete"}}), encoding="utf-8")
+        evidence.write_text(json.dumps({"version": "1.4.121", "archive_label": None,
+                                        "status": "unexpected"}), encoding="utf-8")
+        for entry in data["files"]:
+            path = root / entry["to"]
+            entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        index.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "invalid status"):
+            self.check(root, state, quality, readback, click)
+
+    def test_check_refuses_complete_status_with_retrospective_evidence_kind(self):
+        root, state, quality, readback, click, evidence, index = self.fixture()
+        evidence.write_text(json.dumps({"version": "1.4.121", "archive_label": None,
+                                        "status": "complete",
+                                        "evidence_kind": "retrospective_readback_not_execution_receipt"}), encoding="utf-8")
+        data = json.loads(index.read_text(encoding="utf-8"))
+        for entry in data["files"]:
+            if entry["to"].endswith("post_release.json"):
+                entry["sha256"] = hashlib.sha256(evidence.read_bytes()).hexdigest()
+        index.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "retrospective"):
             self.check(root, state, quality, readback, click)
 
     def test_check_remote_refuses_lookup_failures_missing_refs_and_drift(self):

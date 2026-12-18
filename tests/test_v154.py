@@ -16,7 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sf_config
-from sf_constants import APP_VERSION, VERSION_TEXT, BG_MODE_DEFAULT, DEFAULT_STOCK, MIN_H
+from sf_constants import BG_MODE_DEFAULT, DEFAULT_STOCK, MIN_H
 
 
 

@@ -11,7 +11,6 @@
 命令时它会不会失败"，在进程内调函数就丢掉了它作为发版链一环的真实行为。
 """
 import json
-import os
 import pathlib
 import subprocess
 import sys

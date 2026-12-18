@@ -121,7 +121,7 @@ class TestStretchFloor(_WinCase):
         """前置：下沿 8px 内按下必须进入拉伸模式，否则后面几条测的就不是这条路。"""
         win = self.make_win()
         self._enter_expand_anim(win)
-        glob = self._press_bottom_edge(win)
+        self._press_bottom_edge(win)
         self.assertTrue(win._resizing,  # discipline-ok(R5): 手势模式是内部状态，没有公开读取口
                         "按下下沿没进拉伸模式，用例前提不成立")
 

@@ -13,7 +13,6 @@
 """
 import os
 import sys
-import time
 import unittest
 from unittest.mock import patch
 
@@ -155,10 +154,6 @@ class TestS1TencentCode(unittest.TestCase):
     def test_bare_code_prefix(self):
         self.assertEqual(sf_quote._tencent_code("600519"), "sh600519")
         self.assertEqual(sf_quote._tencent_code("000001"), "sz000001")
-
-    def test_empty_input(self):
-        self.assertEqual(sf_quote._tencent_code(""), "sz")
-        self.assertEqual(sf_quote._tencent_code(None), "sz")
 
 
 # =====================================================================

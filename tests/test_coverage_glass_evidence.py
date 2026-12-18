@@ -20,7 +20,6 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

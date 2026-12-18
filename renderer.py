@@ -157,7 +157,9 @@ def _bottom_layout(width, row1, row2, fm, fm_bold,
         # 全部紧凑左对齐：每行从 pad_x 开始逐段排布，段间 gap 间距。
         # 不做右对齐/两端锚定——用户要求底部数据整体靠左。
         x = pad_x
-        right_limit = w - pad_x
+        # 右缘收到窗口边。英文标签比两三个汉字宽，再扣一次左边距会把
+        # 已经画在窗口里面的最高价整段丢掉。
+        right_limit = w
         for s in segs:
             s["x"] = x
             s["fits"] = (x + s["seg_w"]) <= right_limit
@@ -267,8 +269,10 @@ def price_pct_layout(width, measure, pct_w,
     badge_x = None
     if badge_w and show_pct:
         badge_x = pct_x
-        # 极端情况：徽标比涨跌幅区域还宽时丢弃
-        if badge_x + badge_w > pct_x + pct_avail:
+        # 英文「Limit down」比涨跌幅那一列宽。能留在窗口内就左移，不把方向色整块丢掉。
+        if badge_x + badge_w > right_limit:
+            badge_x = right_limit - badge_w
+        if badge_x < price_x:
             badge_x = None
 
     return {

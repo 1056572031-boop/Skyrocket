@@ -21,7 +21,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sf_glass
 from sf_glass import glass_mask_update_plan
-from sf_constants import APP_VERSION
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLASS_SRC = os.path.join(REPO, "sf_glass.py")

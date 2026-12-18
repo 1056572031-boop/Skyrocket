@@ -476,7 +476,7 @@ function retentionUntil(receivedAt) {
 }
 
 export function retentionNegotiated(request) {
-  return request.headers.get('X-Skyrocket-Retention') === 'auto-delete-v1';
+  return request.headers.get('X-Skyrocket-Retention') === AUTO_RETENTION_CAPABILITY;
 }
 
 function intentNames(envelope) {

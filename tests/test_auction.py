@@ -98,7 +98,7 @@ class TestAuction(SFCase):
                 render.RenderMixin._paint_market_status(host, painter, image.width(), "贵州茅台")  # discipline-ok(R5): 直调绘制入口避免 paintEvent 吞异常，断言实际画出的文字
         finally:
             painter.end()
-        self.assertEqual([text for _, text in drawn], ["集合竞价"])
+        self.assertEqual([text for _, text in drawn], ["Call auction"])
         self.assertTrue(all(image.rect().contains(rect.toRect()) for rect, _ in drawn))
         self.assertTrue(any(image.pixelColor(x, y).alpha() for x in range(image.width())
                             for y in range(image.height())))

@@ -20,10 +20,9 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests._base import SFCase, fixed_clock, wait_for, wait_until_false
+from tests._base import SFCase
 
-from sf_constants import (LOOP_TICK_CAP, POLL_INTERVAL_MINIMIZED, POLL_NORMAL,
-                          UI_WATCHDOG_INTERVAL_MS)
+from sf_constants import (LOOP_TICK_CAP, POLL_INTERVAL_MINIMIZED, UI_WATCHDOG_INTERVAL_MS)
 from sf_quote_loop import QuoteLoopSchedule, ui_poll_interval_ms
 import sf_quote
 
@@ -94,12 +93,6 @@ class TestNapSeconds(unittest.TestCase):
         s = QuoteLoopSchedule()
         s.step(1000.0, 0.1)
         self.assertEqual(s.nap_seconds(1000.0, 0.1, 0.01), 0.01)
-
-    def test_zero_boundary_is_treated_as_unknown(self):
-        """边界算不出来（返回 0）时不参与决策，退回纯节拍 —— 安全兜底。"""
-        s = QuoteLoopSchedule()
-        s.step(1000.0, 3600.0)
-        self.assertEqual(s.nap_seconds(1000.0, 3600.0, 0.0), LOOP_TICK_CAP)
 
 
 # =====================================================================

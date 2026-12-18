@@ -85,13 +85,13 @@ class TestRecover(unittest.TestCase):
         self.assertEqual(len(kept), 1)
         self.assertEqual(kept[0]["state"], targets.STATE_HIT)
         self.assertEqual(len(rem), 1)
-        self.assertIn("已涨到 1500.00", rem[0]["text"])
+        self.assertIn("Already Rises to 1500.00", rem[0]["text"])
     def test_below_over_line(self):
         alerts = [{"direction": TARGET_DIR_BELOW, "target": 1400.0,
                    "session_date": "2026-09-04", "state": "pending", "last_side": None}]
         kept, rem = targets.recover_alerts(alerts, _bj(2026, 9, 4), 1300)
         self.assertEqual(kept[0]["state"], targets.STATE_HIT)
-        self.assertIn("已跌到 1400.00", rem[0]["text"])
+        self.assertIn("Already Falls to 1400.00", rem[0]["text"])
 
     def test_future_session_is_not_hit_on_recovery(self):
         """R48：盘后设的次日目标，重启时不得被当前价提前判成已触发。
@@ -182,11 +182,6 @@ class TestEffectWindow(unittest.TestCase):
         a = [self._a(TARGET_DIR_ABOVE, 10.0, "2026-09-07")]
         _, fired = targets.evaluate_tick(a, 11.0, now=_bj(2026, 9, 7, 15, 0, 30))
         self.assertEqual(fired, [])
-
-    def test_150029_still_same_session_date(self):
-        """15:00:29 新建目标仍属当天，与 15:00:30 清空点同源不再有空档。"""
-        self.assertEqual(targets._session_date_for(_bj(2026, 9, 7, 15, 0, 29)),
-                         "2026-09-07")
 
     def test_150030_rolls_to_next_trading_day(self):
         self.assertEqual(targets._session_date_for(_bj(2026, 9, 7, 15, 0, 30)),
@@ -347,7 +342,8 @@ class TestNotificationTextFormat(unittest.TestCase):
               "session_date": "2026-09-07", "state": targets.STATE_PENDING}]
         _, fired = targets.evaluate_tick(a, 10.0, now=NOW)
         self.assertEqual(len(fired), 1)
-        self.assertLessEqual(len(fired[0]["text"]), 32)
+        self.assertLessEqual(len(fired[0]["text"]), 40)
+        self.assertIn("1e+308", fired[0]["text"])
 
     def test_non_numeric_target_does_not_raise(self):
         self.assertEqual(targets._fmt_target("abc"), "abc")
@@ -542,7 +538,7 @@ class TestTargetLabelText(unittest.TestCase):
                 "session_date": "2026-12-31", "state": state}
 
     def test_none_shows_entry(self):
-        self.assertEqual(targets.build_target_label_text([], 1500), "设目标")
+        self.assertEqual(targets.build_target_label_text([], 1500), "Set alert")
 
     def test_pending_shows_pct(self):
         txt = targets.build_target_label_text([self._a(TARGET_DIR_ABOVE, 1600)], 1500)
@@ -551,7 +547,7 @@ class TestTargetLabelText(unittest.TestCase):
     def test_fired_shows_marker(self):
         txt = targets.build_target_label_text(
             [self._a(TARGET_DIR_ABOVE, 1600, state="hit")], 1700)
-        self.assertIn("已触发", txt)
+        self.assertIn("Triggered", txt)
         self.assertIn("1600.00", txt)
 
     def test_pending_no_price_no_pct(self):

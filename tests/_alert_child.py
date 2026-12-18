@@ -48,7 +48,8 @@ def _titles(alert):
 def run_show_and_click():
     import sf_update
 
-    notes = sf_update.numbered_notes_for_display("修复闪退；加快刷新。保留设置。补齐检查。", "9.9.9")
+    notes = sf_update.numbered_notes_for_display(
+        "1. 修复闪退。\n2. 加快刷新。\n3. 保留设置。\n4. 补齐检查。", "9.9.9")
     got = []
     handle = s.show_alert(title="软件更新", text="发现新版本 v9.9.9。",
                           message="发现新版本 v9.9.9。", info=notes,
@@ -126,7 +127,6 @@ def run_programmatic_close():
 
 def run_missing_button_title():
     """极端情况：按钮标题取不到时，弹窗自己收口但绝不把异常冲穿事件循环。"""
-    import objc
 
     class _BrokenButton:
         def title(self):
@@ -166,7 +166,7 @@ def run_progress():
     _marker("subtext", str(alert.informativeText()))
     _marker("repeat_update", handle.set_progress(37, "37%（9.9 / 26.8 MB）"))
     for button in alert.buttons():
-        if str(button.title()) == "取消":
+        if str(button.title()) == "Cancel":
             button.performClick_(None)
     _marker("result", ",".join(got))
     _marker("visible_after_cancel", handle._window.isVisible())
@@ -175,7 +175,7 @@ def run_progress():
           and not bar.isIndeterminate()
           and abs(bar.doubleValue() - 37.0) < 0.01
           and str(alert.informativeText()) == "37%（9.9 / 26.8 MB）"
-          and got == ["取消"]
+          and got == ["common.cancel"]
           and not handle._window.isVisible()
           and not handle.set_progress(95, "95%"))
     return 0 if ok else 1

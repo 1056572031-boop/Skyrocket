@@ -186,7 +186,7 @@ class TestDownloadReuse(SFCase):
         cache = sf_update_cache.UpdateCache(self.root)
         cache.accept_manifest_timestamp("2026-11-20T00:00:00Z")
         with mock.patch.object(sf_update, "safe_urlopen") as opened:
-            with self.assertRaisesRegex(sf_update.UpdateError, "过期"):
+            with self.assertRaisesRegex(sf_update.UpdateError, "stale"):
                 sf_update.download_update(info(sequence=11, published_at="2026-11-19T00:00:00Z"))
         opened.assert_not_called()
 

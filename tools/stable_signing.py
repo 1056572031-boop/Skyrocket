@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -28,6 +29,19 @@ from sf_constants import BUNDLE_ID  # noqa: E402
 
 POLICY = ROOT / "tools" / "signing_policy.json"
 STATE = Path.home() / "Library/Application Support/SkyrocketBuildSigning"
+
+
+@contextmanager
+def _search_list_lock(state: Path):
+    """Serialize changes to the user keychain search list for one signing directory."""
+    path = state / "search-list.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def run(args: list[str]) -> str:
@@ -129,8 +143,13 @@ def provision(state: Path, policy_path: Path) -> dict:
             stream.write("\n")
         return policy
     finally:
-        # create-keychain can add itself to the user's search list. Do not leave it
-        # there, and preserve any other entries concurrently added by the user.
+        _drop_keychain_from_search_list(state, keychain)
+
+
+def _drop_keychain_from_search_list(state: Path, keychain: Path) -> None:
+    # create-keychain can add itself to the user's search list. Do not leave it
+    # there, and preserve any other entries concurrently added by the user.
+    with _search_list_lock(state):
         try:
             current = shlex.split(run(["/usr/bin/security", "list-keychains", "-d", "user"]))
             wanted = [p for p in current if Path(p) != keychain]
@@ -183,26 +202,27 @@ def _unlock_keychain(password: str, keychain: Path) -> None:
 
 @contextmanager
 def signing_keychain(policy: dict, state: Path):
-    """Expose the pinned keychain only while codesign resolves its private key."""
+    """Expose the pinned keychain while serializing search-list read/modify/write."""
     password = check_material(policy, state)
     keychain = state / "identity.keychain-db"
-    current = shlex.split(run(["/usr/bin/security", "list-keychains", "-d", "user"]))
-    added = not any(Path(path) == keychain for path in current)
-    try:
-        _unlock_keychain(password, keychain)
-        if added:
-            run(["/usr/bin/security", "list-keychains", "-d", "user", "-s", *current,
-                 str(keychain)])
-        yield keychain
-    finally:
+    with _search_list_lock(state):
+        current = shlex.split(run(["/usr/bin/security", "list-keychains", "-d", "user"]))
+        added = not any(Path(path) == keychain for path in current)
         try:
+            _unlock_keychain(password, keychain)
             if added:
-                current = shlex.split(run(["/usr/bin/security", "list-keychains", "-d", "user"]))
-                wanted = [path for path in current if Path(path) != keychain]
-                if current != wanted:
-                    run(["/usr/bin/security", "list-keychains", "-d", "user", "-s", *wanted])
+                run(["/usr/bin/security", "list-keychains", "-d", "user", "-s", *current,
+                     str(keychain)])
+            yield keychain
         finally:
-            run(["/usr/bin/security", "lock-keychain", str(keychain)])
+            try:
+                if added:
+                    current = shlex.split(run(["/usr/bin/security", "list-keychains", "-d", "user"]))
+                    wanted = [path for path in current if Path(path) != keychain]
+                    if current != wanted:
+                        run(["/usr/bin/security", "list-keychains", "-d", "user", "-s", *wanted])
+            finally:
+                run(["/usr/bin/security", "lock-keychain", str(keychain)])
 
 
 def sign(app: Path, policy: dict, state: Path = STATE) -> dict:

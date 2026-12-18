@@ -10,16 +10,15 @@ import time
 import queue
 import threading
 import datetime
-import inspect
 import traceback
 import platform
 import tempfile
 import uuid
-from pathlib import Path
 
 # ---- v1.4.5 启动位置守卫：必须在 PyQt6 之前（旧副本从 /tmp 误启动会在
 # Qt 导入期 SIGSEGV，只留"程序意外退出"弹窗；守卫改为提示后正常退出）----
 from sf_bootstrap import guard_temporary_launch
+from sf_i18n import i18n_text
 from sf_run_session import (PHASE_CLEAN_EXIT, PHASE_UPDATE_HANDOFF,
                              RuntimeSessionLedger, session_path_for_log)
 
@@ -54,7 +53,7 @@ from PyQt6.sip import delete as _sip_delete
 
 # ---- 模块化拆分 sf_ui_render：显式导入（v1.2.22 消除通配符 import*） ----
 from sf_ui_render import (BOTTOM_BASE_HIDDEN, BOTTOM_SECTION_HIDDEN, BTN_CY, BTN_X, CHART_MIN_DRAW_H,
-                          BTN_ICON_Y, BTN_ICON_SZ, CHART_MIN_H, CHART_TOP, RED, GREEN, NUM_FONT,
+                          BTN_ICON_Y, BTN_ICON_SZ, CHART_MIN_H, CHART_TOP, NUM_FONT,
                           Y_PRICE, RenderMixin, bottom_rows, collapsed_height,
                           load_bundled_fonts, warm_font_metrics)
 # v1.2.95 走查：bottom_rows 此前**从未导入** —— 而 _bottom_texts()（1891 行）直接调用它，
@@ -64,6 +63,7 @@ from sf_ui_render import (BOTTOM_BASE_HIDDEN, BOTTOM_SECTION_HIDDEN, BTN_CY, BTN
 # v1.2.43 第2/4项：价格动画局部重绘 —— 脏区计算 + 图表重画判定的纯函数
 from sf_ui_render import price_update_rect, should_draw_chart
 from sf_ui_render import font_diagnostics, paint_diagnostics   # 诊断：渲染降级末态与字体真值
+from sf_ui_render import GREEN, RED
 
 # ---- 模块化拆分 sf_glass：显式导入 ----
 from sf_glass import (GlassMixin, TOOL_WINDOW_LEVEL, active_space_id, install_space_join_filter,
@@ -112,7 +112,6 @@ from sf_window_message_router import WindowMessageRouter
 from sf_update_controller import UpdateController
 from sf_update_flow import UpdateFlowController
 from sf_update_policy import PolicyState
-from sf_update_cache import UpdateCache
 from sf_diagnostics_controller import DiagnosticsExportController
 from sf_window_state import UpdateFlowState
 from sf_window_geometry import keep_on_screen_position
@@ -137,11 +136,11 @@ from sf_network import _NET_MONITOR, _NET_POOL
 # ---- 模块化拆分 sf_config：显式导入 ----
 import sf_config
 from sf_config import load_config, save_config, is_first_install
+from sf_config import _migrate_legacy_config
 # v1.3.45：首屏数据快照（冷启动预填，消除"占位符 → 真实数据"的内容跳变）
 from sf_config import load_last_quote, save_last_quote
 from sf_config import load_face_guard_pref, save_face_guard_pref
 from sf_config import store_prune_report   # v1.4.60（复核 F7）：剪枝现场进诊断包
-from sf_config import _migrate_legacy_config
 
 # ---- 模块化拆分 sf_logging：显式导入（含私有名） ----
 from sf_logging import feature_enabled, feature_snapshot, log_line
@@ -158,35 +157,37 @@ import sf_presence
 import sf_dock_motion
 
 # ---- 模块化拆分 sf_utils：显式导入（含私有名） ----
-from sf_utils import fmt_pct
-from sf_utils import _drop_flash_due
 from sf_utils import market_prefix
 from sf_utils import normalize_code
+# 涨跌幅格式和闪跌判定仍从本模块取，逻辑在 sf_utils，不在这里再写一份。
+from sf_utils import fmt_pct
+from sf_utils import _drop_flash_due
 
 # ---- 模块化拆分 sf_constants：显式导入（含私有名） ----
 from sf_constants import (ANIM_LARGE_MS, ANIM_LARGE_PCT, ANIM_NORMAL_MS, ANIM_TINY_PRICE,
                           APP_DISPLAY_NAME, APP_VERSION, CONFIG_BACKUP_PATH, CONFIG_PATH,
                           # v1.4.41 复核 F2：守卫"采不到画面"的判中断时长与自愈退避。
                           # 从 sf_constants 直取（唯一来源），不绕 sf_presence 转发。
-                          FACE_GUARD_FIRST_FRAME_SEC, FACE_GUARD_MENU_TEXT,
+                          FACE_GUARD_FIRST_FRAME_SEC,
                           FACE_GUARD_RETRY_STALLED_SEC, FACE_GUARD_SCREEN_PROBE_SEC,
                           FACE_GUARD_STALE_SEC,
                           FG_BRIGHT_HEX, FG_DIM, FG_DIM_HEX, ACCENT_BLUE_HEX, MENU_SEPARATOR_HEX,
-                          LAST_QUOTE_PATH, LOG_PATH, MAX_H, MIN_H, W, LOG_ROTATE_KEEP, POLL_DEGRADED,
+                          LAST_QUOTE_PATH, LOG_PATH, MAX_H, MIN_H, W, LOG_ROTATE_KEEP,
                           LOG_MAX_BYTES,
                           POLL_FAIL_TO_DEGRADED, POLL_FAIL_TO_OPEN,
-                          POLL_INTERVAL_DEGRADED, POLL_INTERVAL_MINIMIZED,
-                          POLL_INTERVAL_NORMAL,
+                          POLL_INTERVAL_MINIMIZED,
+                          POLL_DEGRADED, POLL_INTERVAL_DEGRADED, POLL_INTERVAL_NORMAL,
                           POLL_INTERVAL_OFF_MARKET, POLL_NORMAL,
                           RELEASE_STAGE, BUNDLE_ID, LEGACY_BUNDLE_IDS,
                           UI_WATCHDOG_INTERVAL_MS,
-                          BETA_SUFFIX, MENU_VERSION_FONT_PX, MENU_VERSION_LETTER_SPACING_PX,
+                          MENU_VERSION_FONT_PX, MENU_VERSION_LETTER_SPACING_PX,
                           LAST_QUOTE_MIN_WRITE_INTERVAL, UPDATE_INITIAL_DELAY_MS,
                           TEMP_SWEEP_DELAY_MS, STAGING_PRUNE_DELAY_MS,
                           UPDATE_PERIODIC_MS, UPDATE_RESUME_MIN_GAP_SEC,
                           UPDATE_RETRY_FIRST_MS, UPDATE_RETRY_LATER_MS,
-                          BELL_BUBBLE_DWELL_MS, BELL_BUBBLE_HIDE_GRACE_MS,
-                          RELEASE_SEQUENCE, UPDATE_STAGING_DIR)
+                          BELL_BUBBLE_DWELL_MS, BELL_BUBBLE_HIDE_GRACE_MS)
+from sf_constants import RELEASE_SEQUENCE as RELEASE_SEQUENCE
+from sf_constants import UPDATE_STAGING_DIR as UPDATE_STAGING_DIR
 
 # ---- 再导出契约（v1.3.51 显式登记，禁止当死代码删掉）----
 # 下面这批符号在本文件正文里**零使用**，看起来像导入冗余，实际是刻意保留的再导出：
@@ -207,18 +208,15 @@ from sf_constants import (ANIM_LARGE_MS, ANIM_LARGE_PCT, ANIM_NORMAL_MS, ANIM_TI
 
 # ---- 模块化拆分「目标价」功能（v6 Step 4/6/7） ----
 from targets import (evaluate_tick, recover_alerts, expired, drop_expired,
-                     notification_event_expired,
                      bell_bubble_rows,
                      _beijing_now, _clear_dt, STATE_HIT,
                      roll_alerts_to_trading_day)
 from sf_notify import (has_bundle_identity,
                       delivery_stats as _notify_delivery_stats,
-                      deliver as _notify_deliver, last_authorization_answer as _notify_authorization_answer,
-                      request_authorization,
-                       semantic_key, target_notification_title)
+                      deliver as _notify_deliver, request_authorization)
 from sf_calendar import calendar_sync_status, is_trading_day_confirmed, prefetch_months_async
-from sf_config import load_alerts, save_alerts
-from sf_target_lifecycle import TargetLifecycleCoordinator
+from sf_config import load_alerts, save_alerts as save_alerts
+from sf_target_lifecycle import TargetLifecycleCoordinator, commit_target_tick
 from sf_quote_delivery import TargetTickBuffer
 from sf_storage_tasks import SnapshotWriter
 from sf_macos_menu import install_window_actions
@@ -458,351 +456,17 @@ def _install_global_excepthook():
         pass
 
 
-def _ensure_update_controller(owner):
-    """给真实窗口和旧式 fake host 提供同一个更新后台边界。"""
-    controller = getattr(owner, "_update_controller", None)
-    if controller is not None:
-        return controller
-    enqueue = getattr(owner, "_q_put", lambda _message: None)
-    controller = UpdateController(enqueue, _bundle_version)
-    owner._update_controller = controller
-    return controller
+from sf_update_window_port import (
+    _UpdateFlowPort,
+    _action_button,
+    _ensure_update_controller,
+    _localized_notes,
+    route_update_check_result,
+)
+from sf_update_window_port import _UpdateWindowControls as _UpdateWindowControls
+from sf_update_window_port import make_update_flow_port as make_update_flow_port
 
 
-def _call_with_optional_token(method, *args, token=None):
-    """Select legacy signatures before calling; never retry an executed operation."""
-    try:
-        signature = inspect.signature(method)
-    except (TypeError, ValueError):
-        # Unknown callables use the current contract once; failures stay visible.
-        return method(*args, token)
-    try:
-        signature.bind(*args, token)
-    except TypeError:
-        signature.bind(*args)
-        return method(*args)
-    return method(*args, token)
-
-
-class _UpdateWindowControls:
-    """Narrow lifecycle controls that the update flow needs from its window."""
-
-    def __init__(self, target):
-        self._target = target
-
-    def controller(self):
-        return self._target.update_controller()
-
-    def download_started(self, cancel_event, prompt_when_ready, show_progress, token=None):
-        return _call_with_optional_token(self._target.begin_update_download,
-                                         cancel_event, prompt_when_ready, show_progress, token=token)
-
-    def download_finished(self, update, archive, error, record, token=None):
-        return _call_with_optional_token(self._target.finish_update_download,
-                                         update, archive, error, record, token=token)
-
-    def finish_update_check(self, manual):
-        return self._target.finish_update_check(manual, consume_abort=True)
-
-    def record_download(self, details):
-        return self._target.record_update_download(details)
-
-    def dispose_dialog(self, dialog):
-        return self._target.dispose_update_dialog(dialog)
-
-    def current_prompt_dialog(self):
-        return self._target.current_update_prompt_dialog()
-
-    def anchor_dialog(self):
-        return self._target.anchor_update_dialog_screen()
-
-    def set_prompt_dialog(self, dialog):
-        return self._target.set_update_prompt_dialog(dialog)
-
-    def queue(self, item):
-        return self._target.queue_update_message(item)
-
-    def show_message(self, title, body):
-        return self._target._show_update_message(title, body)
-
-    def show_checking(self):
-        return self._target.show_checking_dialog()
-
-    def install(self, update, archive):
-        return self._target.install_update(update, archive)
-
-    def quit(self):
-        return self._target.quit()
-
-
-class _UpdateFlowPort:
-    """把真实窗口的生命周期/UI动作装配到强制更新流程。"""
-
-    def __init__(self, owner):
-        self._owner = owner
-        self._controls = _UpdateWindowControls(owner)
-        self._controller = self._controls.controller()
-        try:
-            self._cache: UpdateCache | None = UpdateCache(Path(UPDATE_STAGING_DIR))
-        except Exception as exc:
-            self._cache = None
-            log_swallow("stock_float_window.update_cache_init", exc)
-        self._flow = UpdateFlowController(port=self, cache=self._cache,
-                                           log=lambda *args: log_line(*args),
-                                           swallow=lambda *args: log_swallow(*args))
-        self._cancel_event = None
-        self._check_token = None
-        self._manifest_retry_scheduled = False
-        self._manifest_retry_attempts = 0
-        self._stopped = False
-        self._prompt_token = None
-
-    def invalidate_prompt(self):
-        self._prompt_token = None
-
-    @property
-    def flow(self):
-        return self._flow
-
-    @property
-    def cache(self):
-        return self._cache
-
-
-    def accept_legacy_manifest(self, update):
-        """在缓存锁下拒绝已经迁移到现代协议后的旧清单。"""
-        if self._cache is None:
-            raise RuntimeError("更新缓存不可用，无法验证协议降级")
-        with self._cache.write_lock():
-            return self._cache.accept_manifest_identity(update)
-
-    def finish_update_check(self, manual):
-        return self._controls.finish_update_check(manual)
-
-    def handle_modern_check_result(self, update, manual, *, aborted=False):
-        manual = self.finish_update_check(manual)
-        _UPDATE_FLOW.record_checked(self._owner, manual, update, None)
-        if aborted:
-            return False
-        return self._flow.on_manifest_verified(update, automatic=not manual)
-
-    def get_local_version(self):
-        return _bundle_version()
-
-    def get_local_sequence(self):
-        try:
-            import plistlib
-            plist = os.path.abspath(os.path.join(os.path.dirname(sys.executable), '..', 'Info.plist'))
-            if os.path.exists(plist):
-                with open(plist, 'rb') as f:
-                    sequence = plistlib.load(f).get('SkyrocketReleaseSequence')
-                if type(sequence) is int and sequence > 0:
-                    return sequence
-        except Exception:
-            pass
-        return RELEASE_SEQUENCE
-
-    def start_download(self, update, *, prompt_when_ready, show_progress, token=None):
-        self._cancel_event = threading.Event()
-        cancel_event = self._cancel_event
-        try:
-            self._controls.download_started(
-                cancel_event, prompt_when_ready, show_progress, token)
-            started = _call_with_optional_token(self._controller.download, update, cancel_event, token=token)
-            if started is False:
-                raise RuntimeError("更新下载未能启动")
-        except Exception as exc:
-            cancel_event.set()
-            if token is not None:
-                try:
-                    self._controller.cancel_download(update, token=token)
-                except Exception as cleanup_exc:
-                    log_swallow("stock_float_window.update_start_cancel", cleanup_exc)
-                try:
-                    self._controls.download_finished(update, None, exc, self._record_download, token)
-                except Exception as cleanup_exc:
-                    log_swallow("stock_float_window.update_start_cleanup", cleanup_exc)
-            if self._cancel_event is cancel_event:
-                self._cancel_event = None
-            raise
-
-    def on_download_finished(self, update, archive, error, token=None):
-        current = self._flow.accepts_download_terminal(update, token)
-        try:
-            self._controls.download_finished(update, archive, error, self._record_download, token)
-        except Exception as exc:
-            log_swallow("stock_float_window.update_terminal_cleanup", exc)
-        if not current:
-            return False
-        return self._flow.on_download_finished(update, archive, error, token)
-
-    def _record_download(self, update, archive, error, background):
-        try:
-            import sf_update
-            cancelled = isinstance(error, sf_update.UpdateCancelled)
-            fatal = isinstance(error, sf_update.UpdateFatal)
-        except Exception as exc:
-            cancelled = fatal = False
-            log_swallow("stock_float_window.update_download_classify", exc)
-        try:
-            self._controls.record_download({
-                "outcome": ("ok" if error is None else
-                            ("cancelled" if cancelled else "failed")),
-                "fatal": bool(fatal),
-                "error_type": type(error).__name__ if error is not None else "",
-                "error": str(error)[:200] if error is not None else "",
-                "version": str(getattr(update, "version", "") or ""),
-                "silent": bool(background),
-                "at": time.time(),
-            })
-        except Exception as exc:
-            log_swallow("stock_float_window.update_last_download", exc)
-
-    def cancel_download(self, update=None, *, token=None):
-        return self._controller.cancel_download(update, token=token)
-
-    def stop(self):
-        self._stopped = True
-        self.invalidate_prompt()
-        self._flow.cancel_download()
-        self._controller.stop()
-
-    def prompt_update(self, update, *, kind, generation=None, identity=None):
-        if kind in ("force_pending", "force_ready"):
-            self._show_forced_prompt(update, kind, generation=generation, identity=identity)
-        else:
-            self._show_ported_update_prompt(update, kind, generation=generation, identity=identity)
-
-    def _show_ported_update_prompt(self, update, kind, *, generation=None, identity=None):
-        import sf_system_alert
-        import sf_update
-        self._controls.dispose_dialog(self._controls.current_prompt_dialog())
-        prompt_token = object()
-        self._prompt_token = prompt_token
-        notes = sf_update.numbered_notes_for_display(update.notes, update.version)
-        ready = kind == "ready"
-        rollback = kind == "rollback"
-        buttons = (("暂不更新", "更新并重启应用") if ready else
-                   (("暂不回退", "回退到此版本") if rollback else ("暂不更新", "立即更新")))
-        headline = (("可回退到%s版本 v%s。" % (" Beta " if getattr(update, "stage", "stable") == "beta" else "", update.version))
-                    if rollback else sf_update.offer_headline(update.version, getattr(update, "stage", "stable")))
-        self._controls.anchor_dialog()
-        dialog = sf_system_alert.show_alert(
-            title="软件更新", text="%s\n\n%s" % (headline, notes),
-            message=headline, info=notes,
-            buttons=buttons, default=buttons[1], cancel=buttons[0],
-            icon_path=sf_system_alert.bundled_icon_path(),
-            on_result=lambda button: self._controls.queue(
-                ("update_prompt_answer", (button, generation, identity, prompt_token))))
-        self._controls.set_prompt_dialog(dialog)
-
-
-    def schedule_manifest_retry(self):
-        if not self._manifest_retry_scheduled and not self._stopped and not getattr(self._owner, "_quitting", False):
-            if self._manifest_retry_attempts >= 10:
-                self._controls.show_message("检查更新失败", "更新缓存正忙，请稍后重新检查。")
-                return
-            self._manifest_retry_attempts += 1
-            self._manifest_retry_scheduled = True
-            QTimer.singleShot(1000, self._retry_pending_manifest)
-
-    def _retry_pending_manifest(self):
-        self._manifest_retry_scheduled = False
-        if not self._stopped and not getattr(self._owner, "_quitting", False):
-            result = self._flow.retry_pending_manifest()
-            if result is not None:
-                self._manifest_retry_attempts = 0
-
-    def show_download_progress(self):
-        self._flow.progress_revealed()
-        self._owner.show_background_download_progress()
-
-    def show_update_message(self, title, body):
-        self._controls.show_message(title, body)
-
-    def install_update(self, update, archive):
-        return self._controls.install(update, archive)
-
-    def accepts_check(self, token):
-        return self._check_token is None or token is self._check_token
-
-    def accepts_progress(self, token):
-        active = self._flow.download_token
-        if active is None:
-            cancel = getattr(self._owner, "_update_cancel", None)
-            if cancel is not None and cancel.is_set():
-                return False
-            active = getattr(self._owner, "_update_download_token", None)
-        return token is active
-
-    def request_check(self, manual, token=None):
-        if manual:
-            self._manifest_retry_attempts = 0
-        self._check_token = token if token is not None else object()
-        _call_with_optional_token(self._controller.check, manual, token=self._check_token)
-
-    def _show_forced_prompt(self, update, kind, *, generation=None, identity=None):
-        import sf_system_alert
-        import sf_update
-        self._controls.dispose_dialog(self._controls.current_prompt_dialog())
-        prompt_token = object()
-        self._prompt_token = prompt_token
-        notes = sf_update.numbered_notes_for_display(update.notes, update.version)
-        if kind == "force_pending":
-            buttons = ("开始下载", "退出程序")
-            default = "开始下载"
-        else:
-            buttons = ("更新并重启应用", "退出程序")
-            default = "更新并重启应用"
-        self._controls.anchor_dialog()
-        label = "Beta 版本" if getattr(update, "stage", "stable") == "beta" else "版本"
-        headline = "必须更新到%s v%s 才能继续使用。" % (label, update.version)
-        dialog = sf_system_alert.show_alert(
-            title="软件更新", text="%s\n\n%s" % (headline, notes),
-            message=headline,
-            info=notes, buttons=buttons, default=default,
-            icon_path=sf_system_alert.bundled_icon_path(),
-            dismissible=False,
-            on_result=lambda button: self._controls.queue(
-                ("update_prompt_answer", (button, generation, identity, prompt_token))))
-        self._controls.set_prompt_dialog(dialog)
-
-    def handle_prompt_answer(self, answer):
-        generation = identity = None
-        if isinstance(answer, tuple):
-            if len(answer) == 4:
-                button, generation, identity, token = answer
-                if token is not getattr(self, "_prompt_token", None) or token is None:
-                    return False
-                self.invalidate_prompt()
-            elif len(answer) == 3:
-                button, generation, identity = answer
-            else:
-                return False
-        else:
-            button = answer
-        if getattr(self, "_stopped", False) or getattr(getattr(self, "_owner", None), "_quitting", False) is True:
-            return False
-        if (generation is not None and generation != self._flow.generation) or (
-                identity is not None and not self._flow.is_current(identity=identity,
-                                                                   generation=generation)):
-            return False
-        if button == "退出程序":
-            self._controls.quit()
-            return True
-        if button in ("立即更新", "回退到此版本", "更新并重启应用"):
-            if button in ("立即更新", "回退到此版本"):
-                return self._flow.start_download(prompt_when_ready=True, show_progress=True)
-            return self._flow.install_ready()
-        if button == "开始下载":
-            return self._flow.handle_force_action("开始下载", identity=identity,
-                                                 generation=generation)
-        return False
-
-
-def make_update_flow_port(owner):
-    """公开装配入口，供主窗口和离屏契约测试共用。"""
-    return _UpdateFlowPort(owner)
 
 
 class _WindowFaceGuardPort(FaceGuardPort):
@@ -1167,6 +831,10 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
     def running(self, value):
         _lazy_attr(self, "_lifecycle_controller", WindowLifecycleController).running = bool(value)
 
+    def is_quitting(self):
+        """窗口是否正在退出。更新重试只问这一句。"""
+        return bool(self._quitting)
+
     @property
     def _quitting(self):
         return _lazy_attr(self, "_lifecycle_controller", WindowLifecycleController).quitting
@@ -1414,6 +1082,15 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
 
     def __init__(self):
         super().__init__()
+        import sf_i18n
+        self.i18n, self._i18n_selection = sf_i18n.startup_context()
+        try:
+            selection = self._i18n_selection
+            log_line("i18n language=%s decision=%s raw=%s valid=%s truncated=%s" % (
+                selection.language_id, selection.decision_code, selection.raw_count,
+                selection.valid_count, selection.input_truncated), "INFO")
+        except Exception as exc:
+            log_swallow("stock_float_window.i18n", exc)
         self._tool_windows = ToolWindowManager()
         self._lifecycle_controller = WindowLifecycleController()
         self._lifecycle_state = self._lifecycle_controller.state
@@ -1468,6 +1145,7 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         self._target_notification_owner = uuid.uuid4().hex
         self._target_notification_acks = set()
         self._target_notification_denied_since: dict[str, float] = {}
+        self._target_notification_retry_not_before: dict[str, float] = {}
         self._target_read_busy_since: float | None = None
         self._target_notification_uncertain: list[dict] = []
         self._target_startup_retry = None
@@ -2572,6 +2250,11 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         # self._ctx_menu，被覆盖的那个从此无人引用、也无人销毁 —— 先就地销毁。
         self._on_ctx_menu_closed()
         m = QMenu(self)
+        from PyQt6.QtGui import QFont
+        from sf_ui_render import apply_cjk_locale, cjk_ui_font
+        apply_cjk_locale(self)
+        menu_family = cjk_ui_font(self)
+        m.setFont(QFont(menu_family, 13))
         m.setStyleSheet("""
 QMenu {
     background-color: rgba(38, 43, 58, 0.97);
@@ -2580,6 +2263,7 @@ QMenu {
     padding: 6px;
     color: @FG_BRIGHT@;
     font-size: 13px;
+    font-family: '@FONT@';
 }
 QMenu::item {
     padding: 7px 26px 7px 12px;
@@ -2620,7 +2304,8 @@ QMenu::separator {
 """.replace("@FG_DIM@", FG_DIM_HEX)
         .replace("@FG_BRIGHT@", FG_BRIGHT_HEX)
         .replace("@ACCENT@", ACCENT_BLUE_HEX)
-        .replace("@MENU_SEP@", MENU_SEPARATOR_HEX))
+        .replace("@MENU_SEP@", MENU_SEPARATOR_HEX)
+        .replace("@FONT@", menu_family))
         # v1.4.60（复核 F6）：禁用项的颜色原先手写 #6b7280 —— 那正是本轮判定不达 AA
         # 而被提亮掉的旧值，菜单里"点不动的那几行"因此还是难读。现在样式表里不许
         # 再出现裸 hex，次要文字灰只有一个来源 sf_constants.FG_DIM_HEX。
@@ -2636,14 +2321,14 @@ QMenu::separator {
         #   口径 `_face_guard_switch_on()`，且与勾号挂在同一个 300ms 刷新回调上 ——
         #   "显示"与"点下去会切成什么"不许各说各话。
         #   取不到图（无 QtSvg）时不放图标，那一行自动退回"无图标 + 勾号"的老形状。
-        _set_menu_icon(m.addAction("刷新行情", self._force_fetch), "refresh", tag="refresh")
+        _set_menu_icon(m.addAction(i18n_text(self, 'menu.refresh_quote'), self._force_fetch), "refresh", tag="refresh")
         # ---- v1.4.40 人脸在场守卫 ----
         # 用 triggered 而非 toggled：toggled 在 setChecked（初始化菜单）时也会发，
         # 于是"每次打开菜单"都会被当成一次用户操作，反过来又写一遍配置。
         # 目标状态取当前显示口径的反值，不读 act.isChecked() —— 后者取决于
         # Qt 先发 triggered 还是先翻勾选，顺序一变就是"菜单动了但功能没动"。
         if feature_enabled("face_guard"):
-            _g = m.addAction(FACE_GUARD_MENU_TEXT)
+            _g = m.addAction(self._face_guard_menu_label())
             if _g is not None:
                 _g.setCheckable(True)
                 _g.setData("face_guard")
@@ -2657,7 +2342,7 @@ QMenu::separator {
                 # v1.4.52 起首次开启的那次说明框也撤了（用户看图要求「永不出现」）。
                 _on = self._face_guard_switch_on()
                 if not _on and self._face_guard_menu_disable_target():
-                    _g.setText(FACE_GUARD_MENU_TEXT + "（启动失败，点此关闭）")
+                    _g.setText(self._face_guard_menu_label(failed=True))
                 _g.setChecked(_on)
                 _set_menu_icon(_g, "eye_open" if _on else "eye_closed")
                 _g.triggered.connect(
@@ -2676,13 +2361,13 @@ QMenu::separator {
         update_state = getattr(getattr(self, "_update_port", None), "_flow", None)
         update_state = getattr(update_state, "state", None)
         if update_state is PolicyState.FORCE_PENDING:
-            update_label = "开始下载"
-            update_action = lambda: self._handle_update_prompt_answer("开始下载")
+            update_label = i18n_text(self, "update.start_download")
+            update_action = lambda: self._handle_update_prompt_answer("update.download")
         elif update_state is PolicyState.FORCE_READY:
-            update_label = "更新并重启应用"
-            update_action = lambda: self._handle_update_prompt_answer("更新并重启应用")
+            update_label = i18n_text(self, "update.restart")
+            update_action = lambda: self._handle_update_prompt_answer("update.restart")
         else:
-            update_label = "检查更新"
+            update_label = i18n_text(self, "menu.check_update")
             update_action = lambda: self._check_updates_background(manual=True)
         _set_menu_icon(m.addAction(update_label, update_action), "update", tag="update")
         # v1.4.51：这里**不再放**那行灰字（"自动检查：启动后 15 秒，之后每 6 小时…"）。
@@ -2693,20 +2378,22 @@ QMenu::separator {
         # v1.4.69：文案由「导出诊断信息」改为「导出诊断包」（用户看图要求）——
         # 与它落到桌面上的文件名 `Skyrocket-诊断-<时间戳>.zip`、以及各处对外材料
         # 说的"诊断包"对齐，不再一个叫法两个名字。
-        _set_menu_icon(m.addAction("导出诊断包",
+        _set_menu_icon(m.addAction(i18n_text(self, 'menu.export_diagnostics'),
                                   lambda: self._export_diagnostics(background=True)), "diag", tag="diagnostics")
         # The menu must finish closing before feedback capture creates another
         # top-level window. Creating it inside QMenu's mouse handler can lose
         # the first click while the native menu backend is being torn down.
-        _set_menu_icon(m.addAction("反馈问题", self._queue_feedback_open), "diag", tag="feedback")
+        _set_menu_icon(m.addAction(i18n_text(self, 'menu.feedback'), self._queue_feedback_open), "diag", tag="feedback")
         m.addSeparator()
         # 版本号：灰色禁用项（不可点击），从打包后 .app 的 Info.plist 读取，
         # 开发态（无 Info.plist）回退 sf_constants.APP_VERSION。
         # 发版标签（单 feed 可见标识）：Beta 版在版本号后加 " Beta"，稳定版裸版本号。
         # 后缀字串走 sf_constants.BETA_SUFFIX（2026-10-12 收口）：这条规则此前在这里和
         # VERSION_LABEL 各写一份，转正式时漏改一处，菜单就会继续说 Beta。
-        _v = m.addAction("v" + _bundle_version()      # v1.4.53：去掉「版本」两个字（用户看图要求）
-                         + (BETA_SUFFIX if RELEASE_STAGE == "beta" else ""))
+        _beta = ""
+        if RELEASE_STAGE == "beta":
+            _beta = " " + i18n_text(self, "update.beta_label")
+        _v = m.addAction("v" + _bundle_version() + _beta)
         _v.setEnabled(False)
         _v.setData("version")
         # 2026-10-23（用户看图选定）：版本号改用股价同款数字字体 D-DIN，常规 14px、字距 +0.6。
@@ -2766,7 +2453,7 @@ QMenu::separator {
             except Exception as exc:
                 log_line("feedback capture failed: %s" % type(exc).__name__, "ERROR")
                 QToolTip.showText(self.mapToGlobal(QPoint(self.width() // 2, 10)),
-                                  "诊断采集失败，未上传。请使用“导出诊断包”。", self)
+                                  i18n_text(self, 'diagnostic.capture_failed_use_export'), self)
                 sf_menu_trace.feedback_finish(attempt, "capture_failed", error=type(exc).__name__)
                 return
         # 居中在屏幕上而不是父窗口上（Qt 默认居中父窗口，而父窗口是屏幕一角的小卡片）。
@@ -2795,15 +2482,15 @@ QMenu::separator {
             return
         if result["status"] == "rolled_back":
             self._show_update_message(
-                "更新未完成", "更新未完成，已自动保留原版本。",
-                "当前版本可以继续正常使用。")
+                i18n_text(self, 'update.incomplete_title'), i18n_text(self, 'update.kept_previous'),
+                i18n_text(self, 'update.current_still_usable'))
         elif result["status"] == "rollback_failed":
             self._show_update_message(
-                "更新需要处理", "更新未完成，且自动恢复原版本失败。",
-                "请在“应用程序”中确认「Skyrocket」是否仍可打开。")
+                i18n_text(self, 'update.needs_attention'), i18n_text(self, 'update.restore_failed'),
+                i18n_text(self, 'update.confirm_app_opens', app_name="Skyrocket"))
         else:
             self._show_update_message(
-                "更新未完成", "更新未完成，当前版本未受影响。")
+                i18n_text(self, 'update.incomplete_title'), i18n_text(self, 'update.current_unchanged_long'))
 
     def _prune_update_staging(self):
         """把 updates/ 里没人认领的下载残留挪走（一律 mv，一个文件都不删）。
@@ -2957,8 +2644,10 @@ QMenu::separator {
         token = object()
         self._update_check_dialog_token = token
         self._update_check_dialog = sf_system_alert.show_alert(
-            title="软件更新", text="正在检查更新，请稍候…",
-            buttons=("取消",), default="取消", cancel="取消",
+            title=i18n_text(self, 'update.title'), text=i18n_text(self, 'update.checking'),
+            buttons=(("common.cancel", i18n_text(self, 'common.cancel')),),
+            default=("common.cancel", i18n_text(self, 'common.cancel')),
+            cancel=("common.cancel", i18n_text(self, 'common.cancel')),
             icon_path=sf_system_alert.bundled_icon_path(),
             on_result=lambda button: self._q_put(("update_check_cancel", (button, token))))
 
@@ -2970,10 +2659,25 @@ QMenu::separator {
             if token is not getattr(self, "_update_check_dialog_token", None):
                 return
         self._dispose_update_dialog(getattr(self, "_update_check_dialog", None))
-        if button == "取消":
+        if button == "common.cancel":
             self._update_manual_wait = False
             self._update_check_aborted = True
             log_line("update check cancelled by user")
+
+    def show_update_message(self, title, text, detail=""):
+        self._show_update_message(title, text, detail)
+
+    def refresh_quote_from_menu(self):
+        self._force_fetch()
+
+    def restore_window_from_menu(self):
+        self._restore_window()
+
+    def check_updates_from_menu(self):
+        self._check_updates_background(manual=True)
+
+    def export_diagnostics_from_menu(self):
+        self._export_diagnostics(background=True)
 
     def _show_update_message(self, title, text, detail=""):
         """一次性更新提示：macOS 系统弹窗，本进程无 Qt 窗口，退出期零析构竞态。"""
@@ -2984,7 +2688,7 @@ QMenu::separator {
         body = text + ("\n\n" + detail if detail else "")
         self._anchor_update_dialog_screen()
         self._update_message_dialog = sf_system_alert.show_alert(
-            title=title, text=body, buttons=("好",),
+            title=title, text=body, buttons=(i18n_text(self, 'common.ok'),),
             icon_path=sf_system_alert.bundled_icon_path())
 
     def _dispose_update_dialog(self, dialog):
@@ -3094,33 +2798,16 @@ QMenu::separator {
             log_line("dispose download progress box failed: %r" % (exc,), "WARNING")
 
     def _handle_update_check(self, manual, update, error, token=None):
-        port = getattr(self, "_update_port", None)
-        if port is not None and not port.accepts_check(token):
-            return False
-        if port is not None and error is None and update is not None and getattr(update, "release_sequence", None) is not None:
-            aborted = bool(getattr(self, "_update_check_aborted", False))
-            return port.handle_modern_check_result(update, manual, aborted=aborted)
-        if (port is not None and error is None and update is not None and
-                getattr(update, "release_sequence", None) is None and port._flow.has_pending_manifest is True):
-            port.finish_update_check(manual)
-            return False
-        if port is not None and error is None and update is not None and getattr(update, "release_sequence", None) is None:
-            try:
-                if not port.accept_legacy_manifest(update):
-                    raise ValueError("已接收现代更新清单，拒绝旧协议降级")
-                import sf_update
-                if not sf_update.is_newer(update.version, port.get_local_version()):
-                    update = None
-            except Exception as exc:
-                log_line("update legacy manifest rejected: %r" % (exc,), "WARNING")
-                port._flow.clear_verified_session()
-                manual = port.finish_update_check(manual)
-                if manual:
-                    self._show_update_message("检查更新失败", "暂时无法检查更新。")
-                return False
-        if port is not None:
-            port._flow.clear_verified_session()
-        return _UPDATE_FLOW.checked(self, manual, update, error)
+        """把队列里的检查回包交给更新端口。协议选择不在主窗口里。"""
+        return route_update_check_result(
+            getattr(self, "_update_port", None), manual, update, error, token,
+            aborted=lambda: bool(getattr(self, "_update_check_aborted", False)),
+            show_message=lambda title, body: self._show_update_message(title, body),
+            checked=lambda manual, update, error: _UPDATE_FLOW.checked(self, manual, update, error),
+            log_line=log_line,
+            text=i18n_text,
+            host=self,
+        )
 
     def _ready_update_archive(self, update):
         return _UPDATE_FLOW.ready_archive(self, update)
@@ -3135,7 +2822,6 @@ QMenu::separator {
         转投主事件循环处理，绝不在回调线程里触碰任何 Qt 对象。
         """
         import sf_system_alert
-        import sf_update
         if getattr(self, "_quitting", False):
             return
         self._dispose_update_dialog(getattr(self, "_update_prompt_dialog", None))
@@ -3144,23 +2830,28 @@ QMenu::separator {
         # v1.4.21：只展示**本次版本**那一段。清单里的 notes 历史上是整份
         # release_notes.txt（v1.4.20 那次一屏塞了 4 个版本），显示侧必须自己裁；
         # 发版侧同步改为只签名本次版本，两处任一生效即可，见 sf_update 说明。
-        notes = sf_update.numbered_notes_for_display(update.notes, update.version)
-        headline = sf_update.offer_headline(update.version, getattr(update, "stage", "stable"))
+        notes = _localized_notes(self, update)
+        from sf_i18n import i18n_text
+        stage = getattr(update, "stage", "stable")
+        headline = i18n_text(self, "update.found_beta" if stage == "beta" else "update.found_release",
+                             version=update.version)
         ready_archive = self._ready_update_archive(update)
         ready_to_restart = ready_archive is not None
-        buttons = ("暂不更新", "更新并重启应用") if ready_to_restart else ("暂不更新", "立即更新")
+        buttons = (_action_button(self, "update.not_now", "update.not_now"),
+                   _action_button(self, "update.restart", "update.restart") if ready_to_restart
+                   else _action_button(self, "update.now", "update.update_now"))
         primary = buttons[1]
         self._anchor_update_dialog_screen()
         prompt_token = object()
         self._legacy_update_prompt_token = prompt_token
         self._update_prompt_dialog = sf_system_alert.show_alert(
-            title="软件更新",
+            title=i18n_text(self, "update.title"),
             text="%s\n\n%s" % (headline, notes),
             message=headline,
             info=notes,
             buttons=buttons,
             default=primary,
-            cancel="暂不更新",
+            cancel=buttons[0],
             icon_path=sf_system_alert.bundled_icon_path(),
             on_result=lambda button: self._q_put(("update_prompt_answer", ("legacy", button, prompt_token))))
 
@@ -3228,19 +2919,20 @@ QMenu::separator {
         opened: list[object | None] = [None]
         download_token = getattr(self, "_update_download_token", None)
 
-        def cancel_owned(button="取消"):
-            if (button in ("取消", False) and opened[0] is not None and
+        def cancel_owned(button="common.cancel"):
+            if (button in ("common.cancel", False) and opened[0] is not None and
                     self._update_flow_box is opened[0] and
                     getattr(self, "_update_download_token", None) is download_token):
-                self._on_download_dialog_answer("取消")
+                self._on_download_dialog_answer("common.cancel")
 
         def close_background(_button=None):
             if opened[0] is not None and self._update_flow_box is opened[0]:
                 self.close_update_progress()
 
         handle = sf_system_alert.show_progress_alert(
-            message="正在下载更新…", info="准备中 0%",
-            cancel="好" if background else "取消",
+            message=i18n_text(self, 'update.downloading'), info=i18n_text(self, 'update.preparing_zero'),
+            cancel=(("common.ok", i18n_text(self, 'common.ok')) if background
+                    else ("common.cancel", i18n_text(self, 'common.cancel'))),
             on_result=close_background if background else cancel_owned,
             icon_path=sf_system_alert.bundled_icon_path())
         if handle is not None:
@@ -3251,14 +2943,14 @@ QMenu::separator {
             return handle
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
-        box.setWindowTitle("软件更新")
-        box.setText("正在下载更新…")
+        box.setWindowTitle(i18n_text(self, 'update.title'))
+        box.setText(i18n_text(self, 'update.downloading'))
         box.setStandardButtons(QMessageBox.StandardButton.NoButton)
         bar = QProgressBar(box)
         bar.setRange(0, 100)
         bar.setValue(0)
         box.layout().addWidget(bar, 1, 0, 1, box.layout().columnCount())
-        cancel = box.addButton("好" if background else "取消", QMessageBox.ButtonRole.RejectRole)
+        cancel = box.addButton(i18n_text(self, 'common.ok') if background else i18n_text(self, 'common.cancel'), QMessageBox.ButtonRole.RejectRole)
         opened[0] = box
         cancel.clicked.connect(close_background if background else cancel_owned)
         self._update_flow_box = box
@@ -3276,7 +2968,7 @@ QMenu::separator {
         刻意不在这里丢弃框的引用 —— 下载回包时由 _close_update_flow_box 统一
         收口，避免在 AppKit 事件栈正在拆窗的同时再析构一次 NSWindow。
         """
-        if button == "取消":
+        if button == "common.cancel":
             self._cancel_update_download()
 
     def _cancel_update_download(self):
@@ -3308,7 +3000,7 @@ QMenu::separator {
         if bar is None or setter is None:
             return                      # 原生框没有 setText：不硬凑，避免抛出
         bar.setValue(value)
-        setter("正在下载更新… " + label)
+        setter(i18n_text(self, 'update.downloading_trailing_space') + label)
 
     def _launch_downloaded_update(self, update, archive):
         """把已校验的 ZIP 交给助手并退出当前进程。"""
@@ -3337,8 +3029,8 @@ QMenu::separator {
                     raise
         except Exception as exc:
             log_line("update handoff failed: %r" % (exc,), "ERROR")
-            self._show_update_message("更新未完成",
-                                      "无法启动安装助手。", "当前版本未受影响。")
+            self._show_update_message(i18n_text(self, 'update.incomplete_title'),
+                                      i18n_text(self, 'update.helper_start_failed'), i18n_text(self, 'update.current_unchanged'))
             return False
         self.quit()
         return True
@@ -3352,7 +3044,7 @@ QMenu::separator {
         cancel = getattr(self, "_update_cancel", None)
         if cancel is not None and cancel.is_set() and error is None:
             from sf_update import UpdateCancelled
-            error = UpdateCancelled("下载已取消")
+            error = UpdateCancelled(i18n_text(self, 'update.download_cancelled'))
             archive = None
         return _UPDATE_FLOW.downloaded(self, update, archive, error)
 
@@ -3372,6 +3064,13 @@ QMenu::separator {
                 self._face_guard_screen_locked = False
         return bool(self._face_guard_screen_locked)
 
+    def _face_guard_menu_label(self, failed=False):
+        """右键菜单上的名字。动作身份是 QAction data「face_guard」，不比较这句译文。"""
+        label = i18n_text(self, "menu.auto_hide_window")
+        if failed:
+            return label + i18n_text(self, "window.startup_failed_close")
+        return label
+
     def _refresh_face_guard_menu_check(self):
         """菜单开着时让勾号跟真实状态走（v1.4.54，见菜单构造处那段说明）。
 
@@ -3388,9 +3087,8 @@ QMenu::separator {
             return
         try:
             _on = self._face_guard_switch_on()
-            act.setText(FACE_GUARD_MENU_TEXT + "（启动失败，点此关闭）"
-                        if not _on and self._face_guard_menu_disable_target()
-                        else FACE_GUARD_MENU_TEXT)
+            act.setText(self._face_guard_menu_label(
+                failed=not _on and self._face_guard_menu_disable_target()))
             act.setChecked(_on)
             # 图标与勾号**同一个口径、同一个刷新点**（v1.4.69）：有图标的行 Qt 不画勾，
             # 所以这一行"现在是开还是关"只由图标说话。菜单开着时状态自己翻转
@@ -3575,7 +3273,7 @@ QMenu::separator {
             from sf_diagnostic_capture import DiagnosticSources, prepare_diagnostics
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             requested = os.path.join(os.path.expanduser("~/Desktop"),
-                                     "%s-诊断-%s.zip" % (APP_DISPLAY_NAME, ts))
+                                     i18n_text(self, 'diagnostic.export_filename', prefix=APP_DISPLAY_NAME, stamp=ts))
             output_dir = os.path.dirname(requested)
             if not prepare_only:
                 os.makedirs(output_dir, exist_ok=True)
@@ -3627,7 +3325,7 @@ QMenu::separator {
                     return None
                 temp_out = None
                 QToolTip.showText(self.mapToGlobal(QPoint(self.width() // 2, 10)),
-                                  "正在导出诊断信息...", self)
+                                  i18n_text(self, 'diagnostic.exporting'), self)
                 return None
             z.finish()
             out = _publish_diagnostics_file(temp_out, requested)
@@ -3639,7 +3337,7 @@ QMenu::separator {
                 pass
             try:
                 QToolTip.showText(self.mapToGlobal(QPoint(self.width() // 2, 10)),
-                                  "诊断信息已导出：%s" % out, self)
+                                  i18n_text(self, 'diagnostic.exported', path=out), self)
             except Exception:
                 pass
             return out
@@ -3649,7 +3347,7 @@ QMenu::separator {
             log_line("diagnostics export error: %r" % (exc,), "ERROR")
             try:
                 QToolTip.showText(self.mapToGlobal(QPoint(self.width() // 2, 10)),
-                                  "诊断信息导出失败，请查看日志", self)
+                                  i18n_text(self, 'diagnostic.export_failed_see_log'), self)
             except Exception:
                 pass
             return None
@@ -3670,7 +3368,7 @@ QMenu::separator {
         if not self.running:
             return
         output, error = result
-        message = "诊断信息导出失败，请查看日志" if error else "诊断信息已导出：%s" % output
+        message = i18n_text(self, 'diagnostic.export_failed_see_log') if error else i18n_text(self, 'diagnostic.exported', path=output)
         if output:
             log_line("diagnostics exported -> %s" % output)
             try:
@@ -3700,7 +3398,7 @@ QMenu::separator {
                 except RuntimeError:
                     pass
                 self._editor = None
-            ed = EditorWindow(self.code, self.apply_stock, self.pos(), self.width())
+            ed = EditorWindow(self.code, self.apply_stock, self.pos(), self.width(), i18n=self.i18n)
             ed.set_surface_owner(self)
             self._editor = ed
 
@@ -3843,7 +3541,7 @@ QMenu::separator {
         try:
             from PyQt6.QtWidgets import QToolTip
             point = self.mapToGlobal(QPoint(self.width() // 2, 10))
-            QToolTip.showText(point, "部分股票目标价提醒已暂停，提醒可能遗漏：无法确认历史行情对应的目标", self)
+            QToolTip.showText(point, i18n_text(self, 'target_price.alerts_paused_history'), self)
             QTimer.singleShot(5000, QToolTip.hideText)
         except Exception as exc:
             log_line("target revision warning display failed: %r" % (exc,), "WARNING")
@@ -3853,7 +3551,7 @@ QMenu::separator {
         try:
             from PyQt6.QtWidgets import QToolTip
             point = self.mapToGlobal(QPoint(self.width() // 2, 10))
-            QToolTip.showText(point, "目标价行情保存失败：本次行情未进入目标价判定，提醒可能遗漏；请检查磁盘和权限", self)
+            QToolTip.showText(point, i18n_text(self, 'target_price.tick_save_failed'), self)
             QTimer.singleShot(5000, QToolTip.hideText)
         except Exception as exc:
             log_line("target tick warning display failed: %r" % (exc,), "WARNING")
@@ -3877,12 +3575,12 @@ QMenu::separator {
             g = self.mapToGlobal(QPoint(self.width() // 2, 10))
             import sf_config
             if sf_config.config_unavailable():
-                message = "配置读取失败，目标价已暂停；请检查权限后重新启动"
+                message = i18n_text(self, 'target_price.config_read_paused')
             elif sf_config.last_alert_refusal() == "store_limit":
                 # 复核 B1：存储到上限而被拒，与磁盘空间、文件权限无关，别让用户去查错地方。
-                message = "目标价保存失败：已存目标价的股票或条数到上限，请先清理其他股票的目标价"
+                message = i18n_text(self, 'target_price.save_limit')
             else:
-                message = "配置保存失败：请检查磁盘空间或 config 文件权限"
+                message = i18n_text(self, 'target_price.config_save_failed')
             QToolTip.showText(g, message, self)
             QTimer.singleShot(5000, QToolTip.hideText)
         except Exception:
@@ -5193,7 +4891,7 @@ QMenu::separator {
         改一处漏一处就会让两者不一致，表现为窗口宽度算窄、底部最后一段被
         静默裁掉。现收敛为唯一来源，本方法仅保留薄委托。
         """
-        return bottom_rows(self.quote)
+        return bottom_rows(self.quote, self)
 
     def _update_width_dirty(self):
         """记录底部文本变化，供固定宽度兼容路径保持内部状态一致。"""
@@ -6116,7 +5814,7 @@ QMenu::separator {
 
     def _show_btn_blocked_feedback(self, name):
         """互斥入口被点击时给可见反馈，避免用户误判为按钮失灵。"""
-        text = "请先关闭目标价窗口" if name == "edit" else "请先关闭替换股票窗口"
+        text = i18n_text(self, 'window.close_price_alert_first') if name == "edit" else i18n_text(self, 'window.close_replace_first')
         try:
             QToolTip.showText(self.mapToGlobal(QPoint(self.width() // 2, BTN_CY + 20)), text, self)
             QTimer.singleShot(2200, QToolTip.hideText)
@@ -6260,7 +5958,7 @@ QMenu::separator {
             now = _beijing_now()
             price = self._current_price()
             kept, reminders = recover_alerts(
-                raw, now, price, decimals=price_decimals(self.code))
+                raw, now, price, decimals=price_decimals(self.code), context=self.i18n)
             recovered_persisted = True
             # 启动恢复产生了内存清洗/状态变更时，必须先成功写回再替换运行态；
             # 写盘失败时保留 raw，避免“界面已恢复、磁盘仍旧数据”导致下次重复提醒。
@@ -6269,8 +5967,8 @@ QMenu::separator {
             # 但打开面板又看到那条目标价，两处说法不一致。
             events = self._target_notification_events(reminders)
             if kept != raw or rolled or events:
-                kwargs = {"outbox_events": events} if events else {}
-                recovered_persisted = bool(self._persist_alerts(kept, expected=stored, **kwargs))
+                recovered_persisted = bool(self._persist_alerts(
+                    kept, expected=stored, v2_events=events or None))
                 self._after_save_config(recovered_persisted)
                 if not recovered_persisted and events:
                     self._target_startup_retry = (self.code, stored, kept, events)
@@ -6494,22 +6192,29 @@ QMenu::separator {
             log_line("adopt targets failed (%s): %r" % (code, exc), "WARNING")
             self._alerts = []
 
-    def _persist_alerts(self, alerts, expected=None, *, outbox_events=None):
+    def _persist_alerts(self, alerts, expected=None, *, outbox_events=None, v2_events=None, code=None):
         """目标价落盘的唯一入口（v1.4.59，S4 彻底解）。
 
         带上当前 code 是为了"只替换这只股票的条目" —— 别的股票在存储里的条目
         原样留着。以前切股等于把上一只的目标价整片删掉，而这是用户一条条手录的
         核心数据；现在删除只可能来自面板的「清空」（那也只清当前这只）。
+        消费另一只股票的积压行情时必须传入那只股票的 code，不能写到当前窗口上。
         """
-        old = self._safe_alerts()
-        kwargs = {"outbox_events": outbox_events} if outbox_events is not None else {}
+        target_code = self.code if code is None else code
+        old = self._safe_alerts() if target_code == self.code else (expected or [])
+        kwargs = {}
+        if outbox_events is not None:
+            kwargs["outbox_events"] = outbox_events
+        if v2_events is not None:
+            kwargs["v2_events"] = v2_events
+        writer = save_alerts
         if expected is None:
-            ok = save_alerts(alerts, code=self.code, **kwargs)
+            ok = writer(alerts, code=target_code, **kwargs)
         else:
             import sf_config
-            with sf_config.expect_alerts_unchanged(self.code, expected):
-                ok = save_alerts(alerts, code=self.code, **kwargs)
-        if ok:
+            with sf_config.expect_alerts_unchanged(target_code, expected):
+                ok = writer(alerts, code=target_code, **kwargs)
+        if ok and target_code == self.code:
             def identity(alert):
                 return {key: value for key, value in alert.items()
                         if key not in ("code", "state", "last_side")}
@@ -6584,17 +6289,15 @@ QMenu::separator {
                 return False
             alerts, rolled = roll_alerts_to_trading_day(stored)
             alerts = drop_expired(alerts, received)
-            out, fired = evaluate_tick(alerts, price, decimals=price_decimals(code), now=received)
+            out, fired = evaluate_tick(alerts, price, decimals=price_decimals(code), now=received,
+                                       context=self.i18n)
             if rolled or out != stored or fired:
-                import uuid
                 name = quote.get("name", "")
-                events = [{"id": uuid.uuid4().hex, "code": code,
-                           "title": target_notification_title(name, code),
-                           "body": item["text"], "session_date": item["session_date"],
-                           "semantic_key": semantic_key(item["direction"], item["target"], code)}
-                          for item in fired]
+                events = self._target_notification_events(fired, code=code, name=name)
                 with sf_config.expect_alerts_unchanged(code, stored):
-                    if not sf_config.save_alerts(out, code=code, outbox_events=events):
+                    # 提醒和命中同一次落盘。写入已经完成但调用失败时，重试不会再补出第二条。
+                    if not self._persist_alerts(out, expected=stored, code=code,
+                                                v2_events=events or None):
                         return False
             else:
                 # A previous replace may have succeeded before directory fsync failed.
@@ -6735,40 +6438,98 @@ QMenu::separator {
                                                  if key in keep_ids}
                 return False
 
-    def _target_notification_events(self, reminders):
-        import uuid
-        name = getattr(self, "_target_received_name", None)
+    def _target_notification_events(self, reminders, code=None, name=None):
+        import sf_notify_v2
+        code = self.code if code is None else code
         if name is None:
-            name = self.quote.get("name") if self.quote else ""
-        return [{"id": uuid.uuid4().hex, "code": self.code,
-                 "title": target_notification_title(name, self.code),
-                 "body": item["text"], "session_date": item["session_date"],
-                 "semantic_key": semantic_key(item["direction"], item["target"], self.code)}
-                for item in reminders]
+            name = getattr(self, "_target_received_name", None)
+            if name is None:
+                name = self.quote.get("name") if self.quote else ""
+        created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        events = []
+        for item in reminders:
+            message_key = ("notification.crossed_with_last" if "price" in item
+                           else "notification.crossed_while_closed")
+            events.append(sf_notify_v2.build_event(
+                name=str(name or ""), code=str(code or ""), price=float(item["target"]),
+                direction=item["direction"], effective_date=str(item.get("session_date") or ""),
+                precision=price_decimals(code), message_key=message_key,
+                last_price=item.get("price"), created_at=created))
+        return events
+
+    def _finish_v2_notification(self, dedupe_key, success):
+        """完成回包先入结果队列。窗口已经不在时也不在回调里删事件。"""
+        results = getattr(self, "_target_notification_results", None)
+        if results is not None:
+            results.put((dedupe_key, getattr(self, "_target_notification_owner", None), bool(success)))
+        wakeup = getattr(self, "target_notification_wakeup", None)
+        if wakeup is None:
+            return
+        try:
+            wakeup.emit()
+        except Exception as exc:
+            log_line("target notification result kept after window closed: %r" % (exc,), "WARNING")
+
+    def _ack_queued_v2_results(self):
+        """下一次巡检再确认已经入队的回包。"""
+        import sf_notify_v2
+        results = getattr(self, "_target_notification_results", None)
+        if results is None:
+            return
+        queued = []
+        while True:
+            try:
+                if results.empty():
+                    break
+                queued.append(results.get_nowait())
+            except Exception:
+                break
+        for item in queued:
+            dedupe_key, success = item[0], item[-1]
+            owner = item[1] if len(item) > 2 else None
+            retry_gate = getattr(self, "_target_notification_retry_not_before", None)
+            if success:
+                sf_notify_v2.mutate(dedupe_key, "provider_accepted", accepted=True,
+                                    dedupe_key=dedupe_key, owner=owner)
+                if isinstance(retry_gate, dict):
+                    retry_gate.pop(dedupe_key, None)
+            else:
+                # 明确失败回到 pending，但必须等满重试间隔，不能在同一次巡检里马上再发。
+                changed = sf_notify_v2.mutate(dedupe_key, "retry_later")
+                if changed is not None and changed.get("state") == "pending":
+                    if not isinstance(retry_gate, dict):
+                        retry_gate = {}
+                        self._target_notification_retry_not_before = retry_gate
+                    timer = getattr(self, "_target_notification_retry_timer", None)
+                    wait = timer.interval() / 1000.0 if timer is not None else 30.0
+                    retry_gate[dedupe_key] = time.monotonic() + wait
 
     def _drain_target_notification_outbox(self):
-        """Process notification completions on the UI thread and retry pending events."""
+        """投递新版 v2 提醒。不读取、不投递、不迁移旧的 target_notification_outbox。"""
         if getattr(self, "_threads_stopped", False):
             return
         import sf_config
+        import sf_i18n
+        import sf_notify_v2
+        FloatWindow._ack_queued_v2_results(self)
         retry = getattr(self, "_target_startup_retry", None)
         if retry is not None:
             code, expected, recovered, retry_events = retry
             try:
                 with sf_config.config_transaction(timeout=0):
-                    stored_events = sf_config.load_target_notification_outbox()
-                    by_id = {event["id"]: event for event in stored_events}
-                    present = [event for event in retry_events if event["id"] in by_id]
-                    if present:
-                        success = (len(present) == len(retry_events) and
-                                   sf_config.sync_target_notification_outbox(retry_events))
-                    elif sf_config.load_alerts(code) != expected:
+                    current = sf_config.load_alerts(code)
+                    if current != expected and current != recovered:
                         self._target_startup_retry = None
                         success = False
                     else:
-                        with sf_config.expect_alerts_unchanged(code, expected):
-                            success = sf_config.save_alerts(recovered, code=code,
-                                                            outbox_events=retry_events)
+                        success = True
+                        if current == expected:
+                            with sf_config.expect_alerts_unchanged(code, expected):
+                                success = self._persist_alerts(
+                                    recovered, expected=expected, code=code,
+                                    v2_events=retry_events or None)
+                        if success and retry_events:
+                            success = sf_notify_v2.sync_persisted_events(retry_events)
                     if success:
                         self._target_startup_retry = None
                         if self.code == code:
@@ -6776,169 +6537,92 @@ QMenu::separator {
             except Exception as exc:
                 log_line("target startup retry failed: %r" % (exc,), "WARNING")
             if self._target_startup_retry is not None:
-                # 提交结果尚未被持久确认时，既不投递也不认领；否则认领写入的
-                # lease 字段会改变事件快照，使下一轮精确同步无法完成。
                 return
-        results = self._target_notification_results
-        inflight = self._target_notification_inflight
-        owner = self._target_notification_owner
+        context = getattr(self, "i18n", None) or sf_i18n.source_context()
+        not_before = getattr(self, "_target_notification_retry_not_before", {})
+        if not isinstance(not_before, dict):
+            not_before = {}
         now = time.monotonic()
-        denied_since = getattr(self, "_target_notification_denied_since", None)
-        if denied_since is None:
-            denied_since = {}
-            self._target_notification_denied_since = denied_since
-        while True:
-            try:
-                event_id, lease_token, success = results.get_nowait()
-            except queue.Empty:
-                break
-            current = inflight.get(event_id)
-            if current is None or current[1] != lease_token:
-                continue
-            outcome = "success" if success else "retry"
-            if sf_config.complete_target_notification_outbox(
-                    event_id, lease_token=lease_token, outcome=outcome,
-                    now=datetime.datetime.now(datetime.timezone.utc)):
-                if success:
-                    inflight.pop(event_id, None)
-                else:
-                    # 完成失败回调后立即释放持久租约，但保留窗口内退避，
-                    # 防止同一轮 drain 重新认领并重复发送。
-                    inflight[event_id] = (now + 30.0, "")
-        now = time.monotonic()
-        current_time = _beijing_now()
-        sf_config.release_expired_target_notification_leases(
-            now=datetime.datetime.now(datetime.timezone.utc))
-        try:
-            events = sf_config.load_target_notification_outbox()
-        except Exception as exc:
-            log_line("target notification outbox read failed: %r" % (exc,), "WARNING")
-            return
+        events = []
+        for event in sf_notify_v2.list_events():
+            dedupe_key = event.get("dedupe_key")
+            # 通道已接手但完成回包还没到。到了重试间隔就回到 pending，不能停在已提交。
+            if (event.get("state") == "provider_submitted"
+                    and event.get("call_phase") == "started"
+                    and dedupe_key in not_before
+                    and now >= not_before.get(dedupe_key, 0.0)):
+                changed = sf_notify_v2.mutate(dedupe_key, "retry_later")
+                if changed is not None:
+                    event = changed
+            events.append(event)
         for event in events:
-            event_id = event["id"]
-            if notification_event_expired(event, current_time):
-                claimed = sf_config.claim_target_notification_outbox(
-                    event_id, owner=owner, now=datetime.datetime.now(datetime.timezone.utc),
-                    lease_seconds=sf_config.TARGET_NOTIFICATION_LEASE_SEC)
-                if claimed is not None:
-                    sf_config.complete_target_notification_outbox(
-                        event_id, lease_token=claimed["delivery_lease_token"], outcome="expired",
-                        now=datetime.datetime.now(datetime.timezone.utc))
+            if event.get("state") != "pending":
                 continue
-            current = inflight.get(event_id)
-            if now < (current or (0.0, ""))[0]:
+            dedupe_key = event.get("dedupe_key")
+            if now < not_before.get(dedupe_key, 0.0):
                 continue
-            # 同一窗口对 denied 的再次确认复用自己的有效租约；其他实例
-            # 仍只能等租约到期后认领，避免跨进程重复投递。
-            if (current is not None and current[1] and
-                    event.get("delivery_lease_owner") == owner and
-                    event.get("delivery_lease_token") == current[1]):
-                claimed = event
-            else:
-                claimed = sf_config.claim_target_notification_outbox(
-                    event_id, owner=owner, now=datetime.datetime.now(datetime.timezone.utc),
-                    lease_seconds=sf_config.TARGET_NOTIFICATION_LEASE_SEC)
-            if claimed is None:
+            started = sf_notify_v2.claim_for_delivery(
+                event["dedupe_key"],
+                {"owner": getattr(self, "_target_notification_owner", None)})
+            if started is None or started.get("state") != "provider_submitted":
                 continue
-            lease_token = claimed["delivery_lease_token"]
-            inflight[event_id] = (now + 30.0, lease_token)
-            def completed(success, event_id=event_id, lease_token=lease_token, results=results):
-                results.put((event_id, lease_token, bool(success)))
-                try:
-                    self.target_notification_wakeup.emit()
-                except RuntimeError:
-                    pass
+            title, body = sf_notify_v2.render_notification(context, started)
+            dedupe_key = started["dedupe_key"]
             try:
-                outcome = _notify_deliver(claimed["title"], "", claimed["body"], claimed["semantic_key"],
-                                          on_click=self._restore_window, on_complete=completed)
+                outcome = _notify_deliver(
+                    title, "", body, dedupe_key, on_click=self._restore_window,
+                    on_complete=lambda success, key=dedupe_key, host=self: (
+                        FloatWindow._finish_v2_notification(host, key, success)))
             except Exception as exc:
-                inflight.pop(event_id, None)
-                sf_config.complete_target_notification_outbox(
-                    event_id, lease_token=lease_token, outcome="retry",
-                    now=datetime.datetime.now(datetime.timezone.utc))
+                # 通道还没给出结果，不能当成已送达，也不能记成结果不明后不再重试。
+                sf_notify_v2.mutate(dedupe_key, "retry_later")
                 log_line("target notification delivery failed: %r" % (exc,), "WARNING")
                 continue
-            if outcome != "denied":
-                denied_since.pop(event_id, None)
-                continue
-            first = denied_since.setdefault(event_id, now)
-            answer, answer_at = _notify_authorization_answer()
-            if (now - first >= TARGET_NOTIFICATION_DENIED_CONFIRM_SEC and
-                    answer == "denied" and answer_at > first):
-                denied_since.pop(event_id, None)
-                inflight.pop(event_id, None)
-                sf_config.complete_target_notification_outbox(
-                    event_id, lease_token=lease_token, outcome="expired",
-                    now=datetime.datetime.now(datetime.timezone.utc))
+            if outcome == "denied":
+                # 粘滞缓存会把更早的 denied 一直带到下一次真实答复。
+                # 只有系统答复严格晚于第一次看到这条提醒，才确认并删除。
+                import sf_notify
+                seen = self._target_notification_denied_since
+                first_seen = seen.get(dedupe_key)
+                if first_seen is None:
+                    first_seen = time.monotonic()
+                    seen[dedupe_key] = first_seen
+                answer, asked_at = sf_notify.last_authorization_answer()
+                if answer == "denied" and asked_at > first_seen:
+                    seen.pop(dedupe_key, None)
+                    sf_notify_v2.mutate(dedupe_key, "provider_rejected")
+                else:
+                    sf_notify_v2.mutate(dedupe_key, "retry_later")
+            elif outcome == "error":
+                sf_notify_v2.mutate(dedupe_key, "delivery_unknown")
+            elif outcome in ("un", "osascript", "pending"):
+                # 不是拒绝，也还没有完成回包。等满间隔再试，避免同一次巡检里连发。
+                timer = getattr(self, "_target_notification_retry_timer", None)
+                wait = timer.interval() / 1000.0 if timer is not None else 30.0
+                not_before[dedupe_key] = time.monotonic() + wait
+                self._target_notification_retry_not_before = not_before
 
     def _evaluate_targets(self, price):
-        """行情 tick：对 pending 目标价判定越线；命中即通知 + 彩虹 + 持久化。"""
-        if not self._targets_enabled():
-            return
-        alerts = self._safe_alerts()
-        if not alerts:
-            return
+        """行情 tick：判定并保存越线。动画和提醒仍由主窗口负责。"""
         try:
-            import sf_config
-            with sf_config.config_transaction(timeout=0):
-                uncertain = getattr(self, "_target_notification_uncertain", [])
-                if uncertain:
-                    pending_events = sf_config.load_target_notification_outbox()
-                    pending_by_id = {event["id"]: event for event in pending_events}
-                    present = [event for event in uncertain if event["id"] in pending_by_id]
-                    if present:
-                        if len(present) != len(uncertain) or not sf_config.sync_target_notification_outbox(uncertain):
-                            return False
-                        self._target_notification_uncertain = []
-                        self._alerts = load_alerts(self.code)
-                        self._target_notification_initial_timer.start(0)
-                        if all(event.get("code") == self.code for event in uncertain):
-                            return
-                    self._target_notification_uncertain = []
-                revision = sf_config.alerts_revision(self.code)
-                expected_revision = getattr(self, "_target_expected_revision", None)
-                expected = expected_revision[1] if expected_revision else None
-                rolls = getattr(self, "_target_batch_rolls", {})
-                while expected in rolls:
-                    expected = rolls[expected]
-                if expected_revision and revision != expected:
-                    return
-                stored = load_alerts(self.code)
-                if sf_config.config_unavailable():
-                    return False
-                alerts, rolled = roll_alerts_to_trading_day(stored)
-                evaluation_time = getattr(self, "_target_received_time", None)
-                alerts = drop_expired(alerts, evaluation_time or _beijing_now())
-                if rolled or alerts != stored:
-                    ok = self._persist_alerts(alerts, expected=stored)
-                    self._after_save_config(ok)
-                    if not ok:
-                        return False
-                    self._alerts = alerts
-                    stored = alerts
-                    new_revision = sf_config.alerts_revision(self.code)
-                    if new_revision != revision:
-                        rolls[revision] = new_revision
-                    self._target_retry_revision = new_revision
-                try:
-                    kwargs = {"now": evaluation_time} if evaluation_time is not None else {}
-                    out, fired = evaluate_tick(
-                        alerts, price, decimals=price_decimals(self.code), **kwargs)
-                except Exception as exc:
-                    log_line("target tick evaluation failed: %r" % (exc,), "WARNING")
-                    return False
-                if fired:
-                    events = self._target_notification_events(fired)
-                    ok = self._persist_alerts(out, expected=stored, outbox_events=events)
-                    self._after_save_config(ok)
-                    if not ok:
-                        self._target_notification_uncertain = events
-                        return False
-                self._alerts = out
-            if not fired:
+            outcome = commit_target_tick(
+                self, price,
+                load_alerts=load_alerts,
+                roll_alerts_to_trading_day=roll_alerts_to_trading_day,
+                drop_expired=drop_expired,
+                evaluate_tick=evaluate_tick,
+                price_decimals=price_decimals,
+                beijing_now=_beijing_now,
+                log_line=log_line,
+            )
+            if outcome is False:
+                return False
+            if outcome != "fired":
                 return
             self._sync_target_panel()
             self._start_rainbow()
+            # 延迟消费的旧行情若已经过了 15:00:30，提醒不能再发出去。
+            self._discard_unconfirmed_expired_notifications()
             self._drain_target_notification_outbox()
             self.update()
         except TimeoutError:
@@ -7006,8 +6690,28 @@ QMenu::separator {
                                "target tick cleanup deferred: %r" % (exc,), "WARNING", 60)
             self._clear_timer.start(1000)
 
+    def _discard_unconfirmed_expired_notifications(self):
+        """丢掉已过清空时刻、但还没确认送达的越价提醒。
+
+        包含已经开始投递（provider_submitted）却还没有回包的那一条。
+        结果不明的审计不在这里删。
+        """
+        import sf_notify_v2
+        from targets import notification_event_expired
+        now = _beijing_now()
+        inflight = {"pending", "leased", "provider_submitted"}
+        for event in sf_notify_v2.list_events():
+            if event.get("state") not in inflight:
+                continue
+            parameters = event.get("parameters") if isinstance(event.get("parameters"), dict) else {}
+            probe = {"session_date": parameters.get("effective_date")}
+            if not notification_event_expired(probe, now):
+                continue
+            sf_notify_v2.mutate(event.get("dedupe_key"), "expire")
+
     def _clear_expired_locked(self):
         try:
+            self._discard_unconfirmed_expired_notifications()
             ticks = getattr(self, "_target_ticks", None)
             import sf_config
             with sf_config.config_transaction(timeout=0):
@@ -7225,6 +6929,7 @@ QMenu::separator {
                                 # sf_quote.target_limit_prices。
                                 limits_fn=lambda: target_limit_prices(self.quote),
                                 initial_alerts=disk_targets_snapshot,
+                                i18n=self.i18n,
                                 on_apply_empty=lambda original, decimals: (
                                     getattr(self, "_targets_revision", 0) == targets_revision
                                     and self._apply_empty_targets(original, decimals, disk_targets_revision)))
@@ -7534,21 +7239,18 @@ QMenu::separator {
         """
         d = self.face_guard_diagnostics() if d is None else d
         if not d["available"]:
-            return "人脸守卫：已由配置关闭"
+            return i18n_text(self, 'face_guard.off_by_setting')
         if not d["enabled_by_user"]:
-            return "未开启 · 开启后需要允许摄像头权限"
+            return i18n_text(self, 'face_guard.off_needs_camera')
         if d["stalled"]:
             # 复核 F2：一帧都不来的时候绝不能继续写"运行中"。用户看到的就是"开着但没用"，
             # 而真实情况是摄像头被别的程序占走、保护已经停了，等它松开会自动重试。
-            return ("⚠ 保护已中断 · 最近 %d 秒采不到画面（摄像头可能被别的程序占用），"
-                    "已停手等它松开" % int(d["stale_sec"]))
+            return (i18n_text(self, 'face_guard.stalled', seconds=int(d['stale_sec'])))
         if d["paused"]:
-            return ("已暂停 · 收起后 %d 分钟内没人回到座位，摄像头已关；"
-                    "再点一次「%s」或点 Dock 图标即可恢复"
-                    % (int(d["max_idle_sec"] // 60), FACE_GUARD_MENU_TEXT))
+            return (i18n_text(self, 'face_guard.paused_away', minutes=int(d['max_idle_sec'] // 60),
+                          action=i18n_text(self, 'menu.auto_hide_window')))
         if d.get("screen_off"):
-            return ("屏幕已锁定或显示器休眠 · 摄像头暂停省电（屏幕上没东西可看），"
-                    "唤醒后自动继续看守")
+            return (i18n_text(self, 'face_guard.screen_locked'))
         st = d["state"]
         if st == sf_presence.STATE_NEEDS_AUTH:
             # 用户自己开了守卫，但还没给权限：这一行必须同时说清"现在没在保护"和
@@ -7558,22 +7260,19 @@ QMenu::separator {
             #      `FACE_GUARD_MENU_TEXT`（当前值见该常量），用户照着找找不到；
             #   ② 勾选口径改成"此刻在不在保护"之后，现在**一次**点击就发起授权请求；
             #      旧说法"再点一次"背后的两次点击（先关再开）已经不存在。
-            return ("⚠ 未授权 · 保护没在跑（不弹系统框打扰你）；"
-                    "点一次「%s」就会出现授权框" % FACE_GUARD_MENU_TEXT)
+            return (i18n_text(self, 'face_guard.unauthorized_hint',
+                          action=i18n_text(self, 'menu.auto_hide_window')))
         if st == sf_presence.STATE_RUNNING:
             if d["detect_errors"]:
                 # v1.4.50：帧来了却一次都没数成 —— 以前这一档和"运行中"共用一行，
                 # 表现就是"绿灯亮、状态行写运行中、第二个人入镜什么都不发生"。
-                return ("⚠ 画面已采到但系统认不出脸（已连续失败 %d 次），"
-                        "第二人入镜不会收起 · 原因见日志 face_guard 检测失败"
-                        % d["detect_errors"])
+                return (i18n_text(self, 'face_guard.detection_failing', count=d['detect_errors']))
             if d["zero_frame_sec"] > 0.0:
                 # A2（v1.4.45）：还没来过一帧的窗口期把实话说出来 —— 这一分钟里
                 # 第二个人入镜并不会收窗，写"运行中"就是骗人在有保护。
-                base = ("已启动 · 尚未收到画面（%d 秒内仍无画面将判定中断，"
-                        "通常是摄像头被别的程序占用）" % int(FACE_GUARD_FIRST_FRAME_SEC))
+                base = (i18n_text(self, 'face_guard.waiting_for_frames', seconds=int(FACE_GUARD_FIRST_FRAME_SEC)))
                 if d["hidden_by_guard"]:
-                    return base + " · 已收起，等恢复后继续看"
+                    return base + " " + i18n_text(self, 'face_guard.collapsed_waiting')
                 return base
             # 这句话只进诊断包与日志（v1.4.51/52 起界面不展示），所以宁可写全：
             # 2026-10-12 加了驻留、贴边放宽、距离闸门三条之后，只写"连续 N 次"
@@ -7582,30 +7281,30 @@ QMenu::separator {
             # 上半身那半句只在它真的可用时才写：开关关掉、本机缺这个系统类、本会话已放弃，
             # 都按"只数脸"的旧口径说，不能对没在跑的保护说有（诚实性锁，同上面几处状态文案）。
             body_on = bool(d.get("body_available")) and not d.get("body_disabled")
-            head = (("运行中 · 每 %g 秒数一次脸（脸看不到时也认上半身），连续 %d 次看到 2 个人以上、"
-                     "且第二个人在半径内停留满 %g 秒才收起") if body_on else
-                    ("运行中 · 每 %g 秒数一次脸，连续 %d 次看到 2 张以上、"
-                     "且第二张脸在半径内停留满 %g 秒才收起"))
-            base = ((head +
-                     "（把握分门槛：画面中 %.2f / 贴边 %.2f；"
-                     "距离闸门：脸宽需占画面 %.1f%% 以上，贴边按 %.2f 折算）")
-                    % (d["tick_sec"], d["hide_hits"], d["dwell_sec"],
-                       d["conf_min"], d["edge_conf_min"],
-                       d["near_face_w"] * 100, d["edge_shrink"]))
+            head = i18n_text(
+                self,
+                'face_guard.running_with_body' if body_on else 'face_guard.running_faces_only',
+                interval_seconds=d["tick_sec"], count=d["hide_hits"], dwell_seconds=d["dwell_sec"])
+            detail = i18n_text(
+                self, 'face_guard.threshold_detail',
+                in_frame=d["conf_min"], edge=d["edge_conf_min"],
+                face_width_percent=d["near_face_w"] * 100, edge_factor=d["edge_shrink"])
+            base = head + detail
             if d.get("body_disabled"):
-                base += " · 上半身检测连续失败，本会话已放弃，只数脸"
+                base += " " + i18n_text(self, 'face_guard.body_detection_given_up')
             if d["hidden_by_guard"]:
-                return base + " · 已收起，等你一个人回到座位（连续 %d 次）" % d["restore_hits"]
+                return base + " " + i18n_text(self, 'face_guard.waiting_for_one_person', count=d["restore_hits"])
             return base
         if st == sf_presence.STATE_STARTING:
-            return "等待摄像头授权 · 请在系统弹窗里点「允许」"
+            return i18n_text(self, 'face_guard.waiting_for_permission')
         if st == sf_presence.STATE_DENIED:
-            return "⚠ 保护未生效 · 摄像头权限被拒绝（系统设置 › 隐私与安全性 › 摄像头）"
+            return i18n_text(self, 'face_guard.permission_denied')
         if st == sf_presence.STATE_RESTRICTED:
-            return "⚠ 保护未生效 · 摄像头被系统策略限制（描述文件/家长控制）"
+            return i18n_text(self, 'face_guard.permission_restricted')
         if st == sf_presence.STATE_NO_CAMERA:
-            return "⚠ 保护未生效 · 没有可用摄像头"
-        return "⚠ 保护未生效 · " + (d["reason"] or "未知原因")
+            return i18n_text(self, 'face_guard.no_camera')
+        return i18n_text(self, 'face_guard.protection_inactive_prefix') + " " + (
+            d["reason"] or i18n_text(self, 'face_guard.unknown_reason'))
 
     def _on_face_guard_toggled(self, checked, action=None):
         """菜单勾选 → 写配置 → 立刻按新状态同步采集。"""
@@ -7614,10 +7313,11 @@ QMenu::separator {
         if not save_face_guard_pref(checked):
             # 写盘失败必须看得见：否则用户以为开了，实际下次启动又回到关。
             self._show_update_message(
-                "设置没能保存",
-                "人脸守卫现在按%s运行，但重启后会回到%s。"
-                % ("开启" if checked else "关闭", "开启" if prev else "关闭"),
-                "配置文件写入失败，请检查磁盘剩余空间与 ~/Library/Application Support 的写入权限。")
+                i18n_text(self, 'face_guard.settings_not_saved'),
+                i18n_text(self, 'face_guard.mode_will_revert',
+                          current_mode=i18n_text(self, 'common.on') if checked else i18n_text(self, 'common.off'),
+                          saved_mode=i18n_text(self, 'common.on') if prev else i18n_text(self, 'common.off')),
+                i18n_text(self, 'face_guard.config_write_failed'))
             if action is not None:
                 try:
                     action.blockSignals(True)
@@ -7684,7 +7384,8 @@ QMenu::separator {
         emit 失败（窗口正在销毁等）由 sf_presence 那侧 log_swallow 留痕。
         """
         return sf_presence.FacePresenceMonitor(
-            on_sample=self.face_guard_wakeup.emit)
+            on_sample=self.face_guard_wakeup.emit,
+            i18n=getattr(self, "i18n", None))
 
     def _make_face_guard_port(self):
         def snapshot():
@@ -8517,7 +8218,7 @@ def _offer_unfinished_session_feedback(win, session, session_id):
     try:
         def _answer_unfinished_session_prompt(button) -> None:
             try:
-                if button == "描述问题":
+                if button == "feedback.describe":
                     win._queue_feedback_open()
                     session.mark_prompt(session_id, "opened_feedback")
                 else:
@@ -8526,9 +8227,12 @@ def _offer_unfinished_session_feedback(win, session, session_id):
                 log_swallow("stock_float_window.runtime_session.prompt_answer", exc)
 
         dialog = sf_system_alert.show_alert(
-            title="反馈问题",
-            text="刚才似乎没有正常退出，要描述一下吗？",
-            buttons=("暂不", "描述问题"), default="描述问题", cancel="暂不",
+            title=i18n_text(win, 'menu.feedback'),
+            text=i18n_text(win, 'feedback.unclean_exit_prompt'),
+            buttons=(("common.not_now", i18n_text(win, 'common.not_now')),
+                     ("feedback.describe", i18n_text(win, 'feedback.describe'))),
+            default=("feedback.describe", i18n_text(win, 'feedback.describe')),
+            cancel=("common.not_now", i18n_text(win, 'common.not_now')),
             icon_path=sf_system_alert.bundled_icon_path(), on_result=_answer_unfinished_session_prompt,
         )
         if dialog is None:

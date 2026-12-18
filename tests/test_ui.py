@@ -13,7 +13,7 @@ import inspect
 
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -24,7 +24,6 @@ from PyQt6.QtWidgets import QApplication
 
 import stock_float_window as m
 import sf_config
-from sf_config import load_alerts as real_load_alerts
 import sf_quote
 
 
@@ -217,13 +216,16 @@ class TestUIInteraction(unittest.TestCase):
              patch.object(m, "_notify_deliver", return_value="pending") as notify:
             self.assertTrue(sf_config.save_alerts(self.win._alerts, code=self.win.code))  # discipline-ok(R5): 保存窗口的实际测试目标。
             self.win._evaluate_targets(64.50)
-            events = sf_config.load_target_notification_outbox()
+            import sf_notify_v2
+            events = sf_notify_v2.list_events()
             self.assertEqual(len(events), 1)
-            self.assertEqual(notify.call_args.args[0], "英雄克 目标价")
+            self.assertIn("英雄克", notify.call_args.args[0])
+            self.assertEqual(notify.call_args.args[0], "\u2068英雄克\u2069 Price Alert")
             self.assertIn("002837", notify.call_args.args[3])
 
     def test_target_hit_starts_rainbow_after_successful_save(self):
         """目标价命中且状态落盘成功后，必须恢复流动彩虹；保存失败不播放。"""
+        import sf_notify_v2
         self.win._alerts = [{"direction": "below", "target": 64.50, "state": "pending"}]
         fired = [{"direction": "below", "target": 64.50, "text": "跌到 64.50",
                   "session_date": "2026-10-15"}]
@@ -231,7 +233,9 @@ class TestUIInteraction(unittest.TestCase):
                 [{"direction": "below", "target": 64.50, "state": "hit"}], fired)), \
              patch.object(m, "save_alerts", return_value=True), \
              patch.object(self.win, "_start_rainbow") as start_rainbow, \
-             patch.object(m, "_notify_deliver"):
+             patch.object(m, "_notify_deliver"), \
+             patch.object(sf_notify_v2, "list_events", return_value=[
+                 {"state": "delivered", "dedupe_key": "done"}]):
             self.win._evaluate_targets(64.50)
         start_rainbow.assert_called_once()
 
@@ -249,7 +253,6 @@ class TestUIInteraction(unittest.TestCase):
 
     def test_target_notification_uses_stock_name_on_startup_recovery(self):
         """启动恢复时补发的通知也必须展示股票名称。"""
-        from pathlib import Path
         self.win.code = "sz002837"
         self.win.quote = {"name": "英雄克", "code": "002837"}
         raw = [{"direction": "below", "target": 64.50, "state": "pending",
@@ -264,9 +267,11 @@ class TestUIInteraction(unittest.TestCase):
              patch.object(m, "_notify_deliver", return_value="pending") as notify:
             self.assertTrue(sf_config.save_alerts(raw, code=self.win.code))
             self.win._init_targets()
-            events = sf_config.load_target_notification_outbox()
+            import sf_notify_v2
+            events = sf_notify_v2.list_events()
             self.assertEqual(len(events), 1)
-            self.assertEqual(notify.call_args.args[0], "英雄克 目标价")
+            self.assertIn("英雄克", notify.call_args.args[0])
+            self.assertEqual(notify.call_args.args[0], "\u2068英雄克\u2069 Price Alert")
             self.assertIn("002837", notify.call_args.args[3])
 
     def test_current_price_prefers_real_quote_over_animation(self):
@@ -455,8 +460,8 @@ class TestUIInteraction(unittest.TestCase):
             self.win._show_btn_blocked_feedback("edit")
             self.win._show_btn_blocked_feedback("bell")
         self.assertEqual(show_tip.call_count, 2)
-        self.assertEqual(show_tip.call_args_list[0].args[1], "请先关闭目标价窗口")
-        self.assertEqual(show_tip.call_args_list[1].args[1], "请先关闭替换股票窗口")
+        self.assertEqual(show_tip.call_args_list[0].args[1], "Close the price alert window first.")
+        self.assertEqual(show_tip.call_args_list[1].args[1], "Close the replace-symbol window first.")
 
     def test_target_bubble_is_mouse_transparent(self):
         """铃铛提示气泡只能展示信息，不能抢走顶部按钮点击。"""
@@ -506,7 +511,7 @@ class TestUIInteraction(unittest.TestCase):
         panel, editor = _FakeTool(True), _FakeTool(False)
         self.win._target_panel, self.win._editor = panel, editor
         with patch.object(m.FloatWindow, "_raise_tool_window",
-                          side_effect=lambda tool: tool.raise_()) as raise_tool:
+                          side_effect=lambda tool: tool.raise_()):
             self.win._raise_open_tool_windows()
         self.assertEqual(panel.raised, 1, "可见面板必须抬层")
         self.assertEqual(editor.raised, 0, "隐藏编辑器不应抬层")
@@ -749,7 +754,7 @@ class TestTargetSaveConsistency(unittest.TestCase):
              patch.object(m.FloatWindow, "_after_save_config"):
             self.win._evaluate_targets(69.0)
         self.assertEqual(self.win._alerts, rolled)
-        evaluate.assert_called_once_with(rolled, 69.0, decimals=2)
+        evaluate.assert_called_once_with(rolled, 69.0, decimals=2, context=ANY)
 
     def test_arm_timer_clears_when_all_expired(self):
         """R46：所有条目都已过清空点时，武装定时器必须顺手清掉死条目。

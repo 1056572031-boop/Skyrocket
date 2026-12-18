@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from sf_i18n import i18n_text
 """人脸在场守卫 v1.4.40 新增 —— 画面里出现第二个人（脸或上半身）时，通知主窗收起到 Dock。
 
 分成两层，故意不合并：
@@ -47,7 +48,7 @@ from sf_constants import (FACE_GUARD_BODY_CONF_MIN, FACE_GUARD_BODY_MAX_FAILS,
                           FACE_GUARD_EDGE_CONF_MIN, FACE_GUARD_EDGE_SHRINK,
                           FACE_GUARD_EDGE_TOUCH, FACE_GUARD_EXPEDITE_BUDGET,
                           FACE_GUARD_EXPEDITE_SEC, FACE_GUARD_HIDE_HITS,
-                          FACE_GUARD_MAX_IDLE_SEC, FACE_GUARD_MENU_TEXT,
+                          FACE_GUARD_MAX_IDLE_SEC,
                           FACE_GUARD_NEAR_FACE_SCALE_MIN, FACE_GUARD_NEAR_FACE_W,
                           FACE_GUARD_REASK_COOLDOWN_SEC,
                           FACE_GUARD_RESTORE_DWELL_SEC, FACE_GUARD_RESTORE_HITS,
@@ -467,7 +468,7 @@ def vision_request_succeeded(result) -> bool:
     return bool(result[0] if isinstance(result, tuple) else result)
 
 
-def _load_frameworks() -> Tuple[Optional[Dict[str, Any]], str]:
+def _load_frameworks(context=None) -> Tuple[Optional[Dict[str, Any]], str]:
     """动态装载 Vision + AVFoundation，返回所需类表。
 
     成功返回 (类表, "")；失败返回 (None, 原因)。
@@ -477,8 +478,8 @@ def _load_frameworks() -> Tuple[Optional[Dict[str, Any]], str]:
     try:
         import objc
         from Foundation import NSBundle
-    except Exception as exc:
-        return None, "PyObjC 桥接不可用: %r" % (exc,)
+    except Exception:
+        return None, i18n_text(context, 'face_guard.pyobjc_unavailable')
 
     for path in ("/System/Library/Frameworks/AVFoundation.framework",
                  "/System/Library/Frameworks/Vision.framework"):
@@ -487,8 +488,8 @@ def _load_frameworks() -> Tuple[Optional[Dict[str, Any]], str]:
             # 框架提前装入，此时它返回 False 而类照样取得到。因此**不以返回值判成败**，
             # 统一以下面的 lookUpClass 结果为准。
             NSBundle.bundleWithPath_(path).load()
-        except Exception as exc:
-            return None, "框架装载失败 %s: %r" % (path, exc)
+        except Exception:
+            return None, i18n_text(context, 'face_guard.framework_load_failed', name=path)
 
     wanted = {
         "AVCaptureSession": "AVCaptureSession",
@@ -504,10 +505,10 @@ def _load_frameworks() -> Tuple[Optional[Dict[str, Any]], str]:
         for key, name in wanted.items():
             got = objc.lookUpClass(name)
             if got is None:
-                return None, "系统类缺失: %s" % name
+                return None, i18n_text(context, 'face_guard.system_class_missing', name=name)
             cls[key] = got
-    except Exception as exc:
-        return None, "系统类查找失败: %r" % (exc,)
+    except Exception:
+        return None, i18n_text(context, 'face_guard.system_class_lookup_failed')
     # 上半身检测类是**可选**的：取不到只意味着退回只数脸，不能让整个功能起不来。
     try:
         body_cls = objc.lookUpClass("VNDetectHumanRectanglesRequest")
@@ -562,7 +563,7 @@ _SINK_OWNERS: dict = {}
 _ACCESS_ASKED_AT: "float | None" = None
 
 
-def _friendly_error(exc: BaseException) -> str:
+def _friendly_error(exc: BaseException, context=None) -> str:
     """把框架异常翻译成一句能给人看的中文（复核 A3）。
 
     `repr(exc)` 是给排障的人看的：外部框架抛什么字符串不可控，直接放进菜单和
@@ -571,14 +572,14 @@ def _friendly_error(exc: BaseException) -> str:
     """
     text = repr(exc)
     if "is a block, but no signature" in text:
-        return "系统摄像头框架缺少必要组件（无法弹出授权框）"
+        return i18n_text(context, 'face_guard.camera_framework_incomplete')
     if isinstance(exc, RuntimeError):
         return str(exc)          # 本模块自己抛的都是中文（如"摄像头输入通道建立失败"）
     if type(exc).__name__ == "error" and "objc" in type(exc).__module__:
-        return "系统框架调用失败（ObjC 层报错，原文已写入日志）"
+        return i18n_text(context, 'face_guard.framework_call_failed')
     if isinstance(exc, OSError):
-        return "系统层面出错（原文已写入日志）"
-    return "出现了一次无法识别的错误（原文已写入日志）"
+        return i18n_text(context, 'face_guard.system_error')
+    return i18n_text(context, 'face_guard.unrecognized_error')
 
 
 def _presence_sink_class(ns_object: Any) -> Any:
@@ -766,13 +767,14 @@ class FacePresenceMonitor:
 
     def __init__(self, tick_sec: float = FACE_GUARD_TICK_SEC,
                  conf_min: float = FACE_GUARD_CONF_MIN,
-                 on_sample=None):
+                 on_sample=None, *, i18n=None):
         self.tick_sec = float(tick_sec)
         self.conf_min = float(conf_min)
         # 数到新快照时被调一次（在**采集线程**里）。主窗用它把判定从"等轮询对齐"
         # 变成"数完就判"；回调必须是线程安全的，这里只允许 emit 一个跨线程 Qt 信号。
         # 传 None 就是原来的行为（纯靠主线程那张表去读快照）。
         self._on_sample = on_sample
+        self.i18n = i18n
         self.state = STATE_OFF
         self.last_error = ""
         # 两个整数计数器，专门回答"帧到底来没来、来了认不认得出脸"（v1.4.50）。
@@ -856,7 +858,7 @@ class FacePresenceMonitor:
             # No worker means its finally block cannot release the starting latch.
             self._starting = False
             self.state = STATE_FAILED
-            self.last_error = _friendly_error(exc)
+            self.last_error = _friendly_error(exc, getattr(self, "i18n", None))
             log_swallow("sf_presence.request_start", exc)
             return self.state
         return STATE_STARTING
@@ -888,9 +890,9 @@ class FacePresenceMonitor:
         if (self._session is not None or self._output is not None or self._delegate is not None):
             if not self._teardown():
                 self.state = STATE_FAILED
-                self.last_error = "上一次摄像头会话尚未停止，等待重试"
+                self.last_error = i18n_text(self, 'face_guard.previous_session_stopping')
                 return self.state
-        cls, why = _load_frameworks()
+        cls, why = _load_frameworks(getattr(self, "i18n", None))
         if cls is None:
             self.state = STATE_UNSUPPORTED
             self.last_error = why
@@ -911,7 +913,7 @@ class FacePresenceMonitor:
         if status in (STATE_DENIED, STATE_RESTRICTED):
             # 不静默降级成"看起来开了其实没跑"：状态直接给界面显示，并留日志。
             self.state = status
-            self.last_error = "摄像头权限为 %s" % status
+            self.last_error = i18n_text(self, 'face_guard.permission_state', state=status)
             # 2026-11-02 走查 F-G-02：同上，按 status 分 key，首条必记、其后每 30 次一条。
             log_line_throttled("face_guard.%s" % status,
                                "face_guard %s" % status,
@@ -928,8 +930,8 @@ class FacePresenceMonitor:
             # 时候发起"。状态行与诊断包必须把原因说出来，不能"看起来开了其实没跑"。
             self.state = STATE_NEEDS_AUTH
             # 这一行会被界面直接显示，所以指的路径必须是屏幕上真实存在的那一项。
-            self.last_error = ("还没请求过摄像头权限：点一次菜单里的「%s」就会问你"
-                               % FACE_GUARD_MENU_TEXT)
+            self.last_error = (i18n_text(self, 'face_guard.permission_not_requested',
+                                        action=i18n_text(self, 'menu.auto_hide_window')))
             log_line_throttled("face_guard.needs_auth",
                                "face_guard 未授权：不主动弹系统框，等用户在菜单里主动开启时再请求",
                                level="WARNING", every=30)
@@ -938,7 +940,7 @@ class FacePresenceMonitor:
         device = _camera_devices(cls)
         if device is None:
             self.state = STATE_NO_CAMERA
-            self.last_error = "没有可用的摄像头设备"
+            self.last_error = i18n_text(self, 'face_guard.no_camera_device')
             # 2026-11-02 走查 F-G-02：同上。
             log_line_throttled("face_guard.no_camera", "face_guard no camera",
                                level="WARNING", every=30)
@@ -948,7 +950,7 @@ class FacePresenceMonitor:
             self._build_session(cls, device)
         except Exception as exc:
             self.state = STATE_FAILED
-            self.last_error = _friendly_error(exc)
+            self.last_error = _friendly_error(exc, getattr(self, "i18n", None))
             self._teardown()
             # 同一异常反复出现时不逐次刷 ERROR（复核 F2）：主窗对没起来的会话按
             # 10 秒节拍重试，逐条记录一天能写 8640 行，把真实故障挤出 7 天轮转。
@@ -1068,9 +1070,7 @@ class FacePresenceMonitor:
         last = _ACCESS_ASKED_AT
         if last is not None and (now - last) < FACE_GUARD_REASK_COOLDOWN_SEC:
             self.state = STATE_STARTING
-            self.last_error = ("已经向系统请求过摄像头权限，请在弹窗里作答；"
-                               "弹窗没看见就稍后再点一次（约 %.0f 秒后可以重问）"
-                               % FACE_GUARD_REASK_COOLDOWN_SEC)
+            self.last_error = (i18n_text(self, 'face_guard.permission_prompt_waiting', seconds=FACE_GUARD_REASK_COOLDOWN_SEC))
             return "asked"
         self.state = STATE_STARTING
         self._request_access()
@@ -1078,7 +1078,7 @@ class FacePresenceMonitor:
             return self.state
         _ACCESS_ASKED_AT = now
         self._access_asked = True
-        self.last_error = "等待用户在系统弹窗里允许摄像头"
+        self.last_error = i18n_text(self, 'face_guard.waiting_for_allow')
         return "requested"
 
     def _request_access(self):
@@ -1102,14 +1102,14 @@ class FacePresenceMonitor:
         try:
             # 只为注册 AVFoundation 的方法元数据（block 签名），不取它的符号
             import AVFoundation                            # noqa: F401
-        except Exception as exc:
+        except Exception:
             self.state = STATE_UNSUPPORTED
-            self.last_error = "缺少 pyobjc-framework-AVFoundation，无法弹授权框: %r" % (exc,)
+            self.last_error = i18n_text(self, 'face_guard.avfoundation_missing')
             log_line("face_guard cannot request access: AVFoundation bridge missing", "ERROR")
             return
         cls = self._cls
         if cls is None:
-            cls, why = _load_frameworks()
+            cls, why = _load_frameworks(getattr(self, "i18n", None))
             if cls is None:
                 self.state = STATE_UNSUPPORTED
                 self.last_error = why
@@ -1122,13 +1122,13 @@ class FacePresenceMonitor:
                     "face_guard permission granted=%r" % bool(granted)))
         except Exception as exc:
             self.state = STATE_FAILED
-            self.last_error = _friendly_error(exc)
+            self.last_error = _friendly_error(exc, getattr(self, "i18n", None))
             log_line("face_guard permission request failed: %r" % (exc,), "ERROR")
 
     def _build_session(self, cls: Dict[str, Any], device):
         session = cls["AVCaptureSession"].alloc().init()
         if session is None:
-            raise RuntimeError("AVCaptureSession 构造失败")
+            raise RuntimeError(i18n_text(self, 'face_guard.capture_session_failed'))
         # Own partial resources before any native call can fail: teardown must detach before release.
         self._session = session
         self._apply_power_profile(session, device)
@@ -1146,17 +1146,16 @@ class FacePresenceMonitor:
         input_port, input_err = res if isinstance(res, tuple) else (res, None)
         if input_port is None:
             # 旧写法是 `if not input_port` —— 对元组恒为假，等于这条保护从来没生效过。
-            raise RuntimeError("摄像头输入通道建立失败（设备可能被别的进程占用）：%s"
-                               % (input_err or "系统未给出原因"))
+            raise RuntimeError(i18n_text(self, 'face_guard.camera_input_failed'))
 
         if not session.canAddInput_(input_port):
-            raise RuntimeError("系统拒绝加入摄像头输入通道")
+            raise RuntimeError(i18n_text(self, 'face_guard.camera_input_rejected'))
         self._input = input_port
         session.addInput_(input_port)
 
         output = cls["AVCaptureVideoDataOutput"].alloc().init()
         if output is None:
-            raise RuntimeError("视频输出通道构造失败")
+            raise RuntimeError(i18n_text(self, 'face_guard.video_output_failed'))
         self._output = output
         delegate = self._make_sink(cls)
         self._delegate = delegate
@@ -1166,7 +1165,7 @@ class FacePresenceMonitor:
         queue = _dispatch_queue()
         output.setSampleBufferDelegate_queue_(delegate, queue)
         if not session.canAddOutput_(output):
-            raise RuntimeError("系统拒绝加入视频输出通道")
+            raise RuntimeError(i18n_text(self, 'face_guard.video_output_rejected'))
         session.addOutput_(output)
         # 刻意不去改 AVCaptureConnection.videoOrientation：Mac 内置摄像头的帧本身
         # 就是正立的，VNImageRequestHandler 会读 sample buffer 自带的方向信息。

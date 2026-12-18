@@ -722,7 +722,11 @@ def _bundle_version(app: Path) -> str:
 def _complete_quality(record_path: Path, state: dict[str, Any]) -> dict[str, Any]:
     """Validate a frozen post-release record without revalidating today's source tree."""
     record = evidence.load(record_path)
-    if record.get("release_qualification", {}).get("stage") != "complete":
+    limitations = record.get("unverified_limitations")
+    if (record.get("release_qualification", {}).get("stage") != "complete"
+            or (limitations is not None and (
+                not isinstance(limitations, list)
+                or any("不能进入 complete" in str(item) for item in limitations)))):
         raise ValueError("质量记录尚未完成真实验收")
     if record.get("release_artifacts", {}).get("version") != state["version"]:
         raise ValueError("质量记录版本不匹配")
@@ -749,7 +753,7 @@ def finish(root: Path, path: Path, record_path: Path, readback: Path,
     state = validate_frozen(root, path, "released_pending_acceptance") if frozen else validate(root, path, "released_pending_acceptance")
     quality_reference = reference(record_path)
     manifest_reference = reference(record_path.with_suffix(".manifest.json"))
-    record = _complete_quality(record_path, state)
+    _complete_quality(record_path, state)
     report = evidence.load(readback)
     if (report.get("verified") is not True or report.get("version") != state["version"]
             or report.get("artifacts") != state["artifacts"]
@@ -775,10 +779,14 @@ def finish(root: Path, path: Path, record_path: Path, readback: Path,
         raise ValueError("公开发布回执已变化")
     public = evidence.load(Path(publication["path"]))
     commit = public.get("public_commit")
+    source_commit = report["checks"]["public_source"].get("observation", {}).get("commit")
+    branch_commit = report["checks"]["public_source"].get("observation", {}).get("branch_commit")
+    ci_commit = report["checks"]["public_ci"].get("observation", {}).get("head_sha")
+    valid_public_binding = source_commit == commit and ci_commit == commit
+    if frozen and source_commit == commit and isinstance(branch_commit, str) and branch_commit:
+        valid_public_binding = ci_commit == branch_commit
     if (public.get("version") != state["version"] or public.get("source") != state["source"]
-            or not isinstance(commit, str) or not commit
-            or report["checks"]["public_source"].get("observation", {}).get("commit") != commit
-            or report["checks"]["public_ci"].get("observation", {}).get("head_sha") != commit):
+            or not isinstance(commit, str) or not commit or not valid_public_binding):
         raise ValueError("公开发布回执、源码与 CI 未绑定同一版本和提交")
     for role in ("source_zip", "checksums"):
         item = public.get(role)

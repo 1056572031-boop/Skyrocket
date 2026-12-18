@@ -270,7 +270,6 @@ class TestVersion(unittest.TestCase):
     """
 
     def test_version_format(self):
-        import re
         self.assertRegex(m.APP_VERSION, r"^\d+\.\d+\.\d+$",
                          "APP_VERSION 必须是纯三段数字（例如 1.3.68），不得含 v 前缀或后缀")
 
@@ -447,7 +446,6 @@ class TestHttpGetStatus(unittest.TestCase):
         sf_quote.http_get = _ORIG_HTTP_GET
 
     def test_status_recorded(self):
-        import urllib.request
 
         class _FakeResp:
             status = 200

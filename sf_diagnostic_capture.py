@@ -10,7 +10,8 @@ import math
 import os
 import time
 
-from sf_constants import APP_VERSION, BETA_SUFFIX, RELEASE_STAGE
+from sf_constants import APP_VERSION, RELEASE_STAGE
+from sf_i18n import i18n_text
 from targets import STATE_HIT
 from sf_face_guard_controller import FaceGuardController
 from sf_target_controller import TargetController
@@ -512,7 +513,8 @@ def prepare_diagnostics(window, temp_out, sources: DiagnosticSources, *,
                     "http_status": network["last_http_status"],
                     "stage": RELEASE_STAGE, "bundle_id": sources.bundle_id,
                     "version_label": _field("version_label", lambda: "v" + sources.bundle_version()
-                        + (BETA_SUFFIX if RELEASE_STAGE == "beta" else ""), "", "diagnostics"),
+                        + ((" " + i18n_text(window, "update.beta_label")) if RELEASE_STAGE == "beta" else ""),
+                        "", "diagnostics"),
                     "running_bundle_id": _field("running_bundle_id", sources.running_bundle_id, "", "diagnostics"),
                     "log_keep": sources.log_keep, "log_max": sources.log_max,
                     "started": started}

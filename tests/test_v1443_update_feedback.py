@@ -44,7 +44,7 @@ _show_checking = FloatWindow._show_checking_dialog  # discipline-ok(R5): 同上
 _show_previous_result = FloatWindow._show_previous_update_result  # discipline-ok(R5): 同上
 
 _NEW = sf_update.UpdateInfo(
-    "9.9.9", "本轮说明",
+    "9.9.9", "1. 本轮说明",
     "https://github.com/o/r/releases/download/v/a.zip", 8, "a" * 64)
 
 _QAPP = None
@@ -81,6 +81,8 @@ def _fake(prompts=None, messages=None, feedback=None, downloads=None, **override
         "_prompt_update": lambda self, value: (
             prompts.append(value) if prompts is not None else None),
         "_show_update_message": lambda self, *a, **k: (
+            messages.append(a) if messages is not None else None),
+        "show_update_message": lambda self, *a, **k: (
             messages.append(a) if messages is not None else None),
         "_show_checking_dialog": lambda self: (
             feedback.append("checking") if feedback is not None else None),
@@ -129,7 +131,7 @@ class ClickNeverSilentTest(SFCase):
         with patch("stock_float_window.threading.Thread"):
             _check_bg(host, manual=True)
         _handle_result(host, False, None, None)
-        self.assertEqual(messages, [("检查更新", "当前已是最新版本。")])
+        self.assertEqual(messages, [("Check for Updates", "You're up to date.")])
 
     def test_inflight_result_reports_failure_when_user_clicked(self):
         messages, retries = [], []
@@ -219,9 +221,10 @@ class ClickNeverSilentTest(SFCase):
         with patch.object(sf_system_alert, "show_alert", show_alert), \
                 patch.object(sf_system_alert, "bundled_icon_path", return_value=None):
             _prompt(host, _NEW)
-        self.assertEqual(captured["buttons"], ("暂不更新", "更新并重启应用"))
-        self.assertEqual(captured["default"], "更新并重启应用")
-        self.assertEqual(captured["cancel"], "暂不更新")
+        self.assertEqual(captured["buttons"], (
+            ("update.not_now", "Not now"), ("update.restart", "Update and restart")))
+        self.assertEqual(captured["default"], ("update.restart", "Update and restart"))
+        self.assertEqual(captured["cancel"], ("update.not_now", "Not now"))
         self.assertIn("本轮说明", captured["info"])
 
     def test_deferring_ready_update_does_not_launch_and_restart_uses_cached_zip(self):
@@ -237,9 +240,9 @@ class ClickNeverSilentTest(SFCase):
             "_download_update_background": lambda self, *args, **kwargs: (
                 events.append(("redownload", args, kwargs))),
         })()
-        _handle_prompt_answer(host, "暂不更新")
+        _handle_prompt_answer(host, "update.not_now")
         self.assertEqual(events, [])
-        _handle_prompt_answer(host, "更新并重启应用")
+        _handle_prompt_answer(host, "update.restart")
         self.assertEqual(events, [(_NEW, "/tmp/Skyrocket-9.9.9.zip")])
 
     def test_repeated_clicks_do_not_stack_checking_dialogs(self):
@@ -277,7 +280,7 @@ class ClickNeverSilentTest(SFCase):
              patch("stock_float_window.threading.Thread"):
             _check_bg(host, manual=True)
             _check_bg(host, manual=True)
-        self.assertEqual(calls, ["正在检查更新，请稍候…"], "重复点击不得叠第二张框")
+        self.assertEqual(calls, ["Checking for updates…"], "重复点击不得叠第二张框")
 
 
 class ResumeThrottleTest(SFCase):
@@ -367,9 +370,9 @@ class PreviousInstallResultTest(SFCase):
             for _ in results:
                 _show_previous_result(host)
         self.assertEqual(len(shown), 3)
-        self.assertIn("已自动保留原版本", shown[0][1])
-        self.assertIn("自动恢复原版本失败", shown[1][1])
-        self.assertEqual(shown[2], ("更新未完成", "更新未完成，当前版本未受影响。"))
+        self.assertIn("The previous version was kept.", shown[0][1])
+        self.assertIn("could not be restored", shown[1][1])
+        self.assertEqual(shown[2], ("Update incomplete", "The update didn't finish. This version was not changed."))
 
     def test_installed_or_missing_result_is_silent(self):
         shown = []
@@ -486,7 +489,7 @@ class CheckingDialogIsNotAPrerequisiteTest(SFCase):
              patch.object(stock_float_window, "log_swallow", lambda *a, **k: None):
             _check_bg(host, manual=True)
         _handle_result(host, False, None, None)
-        self.assertEqual(messages, [("检查更新", "当前已是最新版本。")])
+        self.assertEqual(messages, [("Check for Updates", "You're up to date.")])
 
     def test_working_dialog_behaves_as_before(self):
         feedback = []

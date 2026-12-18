@@ -44,7 +44,6 @@ import make_update_assets as mua
 import shell_cjk_scan as cjk
 import release_sequence as rs
 import publish_update_release as publish
-import probe_force_update as force_probe
 import verify_face_presence as face
 
 load_month_cache = sf_calendar._load_month_cache  # discipline-ok(R5): disk-cache loader is the tested unit

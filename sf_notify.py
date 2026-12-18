@@ -14,6 +14,7 @@
 注意：本模块在 dev 态（无桌面会话 / UN 不可达）会自动降级 osascript，
       且 v6 明文：UN 能否在**打包后 .app** 上投递是硬验收门，需真机实测。
 """
+from sf_i18n import i18n_text
 
 import collections
 import math
@@ -353,10 +354,17 @@ def reset_delivery_probe():
 _DELEGATE = None
 
 
-def target_notification_title(name, code):
-    """目标价提醒标题：优先股票名称，名称缺失时回退股票代码。"""
-    label = str(name or "").strip() or str(code or "").strip() or "股票"
-    return "%s 目标价" % label
+def target_notification_title(name, code, context=None):
+    """目标价提醒标题：优先股票名称，名称缺失时回退股票代码。
+
+    现网投递走 v2，不再调用这里。没有语言快照时保持原来的中文标题，
+    以免没有上下文的调用方和既有测试突然变成英文。
+    """
+    label = str(name or "").strip() or str(code or "").strip()
+    if context is None:
+        return "%s 目标价" % (label or "股票")
+    return i18n_text(context, 'notification.price_alert_title',
+                     name=label or i18n_text(context, 'menu.symbol'))
 
 
 def last_authorization_answer():
@@ -798,23 +806,30 @@ def _deliver_impl(title, subtitle, body, semantic_key=None, on_click=None, *,
         return fallback()
 
 
+_OSASCRIPT_NOTIFY = (
+    "on run argv\n"
+    "display notification (item 2 of argv) with title (item 1 of argv)\n"
+    "end run"
+)
+
+
 def _deliver_osascript(title, subtitle, body, on_complete=None):
     """osascript 降级路线：无点击回调（已知损失）。
+
+    标题和正文只作为 argv 传入。脚本源码是常量，用户句子里的引号不会变成代码。
 
     R35-4：必须在**后台线程**执行。deliver() 由行情 tick 在 UI 线程调用，
     一旦 _USE_OSASCRIPT 被置真（UN 投递失败后永久降级），每条目标价通知都会
     同步跑一次 subprocess（最长 5s 超时）——界面会明显卡顿。改为投递即返回。
     """
     head = "%s %s" % (title, subtitle) if subtitle else title
-    # 转义双引号，避免脚本注入/语法错误
-    head_s = head.replace('"', "'")
-    body_s = body.replace('"', "'")
-    script = 'display notification "%s" with title "%s"' % (body_s, head_s)
+    script = _OSASCRIPT_NOTIFY
 
     def _run():
         success = False
         try:
-            result = subprocess.run(["/usr/bin/osascript", "-e", script], check=False,
+            result = subprocess.run(
+                ["/usr/bin/osascript", "-e", script, str(head), str(body)], check=False,
                                     capture_output=True, timeout=5)
             success = result.returncode == 0
             if not success:

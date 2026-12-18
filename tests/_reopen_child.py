@@ -59,7 +59,7 @@ else:
         enc = [enc[0].decode()] + [t.decode() for t in enc[1]]
 print("ENC_PRODUCT=%s" % json.dumps(enc), flush=True)
 
-import AppKit                            # noqa: E402  框架元数据就位后现造对照类
+import AppKit                            # noqa: E402,F401  框架元数据就位后现造对照类
 
 class _HotNatural(NSObject):
     def applicationShouldHandleReopen_hasVisibleWindows_(self, app, flag):

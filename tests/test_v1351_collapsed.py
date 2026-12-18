@@ -402,7 +402,6 @@ class TestChartFillHasArea(TestCollapsedBase):
     def test_fill_area_is_a_real_region_not_a_hairline(self):
         with_fill = self._render_with_fill()
         without = self._render_with_fill(skip_fill=True)
-        total = with_fill.width() * with_fill.height()
         delta = self._opaque_px(with_fill) - self._opaque_px(without)
         rect = self._band_rect(with_fill.width(), with_fill.height())
         self.assertGreater(delta, 0,
@@ -428,8 +427,6 @@ class TestChartFillHasArea(TestCollapsedBase):
         """判据自己必须能失败：拿"填充已关掉"那张图去跑第一条，必须不达标。"""
         without = self._render_with_fill(skip_fill=True)
         with_fill = self._render_with_fill()
-        total = with_fill.width() * with_fill.height()
-        rect = self._band_rect(with_fill.width(), with_fill.height())
         delta = self._opaque_px(with_fill) - self._opaque_px(without)
         # 反向验证：把"有填充"当成"没有填充"来比，差值必须为 0
         self.assertEqual(self._opaque_px(without) - self._opaque_px(without), 0)

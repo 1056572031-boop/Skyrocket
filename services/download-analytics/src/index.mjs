@@ -29,6 +29,10 @@ const RELEASE_PAGE =
 const MANIFEST_URL =
   "https://raw.githubusercontent.com/1056572031-boop/StockFloat-TargetPrice-Releases/main/Skyrocket-update.json";
 const VERSION_CACHE_KEY = "https://skyrocket-downloads.pages.dev/__version-cache";
+// 只有正式域名允许搜索引擎收录首页；预览分支（review-*.pages.dev）等其他域名一律不收录。
+const PRODUCTION_HOST = "skyrocket-downloads.pages.dev";
+const PUBLIC_ROBOTS = "User-agent: *\nDisallow: /download\nDisallow: /stats\nDisallow: /owner\nDisallow: /health\n";
+const PRIVATE_ROBOTS = "User-agent: *\nDisallow: /\n";
 const VERSION_CACHE_SECONDS = 300;
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -617,7 +621,8 @@ async function route(request, env, ctx, failureContext) {
     const shown = await cachedLatestVersion(CURRENT_VERSION, ctx);
     // 页面不带 cookie，因此可短暂缓存：浏览器 60 秒、边缘 5 分钟。版本刷新有 Worker 自己的 5 分钟缓存，
     // 两者同量级；发版部署会切换产物，旧页面至多短暂保留，静态素材又因内容指纹不会串版本。
-    return html(200, page(shown, dmgBytesFor(shown)), { "content-security-policy": LANDING_CSP, "cache-control": landingCacheControl() });
+    const indexing = url.hostname === PRODUCTION_HOST ? {} : { "x-robots-tag": "noindex, nofollow" };
+    return html(200, page(shown, dmgBytesFor(shown)), { "content-security-policy": LANDING_CSP, "cache-control": landingCacheControl(), ...indexing });
   }
   if (reads && url.pathname === "/health") {
     let database = false;
@@ -636,7 +641,7 @@ async function route(request, env, ctx, failureContext) {
     return json(405, { error: "method_not_allowed" }, { allow: "GET, HEAD" });
   }
   if (reads && url.pathname === "/privacy") return privacyPage();
-  if (reads && url.pathname === "/robots.txt") return text(200, "User-agent: *\nDisallow: /\n");
+  if (reads && url.pathname === "/robots.txt") return text(200, url.hostname === PRODUCTION_HOST ? PUBLIC_ROBOTS : PRIVATE_ROBOTS);
   if (reads && url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
   if (url.pathname === "/download") {
     if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method_not_allowed" }, { allow: "GET, HEAD" });

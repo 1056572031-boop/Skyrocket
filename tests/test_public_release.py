@@ -56,6 +56,56 @@ class PublicReleaseCase(SFCase):
             check=True,
         )
 
+    def test_snapshot_lanes_use_measured_default_only_when_caller_did_not_choose(self):
+        snapshot = self.root / "snapshot"
+        (snapshot / "tools").mkdir(parents=True)
+        (snapshot / "run_tests.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (snapshot / "tools" / "lane_runner.py").write_text(
+            "def auto_lanes():\n    return 4\n", encoding="utf-8")
+        self.assertEqual(public._snapshot_lanes(snapshot, {}), 4)  # discipline-ok(R5): 直接验证快照车道默认值私有缝
+        self.assertIsNone(public._snapshot_lanes(snapshot, {"SF_LANES": "0"}))  # discipline-ok(R5): 直接验证显式 SF_LANES 不被覆盖
+        self.assertIsNone(public._snapshot_lanes(snapshot, {"SF_LANES": ""}))  # discipline-ok(R5): 直接验证空 SF_LANES 不被覆盖
+        missing = self.root / "empty-snapshot"
+        missing.mkdir()
+        self.assertIsNone(public._snapshot_lanes(missing, {}))  # discipline-ok(R5): 直接验证缺快照工具时不猜车道
+        with patch.dict(os.environ, {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, clear=True):
+            env, contract = public._snapshot_environment(lanes=4)  # discipline-ok(R5): 直接验证快照环境契约
+        self.assertEqual(env["SF_LANES"], "4")
+        self.assertEqual(contract["lanes"], 4)
+        self.assertEqual(contract["required"], {
+            "SF_PUBLIC_REGRESSION": "1", "QT_QPA_PLATFORM": "offscreen",
+        })
+
+    def test_snapshot_lanes_error_paths_fall_back_to_serial(self):
+        snapshot = self.root / "lanes"
+        (snapshot / "tools").mkdir(parents=True)
+        (snapshot / "run_tests.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (snapshot / "tools" / "lane_runner.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+        self.assertIsNone(public._snapshot_lanes(snapshot, {}))  # discipline-ok(R5): 直接验证车道探针失败路径
+        with patch.object(public.subprocess, "run", side_effect=OSError("boom")):
+            self.assertIsNone(public._snapshot_lanes(snapshot, {}))  # discipline-ok(R5): 直接验证车道探针异常路径
+        bad = subprocess.CompletedProcess([], 0, stdout="not-a-number\n", stderr="")
+        with patch.object(public.subprocess, "run", return_value=bad):
+            self.assertIsNone(public._snapshot_lanes(snapshot, {}))  # discipline-ok(R5): 直接验证车道探针解析失败路径
+
+    def test_snapshot_regression_uses_auto_lanes_for_default_run_tests(self):
+        (self.root / "run_tests.sh").write_text(
+            '#!/bin/sh\nprintf "%s" "${SF_LANES-unset}" > "$SNAPSHOT_LANE_OUT"\nexit 0\n',
+            encoding="utf-8")
+        (self.root / "run_tests.sh").chmod(0o755)
+        (self.root / "tools").mkdir()
+        (self.root / "tools" / "lane_runner.py").write_text(
+            "def auto_lanes():\n    return 4\n", encoding="utf-8")
+        self.init_repo()
+        out = self.root.parent / "snapshot-lanes.txt"
+        # 提交钩子会预先 export SF_LANES；不先清掉的话，这条用例只证明“继承了外层车道”，
+        # 覆盖不到快照自己推导车道并写回环境的那两行。
+        with patch.dict(os.environ, {"SNAPSHOT_LANE_OUT": str(out)}):
+            os.environ.pop("SF_LANES", None)
+            code = public.regress_snapshot(self.root, work=self.root.parent / "regress-lanes")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.read_text(encoding="utf-8"), "4")
+
     def test_current_document_resource_checks_match_the_documents_before_packaging(self):
         import release_feature_check as features
 
@@ -478,6 +528,7 @@ class PublicReleaseCase(SFCase):
     def test_export_excludes_internal_pointer_guard_tests(self):
         self.assertTrue(public.export_excluded("tests/test_agents_pointers.py"))
         self.assertTrue(public.export_excluded("tests/test_reads_overview.py"))
+        self.assertTrue(public.export_excluded("tests/test_i18n_tool_coverage.py"))
 
     def test_history_audit_tolerates_pointer_guard_test_published_before_it_was_excluded(self):
         # v1.4.111 的公开快照带出过 tests/test_agents_pointers.py，它留在公开历史里。
@@ -625,6 +676,181 @@ class PublicReleaseCase(SFCase):
         self.assertIn("snapshot green", log.read_text(encoding="utf-8"))
         self.assertTrue(receipt["started_at"])
         self.assertTrue(receipt["ended_at"])
+
+    def test_snapshot_regression_reuses_a_matching_passed_receipt_without_exporting_again(self):
+        """The production change that must fail this test is skipping a second identical snapshot run."""
+        import release_anchor
+
+        self.init_repo()
+        anchor_path = self.root / "build/release-anchor.json"
+        release_anchor.create_anchor(self.root, anchor_path, public.APP_VERSION, None)
+        receipt_path = self.root / "build/public-snapshot-receipt.json"
+        command = [sys.executable, "-c", "print('snapshot green')"]
+        exports = {"n": 0}
+        real_export = public.export_source
+
+        def export_once(*args, **kwargs):
+            exports["n"] += 1
+            return real_export(*args, **kwargs)
+
+        with patch.object(public, "export_source", side_effect=export_once):
+            first = public.regress_snapshot(
+                self.root, command, work=self.root.parent / "regress",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            )
+            original = receipt_path.read_bytes()
+            second = public.regress_snapshot(
+                self.root, command, work=self.root.parent / "regress-again",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            )
+
+        self.assertEqual(first, 0)
+        self.assertEqual(second, 0)
+        self.assertEqual(exports["n"], 1)
+        self.assertEqual(receipt_path.read_bytes(), original)
+
+    def test_snapshot_regression_reruns_when_a_build_input_changes(self):
+        """The production change that must fail this test is refusing reuse after a build input changes."""
+        import release_anchor
+
+        self.init_repo()
+        anchor_path = self.root / "build/release-anchor.json"
+        release_anchor.create_anchor(self.root, anchor_path, public.APP_VERSION, None)
+        receipt_path = self.root / "build/public-snapshot-receipt.json"
+        command = [sys.executable, "-c", "print('snapshot green')"]
+        exports = {"n": 0}
+        real_export = public.export_source
+
+        def export_once(*args, **kwargs):
+            exports["n"] += 1
+            return real_export(*args, **kwargs)
+
+        with patch.object(public, "export_source", side_effect=export_once):
+            first = public.regress_snapshot(
+                self.root, command, work=self.root.parent / "regress",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            )
+            readme = self.root / "README.md"
+            readme.write_text(readme.read_text(encoding="utf-8") + "\nchanged\n", encoding="utf-8")
+            second = public.regress_snapshot(
+                self.root, command, work=self.root.parent / "regress-again",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            )
+            third = public.regress_snapshot(
+                self.root, command, work=self.root.parent / "regress-stable",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            )
+
+        self.assertEqual(first, 0)
+        self.assertEqual(second, 0)
+        self.assertEqual(third, 0)
+        self.assertEqual(exports["n"], 2)
+
+    def test_snapshot_regression_does_not_reuse_a_failed_or_altered_receipt(self):
+        """The production change that must fail this test is rerunning after a failed, edited, or different run."""
+        import release_anchor
+
+        self.init_repo()
+        anchor_path = self.root / "build/release-anchor.json"
+        release_anchor.create_anchor(self.root, anchor_path, public.APP_VERSION, None)
+        receipt_path = self.root / "build/public-snapshot-receipt.json"
+        failed = [sys.executable, "-c", "raise SystemExit(7)"]
+        exports = {"n": 0}
+        real_export = public.export_source
+
+        def export_once(*args, **kwargs):
+            exports["n"] += 1
+            return real_export(*args, **kwargs)
+
+        with patch.object(public, "export_source", side_effect=export_once):
+            self.assertEqual(public.regress_snapshot(
+                self.root, failed, work=self.root.parent / "regress",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            ), 7)
+            self.assertEqual(public.regress_snapshot(
+                self.root, failed, work=self.root.parent / "regress-again",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            ), 7)
+        self.assertEqual(exports["n"], 2)
+
+        exports["n"] = 0
+        passed = [sys.executable, "-c", "print('snapshot green')"]
+        with patch.object(public, "export_source", side_effect=export_once):
+            self.assertEqual(public.regress_snapshot(
+                self.root, passed, work=self.root.parent / "regress-pass",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            ), 0)
+            log = Path(json.loads(receipt_path.read_text(encoding="utf-8"))["log_path"])
+            log.write_text(log.read_text(encoding="utf-8") + "tampered\n", encoding="utf-8")
+            self.assertEqual(public.regress_snapshot(
+                self.root, passed, work=self.root.parent / "regress-tamper",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            ), 0)
+            other = [sys.executable, "-c", "print('other command')"]
+            self.assertEqual(public.regress_snapshot(
+                self.root, other, work=self.root.parent / "regress-other",
+                anchor_path=anchor_path, evidence_out=receipt_path,
+            ), 0)
+        self.assertEqual(exports["n"], 3)
+
+    def test_snapshot_receipt_reuse_rejects_incomplete_records(self):
+        """The production change that must fail this test is each rejected-receipt return."""
+        import release_anchor
+
+        self.init_repo()
+        anchor_path = self.root / "build/release-anchor.json"
+        anchor = release_anchor.create_anchor(self.root, anchor_path, public.APP_VERSION, None)
+        receipt_path = self.root / "build/public-snapshot-receipt.json"
+        command = [sys.executable, "-c", "print('snapshot green')"]
+        self.assertEqual(public.regress_snapshot(
+            self.root, command, work=self.root.parent / "regress",
+            anchor_path=anchor_path, evidence_out=receipt_path,
+        ), 0)
+        valid = json.loads(receipt_path.read_text(encoding="utf-8"))
+        missing = self.root / "build/missing-receipt.json"
+        self.assertFalse(public._snapshot_receipt_can_be_reused(  # discipline-ok(R5): the private reuse gate is the behavior under test
+            self.root, missing, anchor, command))
+        receipt_path.write_text("{", encoding="utf-8")
+        self.assertFalse(public._snapshot_receipt_can_be_reused(  # discipline-ok(R5): the private reuse gate is the behavior under test
+            self.root, receipt_path, anchor, command))
+        receipt_path.write_text("[]\n", encoding="utf-8")
+        self.assertFalse(public._snapshot_receipt_can_be_reused(  # discipline-ok(R5): the private reuse gate is the behavior under test
+            self.root, receipt_path, anchor, command))
+
+        def rejected(**changes):
+            broken = json.loads(json.dumps(valid))
+            broken.update(changes)
+            receipt_path.write_text(json.dumps(broken), encoding="utf-8")
+            self.assertFalse(public._snapshot_receipt_can_be_reused(  # discipline-ok(R5): the private reuse gate is the behavior under test
+                self.root, receipt_path, anchor, command))
+
+        rejected(inflight=True)
+        rejected(environment=[])
+        rejected(anchor_id="REL-000000000000")
+        rejected(anchor_digest="0" * 64)
+        rejected(export_policy_token="different")
+        rejected(environment={
+            "required": {"SF_PUBLIC_REGRESSION": "0", "QT_QPA_PLATFORM": "cocoa"},
+            "scrubbed": list(public.SNAPSHOT_SCRUBBED_ENV),
+            "git_prefix_excluded": True,
+        })
+        rejected(environment={
+            "required": valid["environment"]["required"],
+            "scrubbed": [],
+            "git_prefix_excluded": True,
+        })
+        rejected(environment={
+            "required": valid["environment"]["required"],
+            "scrubbed": list(public.SNAPSHOT_SCRUBBED_ENV),
+            "git_prefix_excluded": False,
+        })
+        log_dir = self.root / "build/not-a-log"
+        log_dir.mkdir()
+        rejected(log_path=str(log_dir), log_sha256=valid["log_sha256"])
+        receipt_path.write_text(json.dumps(valid), encoding="utf-8")
+        with patch.object(Path, "read_bytes", side_effect=OSError("unreadable log")):
+            self.assertFalse(public._snapshot_receipt_can_be_reused(  # discipline-ok(R5): the private reuse gate is the behavior under test
+                self.root, receipt_path, anchor, command))
 
     def test_snapshot_regression_writes_a_nonreusable_failure_receipt(self):
         """The production change that must fail this test is failed-receipt emission."""

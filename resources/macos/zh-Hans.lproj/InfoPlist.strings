@@ -1,0 +1,3 @@
+"CFBundleName" = "Skyrocket";
+"CFBundleDisplayName" = "Skyrocket";
+"NSCameraUsageDescription" = "检测画面里是否出现第二个人（看到脸或上半身），出现时自动把行情窗口收起到 Dock。视频帧只在本机内存中转瞬处理，不保存、不上传、不做身份识别。";

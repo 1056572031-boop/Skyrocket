@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from sf_i18n import i18n_text
 """模块化拆分 v1.2.13：sf_ui_render —— 由 stock_float_window.py FloatWindow 方法搬移生成。"""
 
 import math
@@ -10,7 +11,7 @@ from typing import cast
 from PyQt6.QtWidgets import QWidget
 from PyQt6.QtGui import (QColor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QPainter,
                          QPainterPath, QPen, QBrush, QLinearGradient, QImage)
-from PyQt6.QtCore import Qt, QRect, QRectF, QPoint, QPointF, QTimer
+from PyQt6.QtCore import Qt, QLocale, QRect, QRectF, QPoint, QPointF, QTimer
 from sf_constants import (R, GLASS_INSET, LIQUID_GLASS_INSET, LIQUID_GLASS_RIM_RGB,
                          BG_ALPHA_DEFAULT, FG_DIM, UP_RED_HEX, DOWN_GREEN_HEX,
                          BTN_ICON_PT)
@@ -151,7 +152,29 @@ def _pct_color(v):
     return RED if v > 0 else (GREEN if v < 0 else FG_DIM)
 
 
-def bottom_rows(quote):
+_BADGE_KEYS = {"涨停": "quote.limit_up", "跌停": "quote.limit_down", "停牌": "quote.halted"}
+_MARKET_STATUS_KEYS = {
+    "休市": "quote.market_holiday",
+    "未开盘": "quote.not_open",
+    "午间休市": "quote.lunch_break",
+    "已收盘": "quote.session_closed",
+    "集合竞价": "quote.call_auction",
+    "竞价结束": "quote.auction_ended",
+}
+
+
+def _market_status_label(owner, label):
+    key = _MARKET_STATUS_KEYS.get(label)
+    return i18n_text(owner, key) if key else label
+
+
+def badge_label(badge, context=None):
+    """徽标比较仍用行情状态码；画出来的文字走语言目录。"""
+    key = _BADGE_KEYS.get(badge)
+    return i18n_text(context, key) if key else badge
+
+
+def bottom_rows(quote, context=None):
     """底部双行文本的唯一实现（v1.2.71 抽为模块级纯函数，可单测）。
 
     v1.2.71 前：这段文本构造在 sf_ui_render._paint_bottom 与
@@ -194,8 +217,8 @@ def bottom_rows(quote):
         price_text = _fmt_hl(quote.get(key)) if price is not None else "--"
         return [percentage, (price_label, price_text, FG_DIM)]
 
-    return (extreme_row("最大涨幅", "最高点", high, "high"),
-            extreme_row("最大跌幅", "最低点", low, "low"))
+    return (extreme_row(i18n_text(context, 'quote.max_rise'), i18n_text(context, 'quote.high'), high, "high"),
+            extreme_row(i18n_text(context, 'quote.max_fall'), i18n_text(context, 'quote.low'), low, "low"))
 
 
 def price_update_rect(w):
@@ -406,6 +429,23 @@ GREEN = QColor(DOWN_GREEN_HEX)    # 同上，值来自 sf_constants.DOWN_GREEN_H
 
 FONT = "PingFang SC"
 
+
+def cjk_ui_font(owner):
+    """简体用苹方简体，繁体用苹方繁体。其他语言仍用苹方简体画中文。"""
+    language = getattr(getattr(owner, "i18n", None), "language_id", "")
+    if language == "zh-Hant":
+        return "PingFang TC"
+    return "PingFang SC"
+
+
+def apply_cjk_locale(owner):
+    """苹方会按当前区域把同一个简体码位画成繁体字形。简体界面必须先切到简体区域。"""
+    language = getattr(getattr(owner, "i18n", None), "language_id", "")
+    if language == "zh-Hans":
+        QLocale.setDefault(QLocale(QLocale.Language.Chinese, QLocale.Script.SimplifiedHanScript, QLocale.Country.China))
+    elif language == "zh-Hant":
+        QLocale.setDefault(QLocale(QLocale.Language.Chinese, QLocale.Script.TraditionalHanScript, QLocale.Country.Taiwan))
+
 NUM_FONT = "D-DIN"
 
 # ---------- v1.2.39：渲染魔法数字收拢（散落数值统一命名，视觉微调只改此处）----------
@@ -433,9 +473,7 @@ CHART_DOT_HL_ALPHA_MIN = 140 # 当前点白描边 alpha 下限
 CHART_DOT_HL_WIDTH = 1       # 当前点白描边线宽
 CHART_DOT_R = 3              # 当前点半径
 LABEL_FONT_PT = 10           # 涨跌幅/高/低标注字号（pt）
-LABEL_OUTSET_X = 3           # 标注底板水平外扩
 LABEL_OUTSET_Y = 1           # 标注底板垂直外扩
-LABEL_RADIUS = 4             # 标注底板圆角
 # 液态玻璃交互只覆盖顶部操作区：不扩大点击范围、不影响行情数字与分时图。
 HOVER_BG_ALPHA = 58          # 悬停受光底板 alpha
 HOVER_STROKE_ALPHA = 108     # 悬停受光描边 alpha
@@ -508,7 +546,8 @@ FONT_CHART_HINT = 10
 # 当前滞后状态改在顶部标签展示，分时曲线不再被遮罩压暗。
 CHART_STALE_MASK_ALPHA = 120
 
-STALE_LABEL_TEXT = "分时滞后·重试中"
+def stale_label_text(context=None):
+    return i18n_text(context, 'quote.intraday_lag_retry')
 STALE_LABEL_H = 16
 STALE_LABEL_FONT = 7
 STALE_LABEL_PAD_X = 5
@@ -518,9 +557,15 @@ STALE_LABEL_BG = QColor(255, 193, 97, 18)
 STALE_LABEL_BORDER = QColor(230, 199, 148, 55)
 
 
-def stale_label_rect(w, text_width):
-    """分时滞后标签右对齐内容边缘，位于名称行和价格行之间。"""
-    width = min(w - 2 * PAD_X, text_width + 2 * STALE_LABEL_PAD_X)
+def stale_label_rect(w, text_width, name_width=0):
+    """分时滞后标签右对齐。名称在左边时留出 4px，不能贴死或重叠。"""
+    gap = 4 if name_width else 0
+    content = max(0, w - 2 * PAD_X)
+    reserved = min(max(0, int(name_width)), max(0, content - gap))
+    if name_width and content > gap + STALE_LABEL_H:
+        reserved = min(reserved, content - gap - STALE_LABEL_H)
+    max_width = max(0, content - reserved - gap)
+    width = min(max_width, text_width + 2 * STALE_LABEL_PAD_X)
     return QRectF(w - PAD_X - width, Y_NAME + NAME_TOP_PAD, width, STALE_LABEL_H)
 
 # v1.4.34（用户要求："文本显示不能与白色虚线贴近或重叠"）：滞后提示**底板**外沿与
@@ -913,6 +958,7 @@ class RenderMixin:
 
         def paintEvent(self, e):
             # 绘制异常不得逃逸到 Qt flush 链；计时仅用于有界诊断，不改变绘制节拍。
+            apply_cjk_locale(self)
             monitor = getattr(self, "_performance_monitor", None)
             paint_started = time.monotonic() if monitor is not None else 0.0
             try:
@@ -1116,20 +1162,20 @@ class RenderMixin:
                 name = self.quote["name"]
                 code = self.quote["code"]
             else:
-                name, code = "加载中...", ""
+                name, code = i18n_text(self, 'quote.loading'), ""
                 no_quote = True
             # 连续网络失败或已展示行情自然过期时，价格保留最后成功值但明确标为不可当实时用。
             net_bad = not self._net_ok or getattr(self, "_quote_stale", False)
             _loading_note("header", no_quote and not net_bad)
             if net_bad:
-                name = "网络异常"
+                name = i18n_text(self, 'error.network')
                 # 分时滞后标签占名称右侧时只显示统一状态，避免时刻文本被截断。
                 if self._last_ok_time and not getattr(self, "_minute_stale", False):
-                    cand = "网络异常 %s" % self._last_ok_time
+                    cand = i18n_text(self, 'error.network_detail', detail=self._last_ok_time)
                     if self._fm(self._font(FONT, FONT_NAME, QFont.Weight.Bold)).horizontalAdvance(cand) <= w - W_NAME - 4:
                         name = cand
                     else:
-                        name = "网络异常"
+                        name = i18n_text(self, 'error.network')
             f_name = self._font(FONT, FONT_NAME, QFont.Weight.Bold)
             p.setFont(f_name)
             p.setPen(FG_DIM if net_bad else FG_NAME)
@@ -1137,7 +1183,9 @@ class RenderMixin:
             name_w = w - W_NAME
             if getattr(self, "_minute_stale", False):
                 label_fm = self._fm(self._font(FONT, STALE_LABEL_FONT, QFont.Weight.Medium))
-                label = stale_label_rect(w, label_fm.horizontalAdvance(STALE_LABEL_TEXT))
+                label = stale_label_rect(
+                    w, label_fm.horizontalAdvance(stale_label_text(self)),
+                    fm.horizontalAdvance(name))
                 name_w = max(0, int(min(name_w, label.left() - PAD_X - 4)))
             elided = fm.elidedText(name, Qt.TextElideMode.ElideRight, name_w)
             # v1.2.66：名称绘制矩形整体下移 NAME_TOP_PAD、高度同步减 NAME_TOP_PAD，
@@ -1153,10 +1201,15 @@ class RenderMixin:
             """把分时滞后状态移到名称/代码右侧，以紧凑标签显示。"""
             if not getattr(self, "_minute_stale", False):
                 return
-            text = STALE_LABEL_TEXT
+            text = stale_label_text(self)
             font = self._font(FONT, STALE_LABEL_FONT, QFont.Weight.Medium)
             fm = self._fm(font)
-            label = stale_label_rect(w, fm.horizontalAdvance(text))
+            quote = getattr(self, "quote", None) or {}
+            shown_name = quote.get("name") or ""
+            if not getattr(self, "_net_ok", True) or getattr(self, "_quote_stale", False):
+                shown_name = i18n_text(self, "error.network")
+            name_fm = self._fm(self._font(FONT, FONT_NAME, QFont.Weight.Bold))
+            label = stale_label_rect(w, fm.horizontalAdvance(text), name_fm.horizontalAdvance(shown_name))
             if label.width() < fm.horizontalAdvance(text) + 2 * STALE_LABEL_PAD_X:
                 text = fm.elidedText(text, Qt.TextElideMode.ElideRight,
                                      int(label.width() - 2 * STALE_LABEL_PAD_X))
@@ -1208,16 +1261,6 @@ class RenderMixin:
                     pass
                 # v1.2.83：主窗「目标价」标签（铃铛左侧）按用户要求隐藏
                 # （铃铛已作为入口，标签为冗余信息展示）。不再绘制。
-                pass
-
-        def _paint_target_label(self, p, w):
-            """v1.2.83 起不再绘制：按用户要求隐藏主窗「目标价」标签。
-
-            原 P0-1/P0-2/P1-1 在铃铛左侧绘制单行标签（设目标/已触发 ↑X/↑X +Y%），
-            点击打开面板。v1.2.83 起该信息展示隐藏，入口由铃铛承担，故此处为空实现，
-            仅保留方法签名以避免调用方改动；不再设置 _target_label_rect（无残留热区）。
-            """
-            return
 
         def _paint_price(self, p, w):
             """20.1 v1.2.27：价格大字 + 涨跌幅（逐位滚动）+ 状态徽标；无数据/0 值显示 --。"""
@@ -1269,9 +1312,10 @@ class RenderMixin:
                 # 徽标被**无谓丢弃**（用户只看到徽标偶尔失踪，无从判断原因）。
                 # 现已删除 STATUS_BADGE_W，实际宽度成为唯一来源。
                 badge_w_actual = 0
+                badge_text = badge_label(badge, self) if badge else ""
                 if badge:
                     badge_fm = self._fm(self._font(FONT, BADGE_FONT_SIZE, QFont.Weight.Light))
-                    badge_w_actual = badge_width(badge, badge_fm)
+                    badge_w_actual = badge_width(badge_text, badge_fm)
 
                 lay = price_pct_layout(
                     w, _measure, pct_w,
@@ -1332,7 +1376,7 @@ class RenderMixin:
                     p.setFont(self._font(FONT, BADGE_FONT_SIZE, QFont.Weight.Light))
                     p.setPen(QColor("#ffffff"))
                     p.drawText(QRectF(badge_x, badge_y, badge_w_actual, STATUS_BADGE_H),
-                               Qt.AlignmentFlag.AlignCenter, badge)
+                               Qt.AlignmentFlag.AlignCenter, badge_text)
                 # 涨跌幅：常规情况下固定在价格右侧。v1.2.72：极端长价格在最小
                 # 字号仍会挤压到涨跌幅时，布局返回 show_pct=False；此帧只显示完整
                 # 价格（不再把两个数字硬叠在一起），徽标也随之隐藏。
@@ -1370,7 +1414,8 @@ class RenderMixin:
                         badge_x_fb = pct_x_fallback   # 左对齐涨跌幅区域
                         # 动态宽度
                         badge_fm_fb = self._fm(self._font(FONT, BADGE_FONT_SIZE, QFont.Weight.Light))
-                        badge_w_fb = badge_fm_fb.horizontalAdvance(badge) + 2 * BADGE_PAD_X
+                        badge_text = badge_label(badge, self)
+                        badge_w_fb = badge_fm_fb.horizontalAdvance(badge_text) + 2 * BADGE_PAD_X
                         # 只有徽标能完整放入涨跌幅区域时才绘制。
                         # v1.4.64（台账 S49）：这里此前与正常路径同口径走
                         # badge_vertical(价格带顶)，而降态没有涨跌幅行 —— 那一层
@@ -1397,7 +1442,7 @@ class RenderMixin:
                             p.setFont(self._font(FONT, BADGE_FONT_SIZE, QFont.Weight.Light))
                             p.setPen(QColor("#ffffff"))
                             p.drawText(QRectF(badge_x_fb, badge_y, badge_w_fb, STATUS_BADGE_H),
-                                       Qt.AlignmentFlag.AlignCenter, badge)
+                                       Qt.AlignmentFlag.AlignCenter, badge_text)
 
         def _paint_market_status(self, p, w, elided):
             """历史保留的非交易时段状态绘制辅助。
@@ -1407,7 +1452,7 @@ class RenderMixin:
             """
             mst = self._market_status()
             if mst:
-                lab, col = mst
+                lab, col = _market_status_label(self, mst[0]), mst[1]
                 f_mst = self._font(FONT, FONT_CODE, QFont.Weight.Bold)
                 p.setFont(f_mst)
                 p.setPen(col)
@@ -1449,7 +1494,7 @@ class RenderMixin:
             文本本身由 bottom_rows() 唯一提供（宽度计算 _bottom_texts 共用同一份，
             v1.2.71 消除双份定义）。
             """
-            rows = bottom_rows(self.quote)
+            rows = bottom_rows(self.quote, self)
             if rows:
                 row1, row2 = rows
                 f_code_n = self._font(FONT, BOTTOM_LABEL_PT)
@@ -1517,6 +1562,8 @@ class RenderMixin:
 
         def _font(self, family, size, weight=QFont.Weight.Normal):
             """字体对象缓存：paintEvent 每帧复用，避免反复构造 QFont（性能优化）"""
+            if family == FONT:
+                family = cjk_ui_font(self)
             key = (family, size, weight)
             f = self._fonts.get(key)
             if f is None:
@@ -2149,9 +2196,9 @@ class RenderMixin:
                 st = self._market_status()
                 _loading_note("chart", not st)
                 if st:
-                    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, st[0])
+                    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, _market_status_label(self, st[0]))
                 else:
-                    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "加载中...")
+                    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, i18n_text(self, 'quote.loading'))
                 return
             _loading_note("chart", False)
             m = self._chart_metrics(pts, rect)
@@ -2202,15 +2249,6 @@ class RenderMixin:
                 if _gap < CHART_HINT_MIN_GAP_PX:
                     _PAINT_DIAG["stale_hint_tight_frames"] += 1
                 _PAINT_DIAG["stale_hint_last_gap_px"] = round(_gap, 1)
-
-        def _draw_label(self, p, rect, text, color):
-            """标注文本：半透明深色圆角底板 + 彩色文字，保证任何位置都不被折线遮挡"""
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 175))
-            p.drawRoundedRect(rect.adjusted(-LABEL_OUTSET_X, -LABEL_OUTSET_Y, LABEL_OUTSET_X, LABEL_OUTSET_Y), LABEL_RADIUS, LABEL_RADIUS)
-            p.setFont(self._font(NUM_FONT, LABEL_FONT_PT, QFont.Weight.Bold))   # v1.2.22：走字体缓存避免每帧重建
-            p.setPen(color)
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
         def _draw_icon_hover(self, p, cx, cy, pressed=False):
             """顶部操作区玻璃受光反馈：悬停轻亮、按下稍实，不改变图标位置或热区。"""

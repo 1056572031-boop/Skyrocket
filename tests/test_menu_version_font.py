@@ -100,14 +100,14 @@ class TestVersionRowOnScreen(_WindowCase):
         # 菜单本体的字体要单独验，其余各行的真帧另有下面一条判据。
         self.assertNotEqual(QFontInfo(menu.font()).family(), sf_ui_render.NUM_FONT,
                             "菜单本体被套上了 D-DIN：只该版本这一行用")
-        for text in ("刷新行情", "检查更新", "导出诊断包", "反馈问题"):
+        for text in ("Refresh Quote", "Check for Updates", "Export Diagnostic Package", "Report a Problem"):
             self.assertNotEqual(QFontInfo(self.row(menu, text).font()).family(),
                                 sf_ui_render.NUM_FONT, "只改版本行，「%s」不该跟着变" % text)
 
     def test_other_rows_paint_exactly_as_they_did_without_the_version_font(self):
         """其余四行在帧上的墨迹宽度，与"不给版本行单独设字体"时逐行相同。
         版本行换字体不许牵连别的行（字体、字距、整菜单字体任一处误套都会让这里变宽）。"""
-        rows = ("刷新行情", "检查更新", "导出诊断包", "反馈问题")
+        rows = ("Refresh Quote", "Check for Updates", "Export Diagnostic Package", "Report a Problem")
         menu = self.open_menu()
         with_din = {t: self.ink_width(menu, self.row(menu, t)) for t in rows}
         with patch.object(m, "_menu_version_font", return_value=None):
@@ -155,7 +155,7 @@ class TestVersionRowOnScreen(_WindowCase):
             self.assertEqual(ver.font().letterSpacing(), 0.0,
                              "D-DIN 缺失时不该给兜底字体单独加字距")
             self.assertEqual(QFontInfo(ver.font()).family(),
-                             QFontInfo(self.row(menu, "刷新行情").font()).family(),
+                             QFontInfo(self.row(menu, "Refresh Quote").font()).family(),
                              "D-DIN 缺失时版本行应保持与其余行相同的菜单字体")
 
 

@@ -12,8 +12,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QEvent, QPoint, Qt
-from PyQt6.QtGui import QFontMetrics, QKeyEvent
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtTest import QTest
 
 import sf_config
@@ -276,14 +276,14 @@ class EditorPrefixFlowCase(SFCase):
         ed.entry.setText("sz600519")
         ed.do_search()
         self.assertEqual(self.applied, [])
-        self.assertIn("已在显示中", ed.hint.text())
+        self.assertIn("That symbol is already showing.", ed.hint.text())
 
     def test_nothing_found_for_a_wrong_prefix_says_so(self):
         sf_editor.search_by_digits.return_value = []
         ed = self.make_editor("sh600519")
         ed.entry.setText("bj600519")
         ed.do_search()
-        self.assertIn("未找到该代码", ed.hint.text())
+        self.assertIn("That code was not found.", ed.hint.text())
         self.assertEqual(self.candidates(ed), [])
 
     def test_a_confirmed_single_result_still_applies(self):

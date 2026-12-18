@@ -38,6 +38,7 @@ v1.2.81 优化（P1/P2）：
 
 import math
 import unicodedata
+from sf_i18n import i18n_text
 
 from PyQt6.QtCore import Qt, QTimer, QRectF, QPointF, QPoint, QRect
 from PyQt6.QtGui import (QPainter, QColor, QPen, QFont, QFontMetrics, QGuiApplication,
@@ -90,7 +91,7 @@ BUTTON_H = 32
 BUTTON_GAP = 8
 ROW_PRICE_W = 42
 ROW_MAIN_H = 22
-HIT_MARKER_TEXT = "已触发"
+HIT_MARKER_TEXT = i18n_text(None, 'target_price.triggered')
 # v1.4.59（走查 S8）：值必须与主卡 **同一份来源**（sf_constants 的涨跌色）。
 # 旧的 "#ff6b6b" 与主卡 #ff5252 同屏并存，而这里注释却写着"与主界面涨色一致"。
 UP_RED = UP_RED_HEX        # 涨相关文本（面板"涨到"标签、列表条目、输入框前景）
@@ -204,7 +205,8 @@ class TargetPanel(GlassMixin, QWidget):
     def __init__(self, code, name, on_apply, on_clear,
                  current_code_fn=None, current_price_fn=None,
                  parent=None, width=None,
-                 limits_fn=None, on_apply_empty=None, initial_alerts=None):
+                 limits_fn=None, on_apply_empty=None, initial_alerts=None,
+                 i18n=None):
         super().__init__(parent)
         self._init_glass_state()    # v1.2.87：复用毛玻璃（非 macOS 自动降级）
         # 无边框、置顶、工具窗（与悬浮窗一致风格）
@@ -221,6 +223,7 @@ class TargetPanel(GlassMixin, QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.code = code
         self.name = name or ""
+        self.i18n = i18n
         self._price_decimals = price_decimals(code)
         self.on_apply = on_apply          # callback(list_of_alerts) -> bool
         self.on_clear = on_clear          # callback() -> bool（清空，不请求授权）
@@ -247,6 +250,10 @@ class TargetPanel(GlassMixin, QWidget):
         # 状态行保留空白占位（高度恒定），避免出提示时面板跳高
         self._set_status("", "info")
 
+    def _text(self, key, **variables):
+        from sf_i18n import i18n_text
+        return i18n_text(self, key, **variables)
+
     # ---------- 构建 ----------
     def _build(self):
         self.setFixedWidth(self._panel_w)
@@ -257,14 +264,14 @@ class TargetPanel(GlassMixin, QWidget):
         # 顶部行：左「目标价」标题（与主界面股票名称同字号 12pt）+ 右侧关闭按钮（✕）
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
-        self.title_label = QLabel("目标价")
+        self.title_label = QLabel(self._text("menu.price_alert"))
         self.title_label.setStyleSheet("color:%s;font-size:%dpx;font-weight:bold;"
                                        % (FG_BRIGHT_HEX, PANEL_FONT_PX + 1))
         top.addWidget(self.title_label)
         top.addStretch(1)
         self.btn_close_x = MainCloseButton()
         self.btn_close_x.setFixedSize(20, 20)
-        self.btn_close_x.setAccessibleName("关闭目标价面板")
+        self.btn_close_x.setAccessibleName(self._text("target_price.close_panel"))
         self.btn_close_x.clicked.connect(self._on_close_x)
         top.addWidget(self.btn_close_x)
         root.addLayout(top)
@@ -280,19 +287,20 @@ class TargetPanel(GlassMixin, QWidget):
         # 涨到（红色取 UP_RED，与主界面涨色同一个来源）
         self.row_up = QWidget()
         row_up = QHBoxLayout(self.row_up)
-        lab_up = QLabel("涨到")
-        lab_up.setFixedWidth(DIRECTION_W)
+        lab_up = QLabel(self._text("target_price.rises_to"))
+        self.lab_up = lab_up
         lab_up.setStyleSheet("color:%s;font-size:%dpx;font-weight:bold;" % (UP_RED, PANEL_FONT_PX))
         self.edit_up = TargetLineEdit()
-        self.edit_up.setFixedSize(TARGET_INPUT_W, TARGET_INPUT_H)
-        self.edit_up.setAccessibleName("涨到目标价输入框")
+        self.edit_up.setFixedHeight(TARGET_INPUT_H)
+        self.edit_up.setMinimumWidth(TARGET_INPUT_W)
+        self.edit_up.setAccessibleName(self._text("target_price.rises_to_input"))
         self.edit_up.setObjectName("up")        # 涨相关文本红色
         # 恢复占位提示：v1.2.87 为收紧布局删掉了它，但 S2 之后"引导用户先输入"
         # 的责任已由焦点转移到输入框文案上 —— 没有占位符时，"+5%" 这类相对
         # 涨跌幅快捷输入（P1-3）完全没有入口提示，新用户只会输绝对价。
-        self.edit_up.setPlaceholderText("多少钱或 +5%")
+        self.edit_up.setPlaceholderText(self._text("target_price.placeholder_up"))
         self.btn_up = AddIconButton()
-        self.btn_up.setAccessibleName("添加涨到目标价")
+        self.btn_up.setAccessibleName(self._text("target_price.add_rises_to"))
         self.btn_up.setObjectName("plus")
         row_up.addWidget(lab_up)
         row_up.setSpacing(ROW_SPACING)
@@ -304,17 +312,18 @@ class TargetPanel(GlassMixin, QWidget):
         # 跌到（绿色 #4caf50，与主界面跌色一致）
         self.row_dn = QWidget()
         row_dn = QHBoxLayout(self.row_dn)
-        lab_dn = QLabel("跌到")
-        lab_dn.setFixedWidth(DIRECTION_W)
+        lab_dn = QLabel(self._text("target_price.falls_to"))
+        self.lab_dn = lab_dn
         lab_dn.setStyleSheet("color:%s;font-size:%dpx;font-weight:bold;" % (DOWN_GREEN, PANEL_FONT_PX))
         self.edit_dn = TargetLineEdit()
         # 与“涨到”输入框保持同一紧凑高度，不改变文本字号或字重。
-        self.edit_dn.setFixedSize(TARGET_INPUT_W, TARGET_INPUT_H)
-        self.edit_dn.setAccessibleName("跌到目标价输入框")
+        self.edit_dn.setFixedHeight(TARGET_INPUT_H)
+        self.edit_dn.setMinimumWidth(TARGET_INPUT_W)
+        self.edit_dn.setAccessibleName(self._text("target_price.falls_to_input"))
         self.edit_dn.setObjectName("dn")        # 跌相关文本绿色
-        self.edit_dn.setPlaceholderText("多少钱或 -5%")
+        self.edit_dn.setPlaceholderText(self._text("target_price.placeholder_down"))
         self.btn_dn = AddIconButton()
-        self.btn_dn.setAccessibleName("添加跌到目标价")
+        self.btn_dn.setAccessibleName(self._text("target_price.add_falls_to"))
         self.btn_dn.setObjectName("plus")
         row_dn.addWidget(lab_dn)
         row_dn.setSpacing(ROW_SPACING)
@@ -340,17 +349,19 @@ class TargetPanel(GlassMixin, QWidget):
         root.addSpacing(LIST_STATUS_GAP)
         self.status_label = QLabel("")
         self.status_label.setStyleSheet(STATUS_STYLE["info"])
-        self.status_label.setFixedHeight(12)
+        self.status_label.setMinimumHeight(12)
         root.addWidget(self.status_label)
         root.addSpacing(7)
 
         # D12：底部按钮等宽（立即生效=蓝色主按钮 / 清空=灰色次按钮，与主线路一致）
         btns = QHBoxLayout()
-        self.btn_clear = QPushButton("清空")
-        self.btn_clear.setAccessibleName("清空全部目标价")
+        self.btn_clear = QPushButton(self._text("target_price.clear"))
+        self.btn_clear.setProperty("actionId", "target_price.clear")
+        self.btn_clear.setAccessibleName(self._text("target_price.clear_all"))
         self.btn_clear.setObjectName("cancel")
-        self.btn_apply = QPushButton("立即生效")
-        self.btn_apply.setAccessibleName("立即生效保存目标价")
+        self.btn_apply = QPushButton(self._text("target_price.apply"))
+        self.btn_apply.setProperty("actionId", "target_price.apply")
+        self.btn_apply.setAccessibleName(self._text("target_price.apply_save"))
         self.btn_apply.setObjectName("ok")
         for b in (self.btn_clear, self.btn_apply):
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -362,6 +373,7 @@ class TargetPanel(GlassMixin, QWidget):
         btns.addWidget(self.btn_clear, 1)
         btns.addWidget(self.btn_apply, 1)
         root.addLayout(btns)
+        self._fit_panel_chrome()
         self._update_tab_order()
 
         # 两个编辑窗口统一走共享视觉令牌；目标价仅追加业务色和紧凑图标按钮规则。
@@ -397,6 +409,28 @@ class TargetPanel(GlassMixin, QWidget):
             + "QPushButton#cancel,QPushButton#ok{padding:0;color:%s;}" % FG_BRIGHT_HEX
             + "QPushButton#cancel:disabled,QPushButton#ok:disabled{color:%s;}" % FG_DISABLED_HEX
             + del_qss))
+
+    def _fit_panel_chrome(self):
+        """译文比中文长时拉宽标签、输入框和面板，不把涨到/跌到或按钮裁成残词。"""
+        label_w = max(self.lab_up.fontMetrics().horizontalAdvance(self.lab_up.text()),
+                      self.lab_dn.fontMetrics().horizontalAdvance(self.lab_dn.text())) + 12
+        self.lab_up.setMinimumWidth(label_w)
+        self.lab_dn.setMinimumWidth(label_w)
+        self._direction_w = label_w
+        placeholder_w = max(
+            self.edit_up.fontMetrics().horizontalAdvance(self.edit_up.placeholderText() or ""),
+            self.edit_dn.fontMetrics().horizontalAdvance(self.edit_dn.placeholderText() or "")) + 28
+        field_w = max(TARGET_INPUT_W, placeholder_w)
+        self.edit_up.setFixedWidth(field_w)
+        self.edit_dn.setFixedWidth(field_w)
+        clear_w = self.btn_clear.fontMetrics().horizontalAdvance(self.btn_clear.text()) + 28
+        apply_w = self.btn_apply.fontMetrics().horizontalAdvance(self.btn_apply.text()) + 28
+        panel = 2 * MARGIN_X + max(label_w + field_w + 40, clear_w + apply_w + BUTTON_GAP)
+        self._panel_w = max(self._panel_w, panel)
+        # 内容区去掉间距后若是奇数，两个等分按钮会差 1px。加 1px 让它们一样宽。
+        if (self._panel_w - 2 * MARGIN_X - BUTTON_GAP) % 2:
+            self._panel_w += 1
+        self.setFixedWidth(self._panel_w)
 
     def _update_tab_order(self):
         """按视觉顺序组织键盘焦点，列表删除按钮动态补入。"""
@@ -501,7 +535,7 @@ class TargetPanel(GlassMixin, QWidget):
             log_swallow("target_panel._rollback", _swallow_exc)
 
     def warn_unsaved(self):
-        self._set_status("有未生效的修改，请先点「立即生效」", "warn")
+        self._set_status(i18n_text(self, 'target_price.pending_changes'), "warn")
 
     # ---------- 显示 ----------
     def _refresh_list(self):
@@ -535,26 +569,29 @@ class TargetPanel(GlassMixin, QWidget):
         is_up = target.get("direction") == TARGET_DIR_ABOVE
         hit = target.get("state") == STATE_HIT
         color = FG_HINT_HEX if hit else (UP_RED if is_up else DOWN_GREEN)
-        direction = QLabel("涨到" if is_up else "跌到")
+        direction = QLabel(i18n_text(self, 'target_price.rises_to') if is_up else i18n_text(self, 'target_price.falls_to'))
         direction.setObjectName("targetDirection")
-        direction.setFixedWidth(DIRECTION_W)
+        direction.setFixedWidth(getattr(self, "_direction_w", DIRECTION_W))
         direction.setStyleSheet("color:%s;font-size:%dpx;" % (color, PANEL_FONT_PX))
         amount = float(target["target"])
         price_text = ("%%.%df" % self._price_decimals) % amount
         value = QLabel()
         value.setObjectName("targetPrice")
-        value.setFixedWidth(ROW_PRICE_W)
+        value.setMinimumWidth(ROW_PRICE_W)
         value.setStyleSheet('color:%s;font-weight:bold;font-family:"D-DIN";' % color)
         price_font = QFont(NUM_FONT)
         price_font.setPixelSize(16)
         price_font.setBold(True)
         value.setFont(price_font)
-        available = self._panel_w - 2 * MARGIN_X - DIRECTION_W - ROW_DEL_W - 3 * ROW_SPACING - 30
         value.ensurePolished()
-        needed = value.fontMetrics().horizontalAdvance(price_text) + 1
-        if needed > ROW_PRICE_W:
-            value.setFixedWidth(min(needed, available))
-        value.setText(value.fontMetrics().elidedText(price_text, Qt.TextElideMode.ElideRight, value.width()))
+        inner = max(ROW_PRICE_W, self._panel_w - 2 * MARGIN_X)
+        direction_w = getattr(self, "_direction_w", DIRECTION_W)
+        price_cap = max(ROW_PRICE_W, inner - direction_w - (2 * ROW_SPACING) - ROW_DEL_W)
+        shown_price = value.fontMetrics().elidedText(
+            price_text, Qt.TextElideMode.ElideRight, price_cap)
+        value.setMinimumWidth(ROW_PRICE_W)
+        value.setMaximumWidth(price_cap)
+        value.setText(shown_price)
         value.setToolTip(price_text)
         pct = TargetValueLabel()
         pct.setObjectName("targetPct")
@@ -572,7 +609,8 @@ class TargetPanel(GlassMixin, QWidget):
         line.addWidget(pct, 1, Qt.AlignmentFlag.AlignBaseline)
         delete = DeleteIconButton()
         delete.setObjectName("del")
-        delete.setAccessibleName("删除%s目标价 %s" % (direction.text(), price_text))
+        delete.setAccessibleName(self._text(
+            "target_price.delete_one", direction=direction.text(), price=price_text))
         delete.clicked.connect(lambda _checked=False, d=target.get("direction"), t=amount: self._remove_one(d, t))
         line.addWidget(delete, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(main)
@@ -581,25 +619,25 @@ class TargetPanel(GlassMixin, QWidget):
         detail = QHBoxLayout(sub)
         detail.setContentsMargins(0, 0, 0, 0)
         detail.setSpacing(0)
-        label = QLabel("距现价")
+        label = QLabel(self._text("target_price.distance_from_last"))
         label.setObjectName("targetDistanceLabel")
         label.setStyleSheet("color:%s;font-size:10px;" % FG_BRIGHT_HEX)
         distance_text = ("%%.%df" % self._price_decimals) % abs(amount - price) if price is not None else "--"
-        distance_value = QLabel(distance_text)
+        distance_value = QLabel()
         distance_value.setObjectName("targetDistance")
         distance_value.setStyleSheet('color:%s;font-size:11px;font-family:"D-DIN";' % FG_BRIGHT_HEX)
-        distance_value.setMaximumWidth(70 if not hit else 40)
-        distance_value.ensurePolished()
-        distance_value.setText(distance_value.fontMetrics().elidedText(distance_text, Qt.TextElideMode.ElideRight, distance_value.maximumWidth()))
-        unit = QLabel("元")
-        unit.setObjectName("targetDistanceUnit")
-        unit.setStyleSheet("color:%s;font-size:10px;" % FG_BRIGHT_HEX)
+        distance_cap = max(24, inner - label.fontMetrics().horizontalAdvance(label.text()) - 8)
+        shown_distance = distance_value.fontMetrics().elidedText(
+            distance_text, Qt.TextElideMode.ElideRight, distance_cap)
+        distance_value.setMaximumWidth(distance_cap)
+        distance_value.setMinimumWidth(min(
+            distance_cap, distance_value.fontMetrics().horizontalAdvance(shown_distance) + 4))
+        distance_value.setText(shown_distance)
+        distance_value.setToolTip(distance_text)
         detail.addWidget(label, 0, Qt.AlignmentFlag.AlignVCenter)
         detail.addSpacing(4)
         detail.addWidget(distance_value, 0, Qt.AlignmentFlag.AlignVCenter)
-        detail.addSpacing(2)
-        detail.addWidget(unit, 0, Qt.AlignmentFlag.AlignVCenter)
-        marker = QLabel(HIT_MARKER_TEXT)
+        marker = QLabel(self._text("target_price.triggered"))
         marker.setObjectName("targetHit")
         marker.setStyleSheet("color:%s;background:%s;font-size:9px;font-weight:normal;border-radius:3px;padding:0 4px;" % (TARGET_HIT_TEXT_HEX, FG_DIM_HEX))
         marker.setFixedHeight(16)
@@ -693,14 +731,44 @@ class TargetPanel(GlassMixin, QWidget):
     def show_calendar_sync_hint(self, status):
         """显示交易日历的非阻断状态；用户仍可继续编辑和保存目标价。"""
         if status == "syncing":
-            self._set_status("交易日历正在后台同步，暂按周末规则判断", "info")
+            self._set_status(i18n_text(self, 'calendar.syncing_weekend_rule'), "info")
         elif status == "degraded":
-            self._set_status("日历同步失败，将自动重试", "warn")
+            self._set_status(i18n_text(self, 'calendar.sync_failed_retry'), "warn")
+
+    def _status_has_extreme_number(self, text):
+        """只有一长串数字才省略。涨停、跌停这类正常英文要完整显示。"""
+        run = 0
+        for ch in text or "":
+            if ch.isdigit():
+                run += 1
+                if run >= 24:
+                    return True
+            else:
+                run = 0
+        return False
 
     def _set_status(self, text, kind="info"):
         try:
-            self.status_label.setText(self._elide_for(self.status_label, text))
-            self.status_label.setStyleSheet(STATUS_STYLE.get(kind, STATUS_STYLE["info"]))
+            label = self.status_label
+            label.setStyleSheet(STATUS_STYLE.get(kind, STATUS_STYLE["info"]))
+            width = max(1, self._panel_w - 2 * MARGIN_X)
+            fm = label.fontMetrics()
+            if not text or self._status_has_extreme_number(text):
+                label.setWordWrap(False)
+                label.setText(self._elide_for(label, text) if text else "")
+                label.setFixedHeight(12)
+                return
+            bounds = fm.boundingRect(
+                0, 0, width, 10000, int(Qt.TextFlag.TextWordWrap), text)
+            # 两行以内的正常提示完整显示。再长就单行省略，面板高度不跟着抖。
+            if bounds.height() <= fm.lineSpacing() * 2 + 2:
+                label.setWordWrap(fm.horizontalAdvance(text) > width)
+                label.setText(text)
+                label.setFixedHeight(12 if fm.horizontalAdvance(text) <= width else max(12, bounds.height()))
+                return
+            label.setWordWrap(False)
+            label.setText(self._elide_for(label, text))
+            label.setFixedHeight(12)
         except Exception:
             pass   # 状态行只是提示：写不进去（控件已随面板销毁）不影响任何业务分支
 
@@ -797,10 +865,10 @@ class TargetPanel(GlassMixin, QWidget):
     def _friendly_message(self, txt, reason):
         """把 validate_alert 的技术原因翻译成用户语言，并匹配当前品种精度。"""
         if not txt:
-            return "请输入目标价，例如 %s" % self._price_example()
+            return i18n_text(self, 'target_price.enter_example', example=self._price_example())
         if "必须大于 0" in reason:
-            return "价格必须大于 0"
-        return "请输入有效价格，例如 %s" % self._price_example()
+            return i18n_text(self, 'target_price.must_be_positive')
+        return i18n_text(self, 'target_price.enter_valid_example', example=self._price_example())
 
     def _set_clear_confirm_visual(self, armed):
         """确认清空态：红色填充、白色文字；退出确认后恢复灰色。"""
@@ -818,7 +886,7 @@ class TargetPanel(GlassMixin, QWidget):
         if self._clear_armed:
             self._clear_armed = False
             try:
-                self.btn_clear.setText("清空")
+                self.btn_clear.setText(self._text("target_price.clear"))
                 self._set_clear_confirm_visual(False)
             except Exception as _swallow_exc:
                 # 留痕理由：确认态没解除，按钮停在「确认清空」，存在误清空风险（AGENTS §6 第 9 条：兜异常不许静默）
@@ -847,31 +915,37 @@ class TargetPanel(GlassMixin, QWidget):
         # 中文输入法可能写入全角数字、全角小数点或全角正负号；显示几乎一样，
         # 但 Python float 无法解析，用户会看到“明明是 64.50 仍提示无效”。
         # 统一正规化为半角后再走现有绝对价/百分比校验，避免改变任何价格规则。
-        t = self._normalize_numeric_text(txt)
-        if not t:
-            return None, "请输入目标价，例如 %s" % self._price_example()
-        # 百分比：N% / +N% / -N%
-        if t.endswith("%"):
-            body = t[:-1].strip()
-            try:
-                pct = float(body)
-            except (TypeError, ValueError):
-                return None, "百分比格式不正确，例如 +5%"
-            return self._apply_pct(pct)
-        # 符号前缀：+N / -N 视作相对涨跌幅（百分比）
-        if t[0] in "+-":
-            try:
-                pct = float(t)
-            except (TypeError, ValueError):
-                return self._resolve_absolute(direction, t)
-            return self._apply_pct(pct)
-        return self._resolve_absolute(direction, t)
+        from sf_i18n import ParseError, parse_target_input
+        price = None
+        normalized = self._normalize_numeric_text(txt)
+        if normalized.endswith("%") or (normalized[:1] in "+-"):
+            price = self.current_price_fn() if self.current_price_fn else None
+        parsed = parse_target_input(txt, direction, price)
+        if isinstance(parsed, ParseError):
+            if parsed.code == "empty":
+                return None, self._text("target_price.enter_example", example=self._price_example())
+            if parsed.code == "bad_percent":
+                return None, self._text("target_price.bad_percent")
+            if parsed.code == "no_current_price":
+                return None, self._text("target_price.no_last_price")
+            if parsed.code == "invalid_price":
+                return None, self._text("target_price.computed_invalid")
+            return None, self._text("target_price.enter_valid_example", example=self._price_example())
+        if parsed.kind == "percent":
+            if price is None:
+                return None, self._text("target_price.no_current_price")
+            target = round(float(price) * (1.0 + parsed.number / 100.0), self._price_decimals)
+            from targets import _valid_price
+            if not _valid_price(target):
+                return None, self._text("target_price.computed_invalid")
+            return target, ""
+        return round(parsed.number, self._price_decimals), ""
 
     def _apply_pct(self, pct):
         """相对涨跌幅 → 绝对目标价（基于当前价）。"""
         price = self.current_price_fn() if self.current_price_fn else None
         if not _valid_price(price):
-            return None, "无法获取当前价，请输入具体价格"
+            return None, i18n_text(self, 'target_price.no_last_price')
         target = round(float(price) * (1.0 + pct / 100.0), self._price_decimals)
         # M7：必须走 _valid_price（有限正数），不能只判 `target <= 0`。
         # 输入 "nan%" / "inf%" / "1e309%" 时 float() 解析成功，得到 nan/inf；
@@ -879,7 +953,7 @@ class TargetPanel(GlassMixin, QWidget):
         # （非标准 JSON），该条在 _valid_alert 里恒判非法 → 永不触发、
         # 永久占位，铃铛一直亮着，只能手改配置文件清除。
         if not _valid_price(target):
-            return None, "计算后的价格无效，请输入具体价格"
+            return None, i18n_text(self, 'target_price.computed_invalid')
         return target, ""
 
     def _resolve_absolute(self, direction, t):
@@ -900,7 +974,7 @@ class TargetPanel(GlassMixin, QWidget):
             try:
                 current_price = self.current_price_fn()
             except Exception:
-                return "无法获取当前价，请等待行情恢复"
+                return i18n_text(self, 'target_price.wait_for_quote')
             if not _valid_price(current_price):
                 return ""
         try:
@@ -914,13 +988,15 @@ class TargetPanel(GlassMixin, QWidget):
             return ""
         up, dn = lim[0], lim[1]
         if direction == TARGET_DIR_ABOVE and not _valid_price(up):
-            return "当前无法确认涨跌停边界，请等待主源行情恢复（涨停价未知）"
+            return self._text("target_price.limit_up_unknown")
         if direction == TARGET_DIR_BELOW and not _valid_price(dn):
-            return "当前无法确认涨跌停边界，请等待主源行情恢复（跌停价未知）"
+            return self._text("target_price.limit_down_unknown")
         if direction == TARGET_DIR_ABOVE and target > float(up):
-            return ("「涨到」价不可超过涨停价 %%.%df" % self._price_decimals) % float(up)
+            return self._text("target_price.above_limit_up", limit_price=(
+                "%%.%df" % self._price_decimals) % float(up))
         if direction == TARGET_DIR_BELOW and target < float(dn):
-            return ("「跌到」价不可低于跌停价 %%.%df" % self._price_decimals) % float(dn)
+            return self._text("target_price.below_limit_down", limit_price=(
+                "%%.%df" % self._price_decimals) % float(dn))
         return ""
 
     def _add(self, direction):
@@ -940,14 +1016,14 @@ class TargetPanel(GlassMixin, QWidget):
                 cur = None
             if _valid_price(cur):
                 if direction == TARGET_DIR_ABOVE and target <= cur:
-                    self._set_status(
-                        ("「涨到」价需高于当前价 %%.%df" % self._price_decimals) % cur,
-                        "error")
+                    self._set_status(self._text(
+                        "target_price.above_must_exceed_last",
+                        last_price=("%%.%df" % self._price_decimals) % cur), "error")
                     return
                 if direction == TARGET_DIR_BELOW and target >= cur:
-                    self._set_status(
-                        ("「跌到」价需低于当前价 %%.%df" % self._price_decimals) % cur,
-                        "error")
+                    self._set_status(self._text(
+                        "target_price.below_must_be_under_last",
+                        last_price=("%%.%df" % self._price_decimals) % cur), "error")
                     return
         # v1.2.87：目标价不得越过当日涨停价 / 跌停价
         lim_err = self._check_limits(direction, target)
@@ -957,7 +1033,7 @@ class TargetPanel(GlassMixin, QWidget):
         self._disarm_clear()
         # v1.2.84：每个方向最多 3 条
         if sum(1 for a in self._pending if a.get("direction") == direction) >= MAX_PER_DIR:
-            self._set_status("每个方向最多 3 个目标价", "warn")
+            self._set_status(i18n_text(self, 'target_price.max_three'), "warn")
             return
         # P1-4：同槽位（同方向 + 同价位）拒绝重复；同方向不同价位则追加（不覆盖）
         for a in self._pending:
@@ -965,9 +1041,9 @@ class TargetPanel(GlassMixin, QWidget):
                     and round(float(a.get("target", 0)), self._price_decimals) == target):
                 if a.get("state") == STATE_HIT:
                     self._set_status(
-                        "该目标价今日已触发，请换个价格或等 15:00 后自动清空", "warn")
+                        i18n_text(self, 'target_price.already_triggered_today'), "warn")
                 else:
-                    self._set_status("该目标价已存在", "warn")
+                    self._set_status(i18n_text(self, 'target_price.duplicate'), "warn")
                 return
         # 注意：此处不调用 make_alert，避免把生效日冻结在"添加"时刻（D17）
         self._pending.append({"direction": direction, "target": target,
@@ -1006,7 +1082,7 @@ class TargetPanel(GlassMixin, QWidget):
             except Exception:
                 cur = None
             if cur and cur != self.code:
-                self._set_status("已切换股票，请重新设置", "error")
+                self._set_status(i18n_text(self, 'target_price.symbol_changed'), "error")
                 return
         self._disarm_clear()
         try:
@@ -1016,11 +1092,11 @@ class TargetPanel(GlassMixin, QWidget):
             ok = self.on_apply(desired)
         except Exception as exc:
             log_line("target panel apply error: %r" % (exc,), "WARNING")
-            self._set_status("保存失败，请重试", "error")
+            self._set_status(i18n_text(self, 'target_price.save_retry'), "error")
             return
         if not ok:
             # D15：保存失败要有明确提示，且保持面板打开
-            self._set_status("保存失败，请重试", "error")
+            self._set_status(i18n_text(self, 'target_price.save_retry'), "error")
             return
         self._mark_saved()
         # 保存成功即关闭：不显示“已生效”或通知授权状态提示，避免成功反馈
@@ -1034,20 +1110,20 @@ class TargetPanel(GlassMixin, QWidget):
                 cur = self.current_code_fn()
             except Exception as exc:
                 log_line("target panel current code error: %r" % (exc,), "WARNING")
-                self._set_status("无法确认股票，请重新打开后重试", "error")
+                self._set_status(i18n_text(self, 'target_price.symbol_unconfirmed'), "error")
                 return
             if not cur or cur != self.code:
-                self._set_status("已切换股票，请重新设置", "error")
+                self._set_status(i18n_text(self, 'target_price.symbol_changed'), "error")
                 return
         self._disarm_clear()
         try:
             ok = self.on_apply_empty(self._saved_alerts, self._price_decimals) if self.on_apply_empty else False
         except Exception as exc:
             log_line("target panel apply-empty error: %r" % (exc,), "WARNING")
-            self._set_status("保存失败，请重试", "error")
+            self._set_status(i18n_text(self, 'target_price.save_retry'), "error")
             return
         if not ok:
-            self._set_status("保存失败，请重新打开后重试", "error")
+            self._set_status(i18n_text(self, 'target_price.save_reopen'), "error")
             return
         self._mark_saved()
         self.close()
@@ -1103,9 +1179,9 @@ class TargetPanel(GlassMixin, QWidget):
         # D3：二次确认，避免误触即清空
         if not self._clear_armed:
             self._clear_armed = True
-            self.btn_clear.setText("确认清空")
+            self.btn_clear.setText(i18n_text(self, 'target_price.confirm_clear'))
             self._set_clear_confirm_visual(True)
-            self._set_status("再点一次「确认清空」将删除全部目标价", "warn")
+            self._set_status(i18n_text(self, 'target_price.confirm_clear_hint'), "warn")
             return
         # 先落盘、成功后再动内存与界面：否则落盘失败会出现
         # 「界面已空、磁盘还在」的不一致，且因 _pending 已空而无法重试。
@@ -1113,11 +1189,11 @@ class TargetPanel(GlassMixin, QWidget):
             ok = self.on_clear() if self.on_clear else True
         except Exception as exc:
             log_line("target panel clear error: %r" % (exc,), "WARNING")
-            self._set_status("清空失败，请重试", "error")
+            self._set_status(i18n_text(self, 'target_price.clear_failed'), "error")
             return
         if ok is False:
             # 保持原样且保留「确认清空」态，用户可直接再点一次重试
-            self._set_status("清空失败，请重试", "error")
+            self._set_status(i18n_text(self, 'target_price.clear_failed'), "error")
             return
         self._pending = []
         self._saved_alerts = []
@@ -1241,8 +1317,8 @@ class TargetBubble(QWidget):
     # 都是 0.125，差 1.0），所以方向词整体上提 WORD_RAISE，让可见的底边落在同一条线上。
     # 组标题「待触发/已触发」的文字底边比基线低 HEADER_INK_OVER（实测 1.0），前面的圆点底边与它齐平。
     # 两个数是按这两套字体量出来的设计取值；换字体或字号要重量，不要凭感觉改。
-    WORD_RAISE = 1.0
-    HEADER_INK_OVER = 1.0
+    WORD_RAISE = 0.0
+    HEADER_INK_OVER = 2.0
     DOT_SIZE = 6
     # ---- 与铃铛的关系 ----
     GAP_TO_ICON = 8             # 本体边到铃铛图标边；悬停底板比图标各大 4px，三角尖端正好顶到底板
@@ -1294,6 +1370,8 @@ class TargetBubble(QWidget):
         pct.setBold(True)
         word = QFont("PingFang SC")
         word.setPixelSize(11)
+        # 英文方向词里的空格超过 4px 会被当成另一列。收紧字距，列与列的空隙仍更大。
+        word.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -1.2)
         header = QFont("PingFang SC")
         header.setPixelSize(10)
         header.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
@@ -1303,8 +1381,8 @@ class TargetBubble(QWidget):
         """三列各自的宽度；没有任何百分比时第三列为 0，整块自动收成两列。"""
         price_f, pct_f, word_f, _header_f = self._fonts()
         rows = self._rows["pending"] + self._rows["hit"]
-        word_w = max((QFontMetrics(word_f).horizontalAdvance("涨到"),
-                      QFontMetrics(word_f).horizontalAdvance("跌到")))
+        word_w = max((QFontMetrics(word_f).horizontalAdvance(i18n_text(self, 'target_price.rises_to')),
+                      QFontMetrics(word_f).horizontalAdvance(i18n_text(self, 'target_price.falls_to'))))
         price_w = max((QFontMetrics(price_f).horizontalAdvance(r[1]) for r in rows), default=0)
         pct_w = max((self._stable_advance(pct_f, r[2]) for r in rows), default=0)
         return word_w, price_w, pct_w
@@ -1329,7 +1407,7 @@ class TargetBubble(QWidget):
             content_w += self.COL_GAP + self.PCT_GAP + pct_w
         hfm = QFontMetrics(header_f)
         header_w = max((hfm.horizontalAdvance(t) + 12
-                        for t, k in (("待触发", "pending"), ("已触发", "hit")) if self._rows[k]),
+                        for t, k in ((i18n_text(self, 'target_price.pending'), "pending"), (i18n_text(self, 'target_price.triggered'), "hit")) if self._rows[k]),
                        default=0)
         self._body_w = int(math.ceil(max(content_w, header_w, self.MIN_CONTENT_W))) + 2 * self.PAD_X
         h = self.PAD_TOP + self.PAD_BOTTOM
@@ -1472,7 +1550,7 @@ class TargetBubble(QWidget):
         head_off = (self.HEADER_H - (hfm.ascent() + hfm.descent())) / 2.0 + hfm.ascent()
         y = float(self.PAD_TOP)
         groups = [(k, t, dot) for k, t, dot in (
-            ("pending", "待触发", self.PENDING_DOT_COLOR), ("hit", "已触发", self.HIT_DOT_COLOR))
+            ("pending", i18n_text(self, 'target_price.pending'), self.PENDING_DOT_COLOR), ("hit", i18n_text(self, 'target_price.triggered'), self.HIT_DOT_COLOR))
             if self._rows[k]]
         for gi, (key, title, dot) in enumerate(groups):
             base = y + head_off
@@ -1498,7 +1576,7 @@ class TargetBubble(QWidget):
                     color = self.UP_COLOR if is_up else self.DOWN_COLOR
                 p.setPen(color)
                 p.setFont(word_f)
-                p.drawText(QPointF(x_word, base - self.WORD_RAISE), "涨到" if is_up else "跌到")
+                p.drawText(QPointF(x_word, base - self.WORD_RAISE), i18n_text(self, 'target_price.rises_to') if is_up else i18n_text(self, 'target_price.falls_to'))
                 p.setFont(price_f)
                 p.drawText(QPointF(x_price, base), price_text)
                 if pct_text:

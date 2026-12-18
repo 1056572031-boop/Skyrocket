@@ -231,7 +231,7 @@ class ProgressAlertBridgeTest(unittest.TestCase):
         self.assertEqual(alert.accessory.indeterminate, False,
                          "确定型：用户要看得到还剩多少，不是转圈")
         self.assertEqual((alert.accessory.minimum, alert.accessory.maximum), (0.0, 100.0))
-        self.assertEqual([b.title() for b in alert.buttons()], ["取消"])
+        self.assertEqual([b.title() for b in alert.buttons()], ["Cancel"])
         self.assertEqual(alert.buttons()[0].key, "\x1b", "单按钮也要绑 Esc=取消")
 
     def test_set_progress_moves_bar_and_rewrites_subtext(self):
@@ -286,7 +286,7 @@ class ProgressAlertBridgeTest(unittest.TestCase):
             with self.subTest(center_text=flag):
                 with patch.object(sf_system_alert.NativeAlert, "_center_content") as layout:  # discipline-ok(R5): 排版步骤没有对外入口，要看的就是它被怎样调用
                     handle = sf_system_alert.NativeAlert(
-                        "正在下载更新…", "准备中 0%", ("取消",), None, "取消", None, None,
+                        "正在下载更新…", "准备中 0%", ("Cancel",), None, "Cancel", None, None,
                         progress=True, center_text=flag)
                     handle.set_progress(37, "37%")
                 self.assertEqual([call.args[-1] for call in layout.call_args_list], [flag, flag],
@@ -539,8 +539,8 @@ class DownloadProgressBoxTest(unittest.TestCase):
             self.assertEqual(handle.progress[-1], (47, "47%（5.0 / 10.0 MB）"))
             host.handle_progress(60, 6 * 1048576, 10 * 1048576)
             self.assertEqual(handle.progress[-1], (60, "60%（6.0 / 10.0 MB）"))
-            self.assertEqual(show.call_args.kwargs["cancel"], "好")
-            show.call_args.kwargs["on_result"]("好")
+            self.assertEqual(show.call_args.kwargs["cancel"], ("common.ok", "OK"))
+            show.call_args.kwargs["on_result"]("OK")
         self.assertFalse(_peek(host, "_update_cancel").is_set())
         self.assertIsNone(_peek(host, "_update_flow_box"))
 
@@ -551,9 +551,9 @@ class DownloadProgressBoxTest(unittest.TestCase):
         with patch.object(sf_system_alert, "show_progress_alert", side_effect=[first, second]) as show:
             host.show_background_progress()
             old_answer = show.call_args.kwargs["on_result"]
-            old_answer("好")
+            old_answer("OK")
             host.show_background_progress()
-            old_answer("好")
+            old_answer("OK")
         self.assertIs(_peek(host, "_update_flow_box"), second)
         self.assertEqual(second.closes, 0)
 
@@ -565,7 +565,7 @@ class DownloadProgressBoxTest(unittest.TestCase):
              patch.object(self.win, "QProgressBar", _BarQt):
             host.show_background_progress()
             self.assertEqual(_peek(host, "_update_flow_progress").value, 50)
-            self.assertEqual(_peek(host, "_update_flow_cancel").title, "好")
+            self.assertEqual(_peek(host, "_update_flow_cancel").title, "OK")
             _peek(host, "_update_flow_cancel").clicked.fire()
         self.assertFalse(_peek(host, "_update_cancel").is_set())
         self.assertIsNone(_peek(host, "_update_flow_box"))
@@ -599,7 +599,7 @@ class DownloadProgressBoxTest(unittest.TestCase):
         self.assertIsInstance(box, _Box)
         self.assertEqual(box.layout_obj.added, 1, "进度条要加进弹窗布局")
         cancel = host._update_flow_cancel
-        self.assertEqual(cancel.title, "取消")
+        self.assertEqual(cancel.title, "Cancel")
         self.assertFalse(host._update_cancel.is_set())
         cancel.clicked.fire()
         self.assertTrue(host._update_cancel.is_set(),
@@ -621,7 +621,7 @@ class DownloadProgressBoxTest(unittest.TestCase):
         self.win.FloatWindow._handle_update_progress(host, 12, 1048576, 8 * 1048576)
         self.assertEqual(bar.value, 12)
         shown = [ev[1] for ev in box.events if ev[0] == "text"]
-        self.assertEqual(shown, ["正在下载更新… 12%（1.0 / 8.0 MB）"])
+        self.assertEqual(shown, ["Downloading update…12%（1.0 / 8.0 MB）"])
 
     def test_clamped_and_no_box_is_harmless(self):
         host = _Host()
@@ -644,7 +644,7 @@ class DownloadProgressBoxTest(unittest.TestCase):
     def test_fallback_to_qt_bar_only_when_a_qt_bar_exists(self):
         """退回 Qt 写法的前提是真的有 Qt 进度条与 setText：不凭空造引用。"""
         host = _Host()
-        box, bar = _Box(), _BarQt()
+        _box, bar = _Box(), _BarQt()
         host._update_flow_box = _NativeHandle(fail=True)
         host._update_flow_progress = bar            # 混用形态：框是原生、条是 Qt
         with patch.object(self.win, "log_line"):
@@ -687,10 +687,10 @@ class DownloadProgressBoxTest(unittest.TestCase):
 
     def test_cancel_button_answer_stops_the_download(self):
         host = _Host()
-        self.win.FloatWindow._on_download_dialog_answer(host, "取消")
+        self.win.FloatWindow._on_download_dialog_answer(host, "common.cancel")
         self.assertTrue(host._update_cancel.is_set())
         host2 = _Host()
-        self.win.FloatWindow._on_download_dialog_answer(host2, "好")
+        self.win.FloatWindow._on_download_dialog_answer(host2, "OK")
         self.assertFalse(host2._update_cancel.is_set(),
                          "只认取消按钮，其他点击不得中断下载")
 

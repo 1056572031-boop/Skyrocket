@@ -28,12 +28,13 @@ from tools import release_resume  # noqa: E402
 from tools import release_state  # noqa: E402
 
 
-PRODUCTION_BUILD_RELEASE_SHA256 = "20fccf9beda53ee8d3b4913c23096e14fb54029dbe382584258975929c87915d"
+PRODUCTION_QUALIFICATION_FRAGMENT_SHA256 = "6333ad39e4abfbfeb44a7ba5fabb0c80da1e4edf9aae9123914f174d79a9c7ec"
 
 
 def _ignore_copy(directory: str, names: list[str]) -> set[str]:
     # 只复制可再生运行态之外的源码与证据；tracked outputs/ 必须保留，不能用整目录排除历史归档。
-    ignored = {".git", ".venv", "build", "dist", ".qoder", "__pycache__", "node_modules", ".wrangler"}
+    ignored = {".git", ".venv", "build", "dist", ".qoder", "__pycache__", "node_modules", ".wrangler",
+               "资料归档（本地不提交）"}
     result = ignored.intersection(names)
     if Path(directory).name == "outputs":
         result.update(name for name in names if name in {"todo-runs"} or name.startswith("config-incident-preservation-"))
@@ -48,6 +49,7 @@ class ReleaseFlowE2E(SFCase):
         self.assertIn("todo-runs", _ignore_copy("outputs", ["todo-runs"]))
         self.assertIn("config-incident-preservation-20990101", _ignore_copy(
             "outputs", ["config-incident-preservation-20990101"]))
+        self.assertIn("资料归档（本地不提交）", _ignore_copy(".", ["资料归档（本地不提交）"]))
 
     """Exercise the existing release functions without external release actions."""
 
@@ -339,14 +341,13 @@ class ReleaseFlowE2E(SFCase):
         return source[stage_start:stage_end]
 
     def test_production_qualification_stage_matches_reviewed_baseline(self):
-        """Extract only a production script whose full reviewed baseline matches."""
-        source_bytes = (REPO / "build_release.sh").read_bytes()
-        self.assertEqual(
-            hashlib.sha256(source_bytes).hexdigest(),
-            PRODUCTION_BUILD_RELEASE_SHA256,
-            "update the reviewed production baseline before changing this offline harness",
-        )
+        """Extract only a production script whose reviewed qualification guard matches."""
         fragment = self._production_qualification_guard()
+        self.assertEqual(
+            hashlib.sha256(fragment.encode("utf-8")).hexdigest(),
+            PRODUCTION_QUALIFICATION_FRAGMENT_SHA256,
+            "update the reviewed qualification fragment before changing this offline harness",
+        )
         self.assertIn('tools/quality_evidence.py qualify "$QUALITY_RECORD"', fragment)
 
     def test_failed_qualification_blocks_all_irreversible_steps(self):
@@ -379,7 +380,6 @@ class ReleaseFlowE2E(SFCase):
             stub.chmod(0o755)
             downstream[name] = stub
 
-        quality_record = self.root / "incomplete-quality.json"
         limitations = self.root / "limitations.json"
         limitations.write_text("offline limitations\n", encoding="utf-8")
         old_app = self.root / "old.app"

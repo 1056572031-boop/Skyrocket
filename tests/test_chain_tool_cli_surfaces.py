@@ -205,7 +205,6 @@ class CoverageGateCli(SFCase):
     def test_min_改写的是本次判定不是基线(self):
         baseline = {"product_floor": 94, "chain_floor": 87,
                     "module_floors": dict.fromkeys(cg.REQUIRED_MODULES, 90)}
-        captured = {}
 
         self.track_patch(mock.patch.object(cg, "load_baseline", return_value=baseline))
         self.track_patch(mock.patch.object(

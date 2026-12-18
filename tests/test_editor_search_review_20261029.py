@@ -293,7 +293,7 @@ class EditorFlowCase(SFCase):
         ed.entry.setText("sh000001")
         ed.do_search()
         self.assertEqual(self.applied, [])
-        self.assertIn("未找到该代码", ed.hint.text())
+        self.assertIn("That code was not found.", ed.hint.text())
         self.fetch.assert_not_called()
 
     def test_window_returns_to_its_compact_height_after_candidates_go_away(self):

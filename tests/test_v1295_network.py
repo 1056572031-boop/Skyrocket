@@ -8,7 +8,6 @@
   3. 连接池回退 urllib 的兜底路径（fb_retries=0）不得白睡 0.5s。
 """
 import unittest
-import urllib.request
 
 import sf_network
 

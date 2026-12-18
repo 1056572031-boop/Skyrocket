@@ -124,7 +124,6 @@ class Sampler:
                                     CFRunLoopGetMain, CFRunLoopTimerCreate,
                                     kCFRunLoopCommonModes)
         import objc
-        from ctypes import c_void_p
         self.win = win
         self.rows = []
         self.t0 = time.perf_counter()
@@ -358,7 +357,6 @@ def main(argv=None):
         if not a.json:
             print(*args, flush=True)
 
-    from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtWidgets import QApplication
     from PyQt6.QtTest import QTest
 

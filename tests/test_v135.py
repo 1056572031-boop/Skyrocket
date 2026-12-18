@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QContextMenuEvent
 from PyQt6.QtWidgets import QApplication
 
@@ -68,14 +68,14 @@ class TestV135(unittest.TestCase):
         menu = getattr(self.win, "_ctx_menu", None)
         self.assertIsNotNone(menu, "menu should have been created")
         texts = [a.text() for a in menu.actions()]
-        self.assertNotIn("替换股票", texts)
-        self.assertNotIn("最小化到 Dock", texts)
-        self.assertNotIn("退出", texts)
+        self.assertNotIn("Replace Symbol", texts)
+        self.assertNotIn("Collapse to Dock", texts)
+        self.assertNotIn("Quit", texts)
         self.assertFalse(any(t.startswith("目标价") for t in texts),
                          "目标价功能保留，但右键菜单入口必须隐藏")
-        self.assertIn("刷新行情", texts)
-        self.assertIn("导出诊断包", texts)
-        self.assertIn("检查更新", texts)
+        self.assertIn("Refresh Quote", texts)
+        self.assertIn("Export Diagnostic Package", texts)
+        self.assertIn("Check for Updates", texts)
         # v1.3.41：用户明确要求右键菜单不放卸载入口（危险操作不该出现在主菜单）
         self.assertFalse(any(t.startswith("彻底卸载") for t in texts),
                          "右键菜单不得出现卸载入口，got %r" % texts)

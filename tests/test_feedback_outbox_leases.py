@@ -11,7 +11,6 @@ from pathlib import Path
 
 import sf_feedback as protocol
 from sf_feedback_outbox import FeedbackOutbox, OutboxBusy, OutboxConflict
-from sf_feedback_transport import submit_pending
 from tests._base import SFCase
 
 

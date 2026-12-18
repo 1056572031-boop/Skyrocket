@@ -529,7 +529,7 @@ class FullDiagnosticDialogTests(_FeedbackCase):
             dialog = self.track_widget(FeedbackDialog(snapshot=state, storage_dir=root,
                 endpoint="https://synthetic.invalid/v1/feedback", sender=lambda *args: sent.append(args)))
             self.assertEqual(dialog.last_error, "local_package_invalid")
-            self.assertEqual(dialog.upload_button.text(), "新建反馈")
+            self.assertEqual(dialog.upload_button.text(), "New feedback")
             dialog.upload_button.click()
             self.assertEqual(dialog.stage, "draft")
             self.assertEqual(sealed.read_bytes(), original)
@@ -570,7 +570,7 @@ class FullDiagnosticDialogTests(_FeedbackCase):
             dialog.history.setCurrentIndex(1)
             self.finish(dialog)
             self.assertEqual(dialog.stage, "received")
-            self.assertEqual(dialog.upload_button.text(), "已上传")
+            self.assertEqual(dialog.upload_button.text(), "Uploaded")
 
     def test_corrupt_full_packet_is_preserved_and_new_feedback_does_not_send(self):
         with tempfile.TemporaryDirectory() as directory, patch("sf_system_alert.show_alert", return_value=None):
@@ -583,7 +583,7 @@ class FullDiagnosticDialogTests(_FeedbackCase):
                 endpoint="https://receiver.example", sender=lambda *args: sent.append(args)))
             self.finish(dialog)
             self.assertEqual(dialog.last_error, "local_package_invalid")
-            self.assertEqual(dialog.upload_button.text(), "新建反馈")
+            self.assertEqual(dialog.upload_button.text(), "New feedback")
             dialog.upload_button.click()
             self.assertEqual(dialog.stage, "draft")
             self.assertEqual(sent, [])
@@ -724,8 +724,8 @@ class FullDiagnosticDialogTests(_FeedbackCase):
             state["app_version"] = APP_VERSION
             dialog = self.track_widget(FeedbackDialog(snapshot=state, storage_dir=directory,
                 endpoint="https://receiver.example", diagnostic_capture=capture, sender=sender))
-            self.assertIn("运行环境、权限状态、反馈偏好和本次反馈上下文", dialog.upload_button.toolTip())
-            self.assertIn("不采集摄像头画面或截图", dialog.upload_button.toolTip())
+            self.assertIn("this feedback context", dialog.upload_button.toolTip())
+            self.assertIn("screenshots are not collected", dialog.upload_button.toolTip())
             dialog.upload_button.click()
             self.finish(dialog)
             self.assertEqual(contexts, [{"trigger": "manual"}])
@@ -744,8 +744,8 @@ class FullDiagnosticDialogTests(_FeedbackCase):
             self.finish(dialog)
             self.assertEqual(dialog.current_id, row["outbox_id"])
             self.assertEqual(dialog.payload_version, PAYLOAD_V3)
-            self.assertIn("运行环境、权限状态、反馈偏好和本次反馈上下文", dialog.upload_button.toolTip())
-            self.assertNotIn("旧版反馈", dialog.upload_button.toolTip())
+            self.assertIn("this feedback context", dialog.upload_button.toolTip())
+            self.assertNotIn("previous feedback package", dialog.upload_button.toolTip())
 
     def test_failed_full_capture_does_not_fall_back_to_summary_upload(self):
         with tempfile.TemporaryDirectory() as directory, patch("sf_system_alert.show_alert", return_value=None):

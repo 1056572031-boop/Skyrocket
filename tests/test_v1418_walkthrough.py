@@ -247,9 +247,13 @@ class TestReleaseStageLabel(unittest.TestCase):
     """单 feed 的 Beta/稳定可见标签：只影响文案与清单附加字段，不改变更新链路。"""
 
     def _signed_manifest(self, **changes):
+        import sf_i18n
+        notes = "1. x"
         data = {"schema": 1, "channel": "stable", "version": "1.9.9",
                 "bundle_id": sf_constants.BUNDLE_ID,
-                "app_name": sf_constants.APP_DISPLAY_NAME + ".app", "notes": "x",
+                "app_name": sf_constants.APP_DISPLAY_NAME + ".app",
+                "notes": notes, "i18n_release": True,
+                "notes_by_locale": {locale: notes for locale in sf_i18n.RESOURCE_IDS},
                 "archive": {"url": "https://github.com/a/b/releases/download/v/a.zip",
                             "size": 3, "sha256": hashlib.sha256(b"zip").hexdigest()}}
         data.update(changes)
@@ -279,8 +283,8 @@ class TestReleaseStageLabel(unittest.TestCase):
         self.assertEqual(self._verify(stage="nightly").stage, "stable")
 
     def test_offer_headline_marks_beta(self):
-        self.assertIn("Beta", sf_update.offer_headline("1.9.9", "beta"))
-        self.assertNotIn("Beta", sf_update.offer_headline("1.9.9", "stable"))
+        self.assertIn("beta", sf_update.offer_headline("1.9.9", "beta"))
+        self.assertNotIn("beta", sf_update.offer_headline("1.9.9", "stable"))
 
     def test_version_label_derivation(self):
         # 不打断言具体版本号；只校验 label 与 stage 的派生一致性。

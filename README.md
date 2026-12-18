@@ -1,26 +1,28 @@
+[English](#english)
+
 # Skyrocket
 
 Mac 桌面上的股票行情小窗口。查看价格、涨跌幅和分时图，为股票设置目标价，到价时接收系统通知。它不连接券商账户，也不能下单。
 
-当前版本：**v1.4.125 Beta**。更新日期：2026-12-15。
+当前版本：**v1.4.126 Beta**。更新日期：2026-12-19。
 
 本版为 Beta 发行版，安装包、自动更新和对应源码经发布流程同步提供。
 
 ## 这版改了什么
 
-1. 修复在全新环境中检查更新或准备发布时，可能被错误拦住的问题。
-2. 修复发布前检查在不同电脑环境下结果不一致的问题，让升级包更可靠。
-3. 本版主要是稳定性维护，日常操作方式没有变化。
+1. 安装后的菜单、按钮和提示会跟着 Mac 的语言显示，目前有中文、英语等 16 种。
+2. 系统语言不在这 16 种里时，界面改用英语。股价和涨跌幅仍用小数点，不会改成逗号。
+3. 下载页列出了这 16 种界面语言，页面本身仍是中文。
 
 ## 下载与安装
 
 适用于 **Apple 芯片的 Mac**，仅支持 **macOS 26 或更高版本**；不提供 macOS 25 及更早版本、Intel、Windows 或 Linux 安装包。支持范围的依据：装机版实机核验来自 macOS 27 的两台本机；macOS 26 由云端 CI 完成全量回归与原生平台冒烟，尚未做装机实机验收。低于支持范围的系统可能无法安装或运行，遇到问题请先升级系统再复现。
 
-1. [下载 `Skyrocket-V1.4.125.dmg`](https://skyrocket-downloads.pages.dev/download?version=1.4.125&asset=Skyrocket-V1.4.125.dmg)，不要下载页面底部 GitHub 自动生成的 Source code 作为安装包。该链接只做计数与跳转，文件仍由 GitHub 提供；打不开时改用[官方发行页](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0)。
+1. [下载 `Skyrocket-V1.4.126.dmg`](https://skyrocket-downloads.pages.dev/download?version=1.4.126&asset=Skyrocket-V1.4.126.dmg)，不要下载页面底部 GitHub 自动生成的 Source code 作为安装包。该链接只做计数与跳转，文件仍由 GitHub 提供；打不开时改用[官方发行页](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0)。
 2. 双击打开 DMG，再双击磁盘里的「一键安装」。它会将程序安装到「应用程序」，旧版移到废纸篓保留，失败时显示原因。
 3. 安装后打开 `Skyrocket`。若被系统拦截，先阅读[完整安装说明](docs/INSTALL.md)，核对来源和文件校验值。
 
-发行页同时提供 `Skyrocket-1.4.125-SHA256SUMS.txt`，列出本版 DMG、应用 ZIP 和源码 ZIP 的 SHA-256。完整安装说明有校验命令；无法确认来源或校验不一致时不要运行。
+发行页同时提供 `Skyrocket-1.4.126-SHA256SUMS.txt`，列出本版 DMG、应用 ZIP 和源码 ZIP 的 SHA-256。完整安装说明有校验命令；无法确认来源或校验不一致时不要运行。
 
 **未签名、未公证：本项目没有 Apple Developer ID 开发者签名，也没有 Apple 公证。** 本地签名用于完整性与版本身份检查：历史发行包使用临时 ad-hoc，后续固定签名发行包使用项目自签名证书；两者均不代表 Apple 已确认开发者身份或审核程序。首次打开可能出现「身份不明的开发者」或「已损坏」提示；不要因此盲目放行，校验不一致或来源不明时应停止安装。固定签名的摄像头授权延续方案与迁移边界见[专项说明](docs/STABLE_CAMERA_AUTH.md)。
 
@@ -77,3 +79,89 @@ QT_QPA_PLATFORM=offscreen ./run_tests.sh
 ```
 
 独立构建和参与修改的注意事项见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
+
+<a id="english"></a>
+
+[中文](#skyrocket) | English
+
+# Skyrocket
+
+A small stock-quote window on the Mac desktop. It shows the price, the change, and an intraday chart, and it sends a system notification when a price you set is reached. It does not connect to a broker account, and it cannot place orders.
+
+Current version: **v1.4.126 Beta**. Updated: 2026-12-19.
+
+This Beta release provides the installer, automatic updates, and the matching source through the release process.
+
+## What changed in this version
+
+1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.
+2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.
+3. The download page lists these sixteen interface languages. The page itself stays in Chinese.
+
+## Download and install
+
+For **Apple silicon Macs** only, and only **macOS 26 or later**. There is no build for macOS 25 or earlier, Intel, Windows, or Linux. Why this range: installed builds were checked on two local Macs running macOS 27. macOS 26 has full regression tests and native platform smoke tests in cloud CI, and has not had an on-device install check. Below this range, install or launch may fail. Upgrade the system before you try to reproduce a problem.
+
+The download page stays in Chinese and lists the sixteen interface languages. Open it with no extra parameters: [https://skyrocket-downloads.pages.dev/](https://skyrocket-downloads.pages.dev/). On that page, download `Skyrocket-V1.4.126.dmg`. Do not use the Source code archives GitHub generates at the bottom of a release as the installer. If the page will not start a download, use the [official release page](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0).
+
+1. Open the download page above and get `Skyrocket-V1.4.126.dmg`.
+2. Double-click the DMG, then double-click「一键安装」(one-click install) on the volume. It installs the app into Applications, moves the previous copy to the Trash, and shows the reason if it fails.
+3. Open `Skyrocket`. If macOS blocks it, read the [install guide](docs/INSTALL.md) (Chinese) and check the source and the checksum.
+
+The release also includes `Skyrocket-1.4.126-SHA256SUMS.txt`, with SHA-256 hashes for this version's DMG, app ZIP, and source ZIP. The install guide has the check command. If you cannot confirm the source, or the checksum does not match, do not run it.
+
+**Not signed with an Apple Developer ID, and not notarized.** This project has no Apple Developer ID signature and no Apple notarization. Local signing only checks integrity and which build this is. Older releases used a temporary ad-hoc signature. Later fixed-signature releases use a certificate created for this project. Neither one means Apple has verified the developer or reviewed the app. The first open may say the developer cannot be identified, or that the app is damaged. Do not bypass that without checking. Stop if the checksum does not match or the source is unclear. How a fixed signature interacts with camera permission, and where that migration stops, is in [this note](docs/STABLE_CAMERA_AUTH.md) (Chinese).
+
+One-click install clears the download quarantine flag on this app only. It does not turn off Gatekeeper for the whole Mac, and it does not use an administrator command. The ZIP method, and what to do if the app will not open, are in the [install guide](docs/INSTALL.md).
+
+## Everyday use
+
+- Type a stock name or code in the window search, pick a result, and read the quote.
+- Click the bell to set a target price. An alert needs notification permission, a working quote source, and the app to keep running.
+- Drag the window to move it, and click to collapse or expand it. The right-click menu can check for updates, send feedback, export a diagnostic package, and quit.
+- Auto-hide is off by default. If you turn it on and allow the camera, the window collapses when a second person is nearby (a face or an upper body). It does not identify that person, and it cannot promise that nobody else can see your screen.
+- If the window says the data is delayed or missing, do not treat the old price as the current price. During the call auction it shows the quote source's current price. It does not promise a live indicative match price.
+
+## Privacy
+
+- Your watchlist, target prices, window position, and cache stay on this Mac, in `~/Library/Application Support/StockFloatTargetPrice/`. The old folder name is kept so data from before the rename still loads.
+- It does not connect to a broker account, and it has no built-in usage telemetry. A diagnostic package is sent only when you choose「上传反馈」. Nothing is uploaded in the background.
+- **It does make network requests.** A quote lookup sends the code or the search text to Tencent, Sina, and East Money. Update checks and downloads contact GitHub and GitHub's download service. Those services see your IP address and the request data they require, under their own privacy rules. A lookup is not fully anonymous.
+- The download page records the version, the file, the route category, and the time. It uses a random anonymous id, valid for 30 days, to estimate repeat visits. That store does not keep IP addresses, accounts, device details, or browsing history. In-app updates go straight to GitHub and do not pass through that page.
+- Auto-hide uses the camera and Apple Vision on this Mac only, to count people in the frame (a face or an upper body). It does not identify them. Normal use does not save or upload the picture. You can turn camera permission off in System Settings. Refusing it does not affect quotes.
+- The default quote endpoints do not use the Keychain and do not ask for a password. Only a quote address you actually customized tries silent secure storage. If that read is not allowed, the app keeps the previous configuration, logs a warning, and uses the built-in default sources. It will not keep asking for permission. A default endpoint that an older version stored by mistake is put back to the public default address.
+- 「导出诊断包」writes a package on the Desktop and does not send it.「上传反馈」sends that same redacted scope, plus the note you typed, to a private feedback inbox. It may include stock codes, target-alert state, runtime state, the system version, error logs, and redacted configuration or crash fragments. Recognized passwords, tokens, and identity fields are removed. It does not collect screenshots, camera frames, or audio and video. Text from a third-party error, or from your own note, can still contain personal information. Read the note before you send it. Do not include account or trade details, and do not paste the full package into a public issue.
+- Deleting the app does not delete that folder. After you uninstall, you decide whether to keep it.
+
+## Quote-source limits
+
+Tencent, Sina, and East Money are third-party data sources. This project does not run them. It does not have a market-data license or a resale license from those vendors. A page you can open in a browser is not permission to use the data for any purpose.
+
+Those endpoints can throttle, lag, stop, or change. Prices and notifications are not promised to be timely, complete, or accurate. For a trade, check a licensed market-data service. This is not a trading system, not investment advice, and not a sufficient basis for a trade.
+
+Personal study still has to follow the vendors' current terms, access limits, and any rule that applies. Commercial use, a shared deployment, bulk collection, resale, or redistribution needs a license of its own. This project is not a way around those limits. **The GPL covers the code. It does not give you a right to use the market data.**
+
+## License and source
+
+The source is **GPL-3.0-only**. The full text is [LICENSE](LICENSE). You may use, modify, and redistribute the software under that license. If you distribute a modified version or the program, you have to provide the corresponding source, the license notices, and the other GPL obligations. Other components and fonts keep their own licenses. See [NOTICE.md](NOTICE.md) and [fonts/OFL-D-DIN.txt](fonts/OFL-D-DIN.txt).
+
+The [public corresponding source](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/tree/public-source) has the program, tests, and build configuration for the released version, and ships with this installer. Private notes, runtime data, and the update-signing private key are not included.
+
+## Feedback and security
+
+For an ordinary bug, open an [issue](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/issues). Include the app version, the macOS version, and steps. Do not post personal information or a full diagnostic package.
+
+For a vulnerability, a leak, or a failed update-package check, follow [SECURITY.md](SECURITY.md) and report it in private. Do not open a public issue first. This is a Beta. There is no promised response time and no financial-service commitment.
+
+## Run from source
+
+Development needs Python 3.14.10. Install dependencies in this project's `.venv`. Do not run the tests with the system Python.
+
+```sh
+uv venv .venv --python 3.14.10
+uv pip install --python .venv/bin/python --require-hashes -r requirements.lock
+.venv/bin/python stock_float_window.py
+QT_QPA_PLATFORM=offscreen ./run_tests.sh
+```
+
+How to build a standalone app, and how to contribute a change, is in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) (Chinese).

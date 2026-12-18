@@ -22,7 +22,6 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import sf_config             # noqa: E402
 import sf_constants          # noqa: E402
 import sf_notify             # noqa: E402
 import sf_update             # noqa: E402
@@ -58,7 +57,8 @@ class TestManifestVerification(SFCase):
             "bundle_id": sf_constants.BUNDLE_ID,
             "app_name": sf_update._APP_NAME,
             "version": "9.9.9",
-            "notes": "本次修了什么",
+            "notes": "1. 本次修了什么",
+            "i18n_release": True,
             "stage": "stable",
             "archive": {
                 "url": "https://github.com/owner/repo/releases/download/v9.9.9/app.zip",
@@ -67,7 +67,11 @@ class TestManifestVerification(SFCase):
             },
             "signature": {"algorithm": "ed25519", "value": ""},
         }
+        import sf_i18n
+        m["notes_by_locale"] = {locale: m["notes"] for locale in sf_i18n.RESOURCE_IDS}
         m.update(override)
+        if "notes" in override and "notes_by_locale" not in override:
+            m["notes_by_locale"] = {locale: m["notes"] for locale in sf_i18n.RESOURCE_IDS}
         for key in drop:
             m.pop(key, None)
         m["signature"]["value"] = base64.b64encode(
@@ -82,7 +86,7 @@ class TestManifestVerification(SFCase):
     def test_a_correctly_signed_manifest_yields_full_info(self):
         info = self._verify(self._manifest(stage="beta"))
         self.assertEqual(info.version, "9.9.9")
-        self.assertEqual(info.notes, "本次修了什么")
+        self.assertEqual(info.notes, "1. 本次修了什么")
         self.assertEqual(info.archive_size, 12345)
         self.assertEqual(info.archive_sha256, "a" * 64)
         self.assertEqual(info.stage, "beta")
@@ -177,8 +181,9 @@ class TestManifestVerification(SFCase):
             m = self._manifest(notes=bad_notes)
             with self.assertRaises(sf_update.UpdateError, msg=repr(bad_notes)[:20]):
                 self._verify(m)
-        # 缺失 notes 是合法的（旧清单就没这个字段）
-        self.assertEqual(self._verify(self._manifest(drop=("notes",))).notes, "")
+        # 新版清单缺说明或说明不合格，必须拒绝，不能再放行。
+        with self.assertRaises(sf_update.UpdateError):
+            self._verify(self._manifest(drop=("notes",)))
 
     def test_a_forged_stage_falls_back_to_stable_without_changing_the_flow(self):
         """stage 只影响文案；伪造/缺失都不得改变"照常更新"这件事。"""
@@ -203,9 +208,9 @@ class TestVersionHelpers(SFCase):
 
     def test_headline_marks_beta_but_keeps_the_stable_wording(self):
         self.assertEqual(sf_update.offer_headline("1.5.0", "beta"),
-                         "发现新 Beta 版本 v1.5.0。")
+                         "A new beta version v1.5.0 is available.")
         self.assertEqual(sf_update.offer_headline("1.5.0", "stable"),
-                         "发现新版本 v1.5.0。")
+                         "A new version v1.5.0 is available.")
 
 
 # ==========================================================================
@@ -261,7 +266,7 @@ class TestLimitedOpen(SFCase):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._open_limited(
                     "https://github.com/o/r/a.zip", 100, 5)
-        self.assertIn("重定向不安全", str(cm.exception))
+        self.assertIn("The update download redirect is not safe.", str(cm.exception))
         resp.close.assert_called_once()
 
     def test_credentials_on_the_final_url_are_refused(self):
@@ -275,7 +280,7 @@ class TestLimitedOpen(SFCase):
         with mock.patch("sf_update.safe_urlopen", return_value=resp):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._open_limited("https://github.com/o/r/a.zip", 100, 5)
-        self.assertIn("安全上限", str(cm.exception))
+        self.assertIn("The download is over the safety limit.", str(cm.exception))
         resp.close.assert_called_once()
 
     def test_a_non_numeric_content_length_is_refused(self):
@@ -283,7 +288,7 @@ class TestLimitedOpen(SFCase):
         with mock.patch("sf_update.safe_urlopen", return_value=resp):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._open_limited("https://github.com/o/r/a.zip", 100, 5)
-        self.assertIn("长度无效", str(cm.exception))
+        self.assertIn("The download length is invalid.", str(cm.exception))
 
     def test_connection_failure_becomes_a_user_readable_error(self):
         import urllib.error
@@ -291,7 +296,7 @@ class TestLimitedOpen(SFCase):
                         side_effect=urllib.error.URLError("no route")):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._open_limited("https://github.com/o/r/a.zip", 100, 5)
-        self.assertIn("无法连接更新服务", str(cm.exception))
+        self.assertIn("Could not connect to the update service.", str(cm.exception))
 
     def test_unicode_path_is_percent_encoded_only_for_the_request(self):
         """GitHub 标签可用中文；验签用原文，发请求才百分号编码。"""
@@ -390,7 +395,7 @@ class TestDownloadRangeResume(SFCase):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._download_range("https://github.com/a.zip", 0, 2,
                                           self.part, None, 5)
-        self.assertIn("不支持分段下载", str(cm.exception))
+        self.assertIn("The update service does not support partial downloads.", str(cm.exception))
 
     def test_a_mismatched_content_range_header_is_refused(self):
         self._make_part(3)
@@ -400,7 +405,7 @@ class TestDownloadRangeResume(SFCase):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._download_range("https://github.com/a.zip", 0, 2,
                                           self.part, None, 5)
-        self.assertIn("响应无效", str(cm.exception))
+        self.assertIn("The partial download response is invalid.", str(cm.exception))
 
     def test_cancel_is_not_a_failure_and_stops_at_once(self):
         self._make_part(3)
@@ -410,7 +415,7 @@ class TestDownloadRangeResume(SFCase):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update._download_range("https://github.com/a.zip", 0, 2,
                                           self.part, ev, 5)
-        self.assertIn("下载已取消", str(cm.exception))
+        self.assertIn("Download cancelled", str(cm.exception))
         self.assertEqual(op.call_count, 0, "取消后不该再发一次请求")
 
     def test_progress_callback_sees_the_resumed_offset(self):
@@ -524,7 +529,7 @@ class TestInstallerHandoff(SFCase):
                                return_value=None):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update.launch_installer("/tmp/a.zip", "0" * 64, "9.9.9")
-        self.assertIn("正式应用", str(cm.exception))
+        self.assertIn("Updates are only supported from the installed app in Applications.", str(cm.exception))
 
     def test_installer_refuses_a_missing_helper(self):
         with mock.patch.object(sf_update, "installed_bundle_path",
@@ -533,7 +538,7 @@ class TestInstallerHandoff(SFCase):
                                   return_value="/nope/helper.sh"):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update.launch_installer("/tmp/a.zip", "0" * 64, "9.9.9")
-        self.assertIn("更新助手不可用", str(cm.exception))
+        self.assertIn("The update helper is unavailable.", str(cm.exception))
 
     def test_incomplete_signing_identity_config_is_refused(self):
         """team-id 与 cert-sha1 必须同时有或同时没有，半套配置等于没校验。"""
@@ -547,7 +552,7 @@ class TestInstallerHandoff(SFCase):
                                   tempfile.mkdtemp()):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update.launch_installer("/tmp/a.zip", "0" * 64, "9.9.9")
-        self.assertIn("签名身份配置不完整", str(cm.exception))
+        self.assertIn("The update signing identity configuration is incomplete.", str(cm.exception))
 
     def test_a_version_that_cannot_be_parsed_never_reaches_the_helper(self):
         with mock.patch.object(sf_update, "installed_bundle_path",
@@ -600,7 +605,7 @@ class TestInstallerHandoff(SFCase):
                                   side_effect=OSError("fork failed")):
             with self.assertRaises(sf_update.UpdateError) as cm:
                 sf_update.launch_installer("/tmp/a.zip", "0" * 64, "9.9.9")
-        self.assertIn("无法启动更新助手", str(cm.exception))
+        self.assertIn("Could not start the update helper.", str(cm.exception))
         self.assertEqual(os.listdir(staging), [], "启动失败要把副本删掉")
 
     def test_bundle_paths_are_derived_from_the_real_executable(self):
@@ -792,7 +797,7 @@ class TestAuthorizationStatus(NotifyCase):
 
     def test_a_broken_center_reports_unknown_rather_than_raising(self):
         """通知侧任何异常都不能把行情 tick 带崩。"""
-        queued = self._fake_un()
+        self._fake_un()
         sf_notify.UNUserNotificationCenter.currentNotificationCenter \
             .side_effect = RuntimeError("no bundle")
         self.assertEqual(sf_notify.authorization_status(), "unknown")
@@ -803,7 +808,7 @@ class TestAuthorizationStatus(NotifyCase):
         sf_notify.request_authorization()   # 只要求不抛
 
     def test_request_authorization_asks_for_alert_sound_badge(self):
-        queued = self._fake_un()
+        self._fake_un()
         center = sf_notify.UNUserNotificationCenter.currentNotificationCenter()
         with mock.patch.object(sf_notify, "_install_delegate"):
             sf_notify.request_authorization()
@@ -972,10 +977,12 @@ class TestOsascriptFallback(SFCase):
         self.assertEqual(out, "osascript")
         self.assertTrue(wait_for(lambda: run.called, timeout=3.0,
                                  msg="降级投递必须在后台线程跑，不能卡 UI"))
-        script = run.call_args.args[0][-1]
-        self.assertNotIn('"a\'b"', script)
-        self.assertIn("display notification", script)
-        self.assertIn("c'd", script)
+        argv = run.call_args.args[0]
+        script = argv[2]
+        self.assertIn("on run argv", script)
+        self.assertNotIn('c"d', script)
+        self.assertNotIn("c'd", script)
+        self.assertIn('c"d', argv)
 
     def test_a_failing_helper_is_logged_not_raised(self):
         with mock.patch.object(sf_notify.subprocess, "run",

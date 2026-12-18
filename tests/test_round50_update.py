@@ -170,6 +170,9 @@ class _Host:
             return record
         raise AttributeError(name)
 
+    def show_update_message(self, *args, **kwargs):
+        self.calls.append(("_show_update_message", args, kwargs))
+
     def close_update_flow(self):
         return self._close_update_flow_box()
 
@@ -231,7 +234,7 @@ class CancelIsNotAFailureFlow(SFCase):
         flow.downloaded(host, self.UPDATE, None, UpdateError("下载文件校验失败"))
         popups = host.called("_show_update_message")
         self.assertEqual(len(popups), 1)
-        self.assertEqual(popups[0][1][0], "更新未完成")
+        self.assertEqual(popups[0][1][0], "Update incomplete")
 
 
 class _RecordRefusingHost(_Host):
@@ -502,7 +505,7 @@ class LocalWriteFailureIsNotRetried(_StagedCase):
             sf_update.download_update(self.info)
         self.assertLessEqual(len(server.requests), self.MAX_REQUESTS,
                              "写盘失败不是网络错误，不该放大成 %d 次请求" % len(server.requests))
-        self.assertIn("磁盘", str(caught.exception))
+        self.assertIn("local disk", str(caught.exception))
         self.assertIsInstance(caught.exception, sf_update.UpdateFatal)
         self.assertNotIsInstance(caught.exception, sf_update.UpdateCancelled)
 
@@ -537,7 +540,7 @@ class LocalWriteFailureIsNotRetried(_StagedCase):
             sf_update.download_update(self.info)
         self.assertLessEqual(len(server.requests), self.MAX_REQUESTS,
                              "不支持分段是确定性错误，重试 %d 次没有意义" % len(server.requests))
-        self.assertIn("分段", str(caught.exception))
+        self.assertIn("partial downloads", str(caught.exception))
         self.assertIsInstance(caught.exception, sf_update.UpdateFatal)
 
     def test_fatal_part_stops_other_parts_before_retry(self):
@@ -686,7 +689,13 @@ class TypeHygiene(SFCase):
         return json.dumps(manifest, ensure_ascii=False).encode("utf-8")
 
     def test_the_good_manifest_still_verifies(self):
-        info = sf_update.verify_manifest(self._signed())
+        import sf_i18n
+        notes = "1. x"
+        info = sf_update.verify_manifest(self._signed(
+            i18n_release=True,
+            notes=notes,
+            notes_by_locale={locale: notes for locale in sf_i18n.RESOURCE_IDS}))
+        self.assertEqual(len(sf_i18n.RESOURCE_IDS), 16)
         self.assertEqual((info.version, info.archive_size), ("9.9.9", 100))  # discipline-ok(R1): 固定签名夹具版本。
 
     def test_non_ascii_digits_are_not_a_version(self):

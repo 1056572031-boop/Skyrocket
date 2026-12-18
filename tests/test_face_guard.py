@@ -47,7 +47,7 @@ from sf_presence import (EVENT_HIDE, EVENT_IDLE, EVENT_NONE, EVENT_RESTORE,
 # 菜单项的**用户可见文案**（v1.4.53 起是「自动隐藏窗口」）。这里刻意写死字面量
 # 而不是 import 产品常量：这条用例守的就是"屏幕上那行字叫什么"，改了名字它必须
 # 一起红一次，让人确认所有指路的文案（状态行、last_error）有没有同步改过。
-GUARD_MENU_TEXT = "自动隐藏窗口"
+GUARD_MENU_TEXT = "Auto-hide Window"
 
 
 def _fake_http_get(url, **kw):
@@ -277,7 +277,8 @@ class TestMonitorDegradation(SFCase):
         mon.start()
         self.assertEqual(asked, [], "start() 不许发起系统授权请求")
         self.assertEqual(state, sf_presence.STATE_NEEDS_AUTH)
-        self.assertIn("菜单", mon.last_error, "状态里要说清怎么才能开始保护，不能只说没权限")
+        self.assertIn("Auto-hide Window", mon.last_error, "状态里要说清怎么才能开始保护，不能只说没权限")
+        self.assertIn("menu", mon.last_error)
         # v1.4.50：这一行会直接显示给用户，指的路必须是屏幕上真实存在的那一项
         # （`GUARD_MENU_TEXT` 同时被用来查菜单项，所以它就是"屏幕上那个名字"）。
         # 旧文案写的是「人脸在场守卫」，用户照着找找不到 —— 台账 E02 复发的一环。
@@ -427,7 +428,7 @@ class TestMonitorDegradation(SFCase):
         self.track_patch(patch.dict(sys.modules, {"AVFoundation": None}))
         mon._request_access()                    # discipline-ok(R5): 授权发起点，公开路径要真弹系统框，用例里只能直接调
         self.assertEqual(mon.state, STATE_UNSUPPORTED)
-        self.assertIn("AVFoundation", mon.last_error)
+        self.assertIn("permission prompt is missing", mon.last_error)
 
     def test_request_access_calls_the_device_once(self):
         """桥接在位时，走的是 requestAccessForMediaType:completionHandler: 这条路。"""
@@ -885,7 +886,6 @@ class TestSessionPlumbing(SFCase):
                       session.calls, "档位必须来自常量，不许写字面量漂移")
 
     def test_device_frame_rate_capped_then_unlocked(self):
-        from CoreMedia import CMTimeMake
         dev = _FakeDevice()
         mon, _, _, state = self._start_with_fakes(device=dev)
         self.assertEqual(state, STATE_RUNNING)
@@ -1138,7 +1138,7 @@ class _WindowWiringSupport:
         ev = QContextMenuEvent(QContextMenuEvent.Reason.Mouse,
                                QPoint(10, 10), QPoint(10, 10))
         self.win.contextMenuEvent(ev)
-        hit = [a for a in self._menu_actions() if a.text() == GUARD_MENU_TEXT]
+        hit = [a for a in self._menu_actions() if a.data() == "face_guard"]
         self.assertTrue(hit, "右键菜单里没有人脸守卫项")
         hit[0].trigger()
         return hit[0]
@@ -1190,14 +1190,14 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
                       "自动检查", "认不出脸"):
             self.assertFalse([t for t in texts if noise in t],
                              "菜单不该再展示提示语：%r 仍出现在 %r" % (noise, texts))
-        self.assertIn("未开启", self._status_line(),
+        self.assertIn("Off.", self._status_line(),
                       "不展示不等于不说话：同一句话必须仍在诊断包里")
 
     def test_running_state_reports_the_rule_in_diagnostics(self):
         self._enable()
         line = self._status_line()
-        self.assertIn("运行中", line, "已开启时状态要报告运行中，got %r" % line)
-        self.assertIn("连续", line, "阈值与生效规则必须写清楚，不能只说「开着了」")
+        self.assertIn("Running.", line, "已开启时状态要报告运行中，got %r" % line)
+        self.assertIn("consecutive", line, "阈值与生效规则必须写清楚，不能只说「开着了」")
 
     def test_watchdog_is_not_slower_than_sampling(self):
         """看门狗兜底不得比采样节拍慢 —— 判定主通路已经是信号，这条只防"信号丢了"。
@@ -1269,7 +1269,7 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         self._enable()
         self.win._face_guard_arbiter.dwell_sec = sf_presence.FACE_GUARD_DWELL_SEC  # discipline-ok(R5): 恢复产品值给状态文案用
         line = self._status_line()
-        for frag in ("%g" % sf_presence.FACE_GUARD_DWELL_SEC, "贴边", "距离"):
+        for frag in ("%g" % sf_presence.FACE_GUARD_DWELL_SEC, "at the edge", "Distance"):
             self.assertIn(frag, line, "生效规则少了一条，外面只能靠猜：%r" % frag)
 
     def test_diagnostics_carry_every_bar_that_judges_a_face(self):
@@ -1491,7 +1491,7 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         d = self._state()
         self.assertFalse(d["screen_off"], "读不到答案时不许把状态写成屏幕暂停")
         self.assertTrue(d["camera_held"], "读不到答案时摄像头必须继续跑")
-        self.assertIn("运行中", self.win.face_guard_status_text(d),
+        self.assertIn("Running.", self.win.face_guard_status_text(d),
                       "fail-open 之后状态句仍要说真话")
 
     def test_toggle_persistence_failure_reverts_menu_and_does_not_sync(self):
@@ -1514,7 +1514,7 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         self.assertIsNone(self.win._face_guard_monitor)  # discipline-ok(R5): failed save must not start monitor
         sync.assert_not_called()
         self.assertEqual(len(self.notices), 1)
-        self.assertEqual(self.notices[0][0], "设置没能保存")
+        self.assertEqual(self.notices[0][0], "The setting was not saved.")
 
     def test_toggle_persistence_failure_when_turning_off_restores_checked_state(self):
         """关闭失败同理：勾态先被 Qt 翻成未勾，保存失败必须翻回选中。"""
@@ -1633,7 +1633,7 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         ev = QContextMenuEvent(QContextMenuEvent.Reason.Mouse,
                                QPoint(10, 10), QPoint(10, 10))
         self.win.contextMenuEvent(ev)
-        hit = [a for a in self._menu_actions() if a.text() == GUARD_MENU_TEXT]
+        hit = [a for a in self._menu_actions() if a.data() == "face_guard"]
         self.assertTrue(hit, "右键菜单里没有人脸守卫项")
         return hit[0]
 
@@ -1681,7 +1681,7 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         self.stub.start_state = sf_presence.STATE_NEEDS_AUTH
         self._enable()
         line = self._status_line()
-        self.assertIn("未授权", line, "没授权时必须说清「保护没在跑」")
+        self.assertIn("Not authorized", line, "没授权时必须说清「保护没在跑」")
         self.assertIn(GUARD_MENU_TEXT, line,
                       "提示必须指着真实菜单项文案，got %r" % line)
 
@@ -1691,8 +1691,8 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         self.stub.frames = 0
         self.stub.detect_errors = 7
         line = self._status_line()
-        self.assertIn("认不出脸", line, "检测连续失败必须写清楚，got %r" % line)
-        self.assertNotIn("运行中", line, "认不出脸的时候不能挂着「运行中」")
+        self.assertIn("has not recognized a face", line, "检测连续失败必须写清楚，got %r" % line)
+        self.assertNotIn("Running.", line, "认不出脸的时候不能挂着「运行中」")
         self.assertIn("7", line, "次数要说出来，不能说「有点问题」")
 
     def test_stalled_while_guard_hidden_still_self_heals(self):
@@ -1810,8 +1810,8 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
     def test_stalled_status_never_claims_running(self):
         self._stall_the_guard()
         line = self._status_line()
-        self.assertIn("保护已中断", line, "中断时状态要写「保护已中断」：" + line)
-        self.assertNotIn("运行中", line,
+        self.assertIn("Protection stopped", line, "中断时状态要写「保护已中断」：" + line)
+        self.assertNotIn("Running.", line,
                          "不能再写「运行中」—— 那是骗人在有保护")
 
     def test_window_hidden_by_other_path_stops_camera(self):
@@ -1859,10 +1859,10 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         self.stub.has_pending_resources = lambda: True
         self.win._refresh_face_guard_menu_check()  # discipline-ok(R5): timer callback, no wait for interval
         self.assertFalse(action.isChecked(), "失败时不能暗示保护成功")
-        self.assertEqual(action.text(), "自动隐藏窗口（启动失败，点此关闭）")
+        self.assertEqual(action.text(), "Auto-hide Window(Startup failed. Click to close.)")
         self._menu_action_texts()  # 重新打开菜单也必须显示相同动作
         action = next(a for a in self._menu_actions() if a.data() == "face_guard")
-        self.assertEqual(action.text(), "自动隐藏窗口（启动失败，点此关闭）")
+        self.assertEqual(action.text(), "Auto-hide Window(Startup failed. Click to close.)")
         action.trigger()
         self.assertFalse(self._state()["enabled_by_user"])
         self.assertIn(False, self.stub.stop_waits)
@@ -2032,13 +2032,13 @@ class TestWindowWiring(_WindowWiringSupport, SFCase):
         self.stub.last_error = "摄像头权限为 denied"
         self._trigger_guard_item()          # 走公开勾选路径，不直接改偏好
         line = self._status_line()
-        self.assertIn("保护未生效", line)
-        self.assertIn("摄像头权限", line, line)
+        self.assertIn("Protection is not active", line)
+        self.assertIn("Camera permission", line, line)
 
     def test_paused_state_is_named_in_diagnostics(self):
         self._enable()
         self.win._face_guard_paused = True                 # discipline-ok(R5): 暂停只由内部看守超时置位，用例直接构造该状态
-        self.assertIn("已暂停", self._status_line())
+        self.assertIn("Paused.", self._status_line())
 
 
 class TestZeroFrameWindowAndFriendlyErrors(_WindowWiringSupport, SFCase):
@@ -2049,9 +2049,9 @@ class TestZeroFrameWindowAndFriendlyErrors(_WindowWiringSupport, SFCase):
         self.stub.snapshot = lambda: (0, 0.0)                 # 一帧都没来过
         self.stub.running_since = _long_ago(3.0)      # 刚起 3 秒，还在窗口期内
         line = self._status_line()
-        self.assertIn("尚未收到画面", line,
+        self.assertIn("No frames yet", line,
                       "等画面的窗口期要把实话说出来：" + line)
-        self.assertNotIn("运行中 ·", line,
+        self.assertNotIn("Running.", line,
                          "还没数过一张脸就不能写「运行中」：" + line)
 
     def test_zero_frame_is_declared_stalled_after_short_budget(self):
@@ -2081,7 +2081,7 @@ class TestFriendlyFailureReason(SFCase):
     def test_block_signature_error_becomes_plain_chinese(self):
         exc = TypeError("Argument 3 is a block, but no signature available")
         text = sf_presence._friendly_error(exc)               # discipline-ok(R5): 被测函数是模块私有实现
-        self.assertIn("缺少必要组件", text)
+        self.assertIn("missing a required part", text)
         self.assertNotIn("TypeError", text)
 
     def test_our_own_runtime_errors_pass_through(self):
@@ -2095,7 +2095,7 @@ class TestFriendlyFailureReason(SFCase):
 
         text = sf_presence._friendly_error(_Weird("x=1; drop table users"))  # discipline-ok(R5): 被测函数是模块私有实现
         self.assertNotIn("drop table", text, "识别不了的异常原文不能上界面")
-        self.assertTrue(text.endswith("写入日志）"), "但要告诉用户原文在哪里可查")
+        self.assertTrue(text.endswith("written to the log."), "但要告诉用户原文在哪里可查")
 
     def test_session_failure_shows_friendly_reason(self):
         """起会话失败时，monitor.last_error 必须已经是人话（它会被菜单直读）。"""
@@ -2120,7 +2120,7 @@ class TestFriendlyFailureReason(SFCase):
                                       return_value="authorized"))
         mon = FacePresenceMonitor()
         mon.start()
-        self.assertIn("构造失败", mon.last_error, "我们自己抛的中文要原样可读")
+        self.assertIn("could not be created", mon.last_error, "我们自己抛的中文要原样可读")
         self.assertNotIn("RuntimeError", mon.last_error, "异常类名不该出现在界面文案里")
 
 

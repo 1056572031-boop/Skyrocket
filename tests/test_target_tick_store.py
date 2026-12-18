@@ -124,7 +124,7 @@ class TargetTickStoreTests(SFCase):
             first = store.save("sh600000", make_quote("10"))
             unknown = store.save("sh600000", make_quote("11", None))
             later = store.save("sh600000", make_quote("12"))
-            other = store.save("sz000001", make_quote("20"))
+            store.save("sz000001", make_quote("20"))
             items, blocked = store.read_actionable_prefix(limit=10)
             self.assertEqual([item.id for item in items], [first])
             self.assertEqual(blocked, {"sh600000"})

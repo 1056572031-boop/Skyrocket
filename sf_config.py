@@ -18,7 +18,7 @@ from sf_constants import (BG_MODE_DEFAULT, CONFIG_BACKUP_PATH, CONFIG_PATH,
                           CONFIG_SCHEMA_VERSION, DEFAULT_STOCK, LAST_QUOTE_PATH,
                           LEGACY_CONFIG_PATH, MAX_H, MIN_H)
 from sf_logging import log_line, log_swallow
-from sf_privacy import redact_url, redact_urls_in_text
+from sf_privacy import URL_USERINFO_RE, redact_url, redact_urls_in_text
 from sf_utils import normalize_code
 
 # 目标价版从拆分前正式版继承配置的只读来源；独立常量便于测试隔离。
@@ -1344,7 +1344,7 @@ def _durable_store_over_limit(active, dormant, stored):
 
 
 @_config_write_transaction
-def save_alerts(alerts, code=None, *, outbox_events=None):
+def save_alerts(alerts, code=None, *, outbox_events=None, v2_events=None):
     """「目标价」独立写入 config 的 alerts 字段（原子写 + 备份），保留其他字段。
 
     v1.4.59（S4 彻底解）：给了 `code` 时，这次写入**只替换属于这只股票的条目**，
@@ -1453,6 +1453,17 @@ def save_alerts(alerts, code=None, *, outbox_events=None):
                     d["alerts_revisions"] = revisions
             else:
                 d["alerts_epoch"] = uuid.uuid4().hex
+        if v2_events is not None:
+            # 命中和提醒必须在同一次写入里。只写 v2，不读、不写旧键。
+            import sf_notify_v2
+            from sf_quote import price_decimals
+            merged = sf_notify_v2.prepare_stored_events(
+                d.get(sf_notify_v2.V2_KEY, []), v2_events,
+                precision=price_decimals(code) if code else 2)
+            if merged is None:
+                log_line("save_alerts FAILED: notification v2 full", "ERROR")
+                return False
+            d[sf_notify_v2.V2_KEY] = merged
         _atomic_write_json(_config_write_path(), d)
         if outbox_events is not None:
             if os.path.islink(CONFIG_BACKUP_PATH):
@@ -1512,8 +1523,7 @@ def redact_log_text(text):
         return ""
     # 先抹掉 URL 里的 user:pass@ —— 自定义接口带 basic-auth 时，用户名密码就在这一段。
     out = redact_urls_in_text(text, _REDACTED)
-    out = re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]+(?::[^\s/@]*)?@",
-                 r"\1", out)
+    out = URL_USERINFO_RE.sub(r"\1", out)
     # 日志 URL 查询串按 ?/& 边界替换，避免把同一行后续的普通参数或日志字段吞掉。
     out = re.sub(r"([?&](?:token|key|secret|sign|password|cookie|auth|ticket|session|jwt|code2session)[^=&]*=)[^&\s]*",
                  lambda m: m.group(1) + _REDACTED, out, flags=re.IGNORECASE)
@@ -1530,6 +1540,9 @@ def redact_log_text(text):
 
 def redact_config(d):
     """返回脱敏后的配置副本（不修改入参），供诊断导出使用。
+
+    新版目标价提醒记录里有股票名称、价格和结果不明的审计，整段不进诊断包。
+    旧键 target_notification_outbox 仍按原有脱敏规则处理，本函数不读取它的投递语义。
 
     键名含 token/secret/password/cookie/auth 的字段整体脱敏（不论类型）；
     字符串值按 _redact_url 处理；dict/list **递归**，其余类型原样保留。
@@ -1549,4 +1562,8 @@ def redact_config(d):
             return _redact_home_path(_redact_url(v))
         return v
 
-    return _redact(d) if isinstance(d, dict) else {}
+    if not isinstance(d, dict):
+        return {}
+    copied = dict(d)
+    copied.pop("target_notification_outbox_v2", None)
+    return _redact(copied)

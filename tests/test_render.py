@@ -242,13 +242,10 @@ class TestRenderBase(unittest.TestCase):
         (fallback) 路径的确定性坐标——价格区显示 '--' 时徽标所在区域，也是窗口
         最右侧、最易与价格/涨跌幅误判的区域，作为"无徽标"负向检查的代表区域。
         """
-        w = self.win.width()
         fm = QFontMetrics(QFont(sf_ui_render.NUM_FONT, sf_ui_render.FONT_PRICE_MAX,
                                 QFont.Weight.Bold))
         text_w = fm.horizontalAdvance("--")
         pct_x_fb = sf_ui_render.PAD_X + text_w + sf_ui_render.PCT_GAP
-        max_pct_x = w - sf_ui_render.PRICE_ROW_RIGHT_PAD
-        pct_avail_fb = max(0, max_pct_x - pct_x_fb)
         bx = pct_x_fb   # 左对齐涨跌幅区域
         by = sf_ui_render.Y_PRICE - sf_ui_render.STATUS_BADGE_H - sf_ui_render.BADGE_ABOVE_PCT_GAP
         # v1.2.72：徽标宽度走 R.badge_width 唯一实现（常量 STATUS_BADGE_W 已删除 ——
@@ -507,7 +504,7 @@ class TestMinuteStaleLabel(TestRenderBase):
 
         def record(p, *args):
             header_rects.append(QRectF(args[0]))
-            if args[-1] == "分时滞后·重试中":
+            if args[-1] == "Intraday quote i…":
                 labels.append(QRectF(args[0]))
             return real(p, *args)
 
@@ -573,7 +570,7 @@ class TestRenderNetBad(TestRenderBase):
             frame = self.win.grab()
             self.assertFalse(frame.isNull(), "网络异常状态必须有实际渲染帧")
         self.assertTrue(
-            any("网络异常" in t for t in texts),
+            any("Network error" in t for t in texts),
             "未绘制'网络异常'文案，drawText 文本: %r" % (texts,))
         self.assertNotIn("网…", texts, "160px 窄版仍应完整显示网络异常，不得只剩单字省略")
 

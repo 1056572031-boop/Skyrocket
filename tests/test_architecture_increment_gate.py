@@ -301,9 +301,6 @@ class FeatureController:
                 )
                 self.assertEqual(result.returncode, expected)
 
-    def test_module_cli_exit_path(self):
-        self.test_main_module_exit_codes_are_one_for_findings_and_zero_when_clean()
-
     def test_staged_content_is_scanned_even_when_worktree_differs(self):
         gate = _load_gate()
         directory, root = _init_git_repo()

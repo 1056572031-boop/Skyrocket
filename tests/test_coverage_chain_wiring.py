@@ -522,7 +522,12 @@ class TestCoverageChainWiring(SFCase):
     def test_old_stamp_success_but_provenance_failure_requires_regression(self):
         code, output, calls = self.run_release_gate({"provenance:check": 9, "provenance:after-regression": 0}, 0)
         self.assertEqual(code, 0, output)
-        self.assertEqual(calls, [
+        lane_discovery = []
+        for call in calls:
+            if call[:1] == ["-c"] and "lane_runner" in call[1]:
+                lane_discovery.append(call)
+        self.assertEqual(len(lane_discovery), 1, calls)
+        self.assertEqual([call for call in calls if call not in lane_discovery], [
             ["tools/gate_stamp.py", "check"],
             ["tools/coverage_provenance.py", "check"],
             ["isolated-regression"],

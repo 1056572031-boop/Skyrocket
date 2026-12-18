@@ -308,7 +308,7 @@ class DialogFailureResults(SFCase):
         self.dialog.stage = "received"
         self.dialog._select_pending()  # discipline-ok(R5): explicit new-case recapture failure under test
         self.assertEqual(self.dialog.last_error, "capture_failed")
-        self.assertIn("重新采集失败", self.dialog.status.text())
+        self.assertIn("Could not collect it again", self.dialog.status.text())
         self.dialog.capture_again = None
         self.dialog.endpoint = ""
         self.dialog._select_pending()  # discipline-ok(R5): configuration failure on reopening a persistent submission

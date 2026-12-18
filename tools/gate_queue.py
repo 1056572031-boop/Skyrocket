@@ -436,7 +436,6 @@ def command_wait(root, timeout, tmpdir=None):
 def self_test():
     """不碰本仓：验证活锁、陈旧锁、排队顺序和“只有锁冲突才重试”四个关键边界。"""
     with tempfile.TemporaryDirectory(prefix="sf_gate_queue_self_") as directory:
-        root = Path(directory)
         alive = "123|started|/work"
         if not holder_alive(alive, start_of=lambda _pid: "started"):
             print("self-test failed: live lock was treated as stale", file=sys.stderr)

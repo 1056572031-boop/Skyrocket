@@ -211,7 +211,7 @@ class TestDataAvailability(SFCase):
                 CG.read_totals(data_file=missing)
 
     def test_load_data_returns_reason_instead_of_empty_tiers(self):
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory():
             original = CG.read_totals
             try:
                 CG.read_totals = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("种错"))

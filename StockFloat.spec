@@ -2,8 +2,10 @@
 
 # 20.3 v1.2.22：版本号单一来源 —— 从 sf_constants.APP_VERSION 读取，
 # 打包版本与代码版本不再分叉维护（改版本只需改 sf_constants.py 一处）。
+import json as _json
 import re as _re
 from importlib.metadata import distribution as _distribution
+from pathlib import Path as _Path
 from pathlib import PurePosixPath as _PurePosixPath
 with open('sf_constants.py', encoding='utf-8') as _f:
     _SRC = _f.read()
@@ -27,6 +29,16 @@ def _const(name, fallback):
 APP_VERSION = _const('APP_VERSION', None)
 APP_DISPLAY_NAME = _const('APP_DISPLAY_NAME', None)
 BUNDLE_ID = _const('BUNDLE_ID', None)
+with open('sf_i18n.py', encoding='utf-8') as _i18n_source:
+    _i18n_text = _i18n_source.read()
+_i18n_match = _re.search(r"RESOURCE_IDS = \((.*?)\)", _i18n_text, _re.S)
+if not _i18n_match:
+    raise SystemExit("StockFloat.spec 读不到 sf_i18n.RESOURCE_IDS —— 拒绝打包")
+I18N_RESOURCE_IDS = tuple(_re.findall(r'"([^"]+)"', _i18n_match.group(1)))
+if len(I18N_RESOURCE_IDS) != 16 or len(set(I18N_RESOURCE_IDS)) != 16:
+    raise SystemExit("StockFloat.spec 的语言列表必须正好 16 个 —— 拒绝打包")
+_en_catalog = _json.loads(_Path('resources/i18n/en-US.json').read_text(encoding='utf-8'))
+_CAMERA_USAGE = _en_catalog['messages']['privacy.camera_usage']
 
 
 def _keep_qt_translation(entry):
@@ -59,12 +71,17 @@ a = Analysis(
     # 由 sf_ui_render.load_bundled_fonts 在启动时 addApplicationFont 注册，
     # 任意 Mac 数字等宽显示效果一致，不依赖目标机是否安装该字体。
     datas=[('fonts/*.otf', 'fonts'), ('fonts/*.txt', 'fonts'),
-           ('updater/update_helper.sh', 'updater')] + _license_data,
+           ('updater/update_helper.sh', 'updater'),
+           ('resources/i18n', 'resources/i18n')] + [
+               ('resources/macos/%s.lproj' % _locale, '%s.lproj' % _locale)
+               for _locale in I18N_RESOURCE_IDS
+           ] + _license_data,
     # v6：目标价功能惰性导入的模块必须显式声明（PyInstaller 静态分析看不到惰性 import）；
     # pyobjc-framework-UserNotifications 同理（sf_notify 的 UN 主路线）。
     # v1.4.23：sf_temp_sweep 由主窗后台线程里的 `import sf_temp_sweep` 惰性加载
     # （临时目录旧副本自愈清扫），同样显式登记，避免产物缺模块导致线程静默失败。
-    hiddenimports=['targets', 'sf_calendar', 'sf_notify', 'sf_temp_sweep',
+    hiddenimports=['targets', 'sf_calendar', 'sf_notify', 'sf_notify_v2', 'sf_i18n',
+                   'sf_temp_sweep',
                    'sf_credentials', 'Security', 'sf_diagnostics', 'sf_camera_check',
                    'sf_http', 'sf_instance', 'sf_macos_menu', 'sf_privacy',
                    'sf_quote_delivery', 'sf_storage_tasks', 'sf_maintenance',
@@ -145,6 +162,8 @@ app = BUNDLE(
     info_plist={
         'CFBundleName': APP_DISPLAY_NAME,
         'CFBundleDisplayName': APP_DISPLAY_NAME,
+        'CFBundleDevelopmentRegion': 'en-US',
+        'CFBundleLocalizations': list(I18N_RESOURCE_IDS),
         'CFBundleShortVersionString': APP_VERSION,
         'CFBundleVersion': APP_VERSION,
         'SkyrocketReleaseSequence': _const('RELEASE_SEQUENCE', None),
@@ -160,8 +179,6 @@ app = BUNDLE(
         # （NSCameraUsageDescription 是 TCC 授权框的正文，不是可选项）。
         # 文案按"用来做什么 + 数据去哪了"写：用户有权在点「允许」之前知道
         # 帧不会离开这台机器，而不是只看到一句"需要摄像头权限"。
-        'NSCameraUsageDescription': (
-            '检测画面里是否出现第二个人（看到脸或上半身），出现时自动把行情窗口收起到 Dock。'
-            '视频帧只在本机内存中转瞬处理，不保存、不上传、不做身份识别。'),
+        'NSCameraUsageDescription': _CAMERA_USAGE,
     },
 )

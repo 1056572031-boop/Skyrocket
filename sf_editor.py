@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """模块化拆分 v1.2.13：sf_editor —— 由 stock_float_window.py 搬移生成，行为零变化。"""
+from sf_i18n import i18n_text
 
 import threading
 
@@ -241,8 +242,9 @@ class MainCloseButton(QPushButton):
 class EditorWindow(GlassMixin, QWidget):
     _prefer_liquid_glass = True
 
-    def __init__(self, code, on_apply, anchor, anchor_w):
+    def __init__(self, code, on_apply, anchor, anchor_w, i18n=None):
         super().__init__()
+        self.i18n = i18n
         self._init_glass_state()    # v1.2.87：复用毛玻璃（非 macOS 自动降级）
         self.code = code
         self.on_apply = on_apply
@@ -284,13 +286,14 @@ class EditorWindow(GlassMixin, QWidget):
             # 原实现会把副屏虚拟坐标（如 y=1200）的锚点拉回主屏范围内，
             # 编辑器因此弹到另一块屏幕，与悬浮窗相距数百像素。
             scr = QGuiApplication.screenAt(self._anchor) or QApplication.primaryScreen()
-            g = scr.availableGeometry()
-            if x + self.width() > g.right() - 8:
-                x = max(g.left() + 8, self._anchor.x() - self.width() - 12)
-            if y + self.height() > g.bottom() - 8:
-                y = max(g.top() + 8, g.bottom() - self.height() - 8)
-            x = max(g.left() + 8, x)
-            y = max(g.top() + 8, y)
+            if scr is not None:
+                g = scr.availableGeometry()
+                if x + self.width() > g.right() - 8:
+                    x = max(g.left() + 8, self._anchor.x() - self.width() - 12)
+                if y + self.height() > g.bottom() - 8:
+                    y = max(g.top() + 8, g.bottom() - self.height() - 8)
+                x = max(g.left() + 8, x)
+                y = max(g.top() + 8, y)
         except Exception as _swallow_exc:
             log_swallow("sf_editor._move_near", _swallow_exc)
         self.move(x, y)
@@ -301,7 +304,7 @@ class EditorWindow(GlassMixin, QWidget):
         lay.setSpacing(8)
 
         head = QHBoxLayout()
-        title = QLabel("替换股票")
+        title = QLabel(i18n_text(self, 'menu.replace_symbol'))
         # v1.2.87：标题字号与主窗股票名称一致（12pt 加粗）
         title.setStyleSheet("font-size: 12px; font-weight: bold; color:%s; "
                         "background: transparent;" % FG_BRIGHT_HEX)
@@ -309,7 +312,7 @@ class EditorWindow(GlassMixin, QWidget):
         head.addStretch()
         close = MainCloseButton()
         close.setFixedSize(20, 20)
-        close.setAccessibleName("关闭替换股票窗口")
+        close.setAccessibleName(i18n_text(self, 'editor.close_window'))
         close.clicked.connect(self._close)
         head.addWidget(close)
         lay.addLayout(head)
@@ -318,7 +321,7 @@ class EditorWindow(GlassMixin, QWidget):
         # 替换股票输入框占满弹窗内容区；仅高度与目标价输入框保持统一。
         self.entry.setFixedHeight(POPUP_INPUT_H)
         self.entry.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.entry.setAccessibleName("股票代码或名称输入框")
+        self.entry.setAccessibleName(i18n_text(self, 'editor.symbol_input'))
         self.entry.setMaxLength(12)   # v1.2.22：A股代码最长 6 位数字+前缀（如 sh600519），限制防超长粘贴/输入
         self.entry.returnPressed.connect(self.do_search)
         # v1.2.33 修复：connect textChanged -> _on_text_changed（v1.2.31 只写了处理函数
@@ -331,7 +334,8 @@ class EditorWindow(GlassMixin, QWidget):
         # 提示小字灰与 sf_glass.POPUP_FG_DIM 同一份来源（v1.4.64，复核 F6）
         self.hint.setStyleSheet("font-size:10px;color:%s;background:transparent;"
                                 % FG_HINT_HEX)
-        self.hint.setFixedHeight(14)  # 只承载搜索进度/错误反馈，空白时布局不跳动
+        self.hint.setMinimumHeight(14)
+        self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
 
         self.cand_box = QVBoxLayout()
@@ -340,14 +344,14 @@ class EditorWindow(GlassMixin, QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        ok = QPushButton("确定")
-        ok.setAccessibleName("确定替换股票")
+        ok = QPushButton(i18n_text(self, 'common.confirm'))
+        ok.setAccessibleName(i18n_text(self, 'editor.confirm_replace'))
         ok.setObjectName("ok")
         ok.clicked.connect(self.do_search)
         self.ok = ok
         self.ok.setEnabled(False)   # 初始（未输入新内容）置灰
-        cancel = QPushButton("取消")
-        cancel.setAccessibleName("取消替换股票")
+        cancel = QPushButton(i18n_text(self, 'common.cancel'))
+        cancel.setAccessibleName(i18n_text(self, 'editor.cancel_replace'))
         cancel.setObjectName("cancel")
         cancel.clicked.connect(self._close)
         btn_row.addWidget(cancel)
@@ -358,7 +362,10 @@ class EditorWindow(GlassMixin, QWidget):
         # 原实现硬编码 230，主窗按内容自适应变宽后，替换弹窗明显窄一截、与
         # 主窗右边缘对不齐；目标价面板已同样跟随主窗宽度（target_panel._panel_w）。
         # 主窗宽度取不到（调用方未传/为 0）时退回历史值 230，保证不塌缩。
-        self.setFixedWidth(int(self._anchor_w) if self._anchor_w else 230)
+        base = int(self._anchor_w) if self._anchor_w else 230
+        buttons = ok.sizeHint().width() + cancel.sizeHint().width() + 28 + 16
+        title_w = title.sizeHint().width() + close.width() + 36
+        self.setFixedWidth(max(base, buttons, title_w))
         self.adjustSize()
         # v1.2.71 第4轮走查：初始焦点必须落在输入框（实测原实现 setFocus 零调用）。
         # Qt 的 Tab 链默认按**创建顺序**取第一个可聚焦控件，而本窗口在 head 布局里
@@ -507,7 +514,7 @@ class EditorWindow(GlassMixin, QWidget):
         if typed_code is not None:
             # v1.2.23：直接输入代码且与当前股票重复 → 明确提示，不做静默替换
             if self._is_dup(typed_code):
-                self.hint.setText("该股票已在显示中，无需替换")
+                self.hint.setText(i18n_text(self, 'editor.already_showing'))
                 return
             try:
                 import sf_universe
@@ -518,7 +525,7 @@ class EditorWindow(GlassMixin, QWidget):
             if local:
                 self._choose_candidate(typed_code)
                 return
-        self.hint.setText("搜索中...")
+        self.hint.setText(i18n_text(self, 'editor.searching'))
         self._clear_candidates()
         # v1.2.71：发起新搜索前先断开旧线程的 done 连接，并递增搜索序号。
         # 背景（回包竞态）：done 是跨线程信号，走 QueuedConnection —— 线程 run()
@@ -551,13 +558,13 @@ class EditorWindow(GlassMixin, QWidget):
     def _choose_candidate(self, code):
         """候选点击统一入口：重复股票明确提示，不静默替换；否则应用并关闭。"""
         if self._is_dup(code):
-            self.hint.setText("该股票已在显示中，无需替换")
+            self.hint.setText(i18n_text(self, 'editor.already_showing'))
             return
         # 第1轮走查修复：on_apply 异常保护（同 do_search 直码分支）
         try:
             self.on_apply(code)
         except Exception:
-            self.hint.setText("替换失败，请重试")
+            self.hint.setText(i18n_text(self, 'editor.replace_failed'))
             return
         self._close()
 
@@ -578,19 +585,19 @@ class EditorWindow(GlassMixin, QWidget):
             import sf_universe
             sf_universe.note_reject("search_no_match")
             is_code = bool(keyword and _is_code_input(keyword))
-            self.hint.setText("未找到该代码，请核对后重试" if is_code
-                              else "未找到匹配的 A 股")
+            self.hint.setText(i18n_text(self, 'editor.code_not_found') if is_code
+                              else i18n_text(self, 'editor.no_a_share_match'))
             return
         if len(results) == 1:
             # v1.2.23：唯一结果与当前股票重复 → 明确提示，不做静默替换
             if self._is_dup(results[0][0]):
-                self.hint.setText("该股票已在显示中，无需替换")
+                self.hint.setText(i18n_text(self, 'editor.already_showing'))
                 return
             # 第1轮走查修复：on_apply 异常保护（同 do_search 直码分支）
             try:
                 self.on_apply(results[0][0])
             except Exception:
-                self.hint.setText("替换失败，请重试")
+                self.hint.setText(i18n_text(self, 'editor.replace_failed'))
                 return
             self._close()
             return
@@ -601,14 +608,13 @@ class EditorWindow(GlassMixin, QWidget):
             if shown >= 8:
                 # 提示行只有一行高、不换行：主窗收窄到 184 时可用宽约 156px，
                 # 原文案「结果过多，已显示前 8 条，请输入更精确的关键词」要 223px，会被截断。
-                self.hint.setText("结果过多，仅显示前 %d 条" % shown)
+                self.hint.setText(i18n_text(self, 'editor.too_many_results', count=shown))
                 break
             # 候选名超长防护：按像素省略名称、保留代码。同名的 ETF/指数靠代码区分，
             # 旧写法按 24 个字符一刀切，长名称会把代码裁掉，两条候选就看不出区别了。
-            try:
-                avail = int(self.width()) - _CAND_SIDE_PAD
-            except Exception:
-                avail = _CAND_FALLBACK_W
+            window_w = self.width() if callable(getattr(self, "width", None)) else 0
+            # 按现有窗口宽度省略名称，不把窗口撑到整句那么宽；代码仍完整留下。
+            avail = max(int(window_w) - _CAND_SIDE_PAD, 1) if window_w else _CAND_FALLBACK_W
             label = _candidate_label(name, code, avail)
             button = _CandidateButton(label)
             if label != "%s  %s" % (name, code):

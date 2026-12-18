@@ -134,11 +134,6 @@ class TestCommitPreflight(SFCase):
         self.git("add", "--", "base.py")
         self.assert_blocked("staged_whitespace_errors")
 
-    def test_empty_evidence_source_is_not_a_valid_whitespace_exemption(self):
-        self.write("base.py", "VALUE = 2  \n")
-        self.git("add", "--", "base.py")
-        self.assert_blocked("staged_whitespace_errors")
-
     def test_archived_whitespace_exemption_requires_the_complete_strict_scope(self):
         receipt = self.repo / "outputs/release-candidates/v1.4.123/post_release.json"
         receipt.parent.mkdir(parents=True)

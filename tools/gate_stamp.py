@@ -35,7 +35,6 @@ import hashlib
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,7 +109,12 @@ def build_input_paths(cwd: str) -> list[str]:
            os.path.basename(raw) in BUILD_INPUT_NAMES or \
            raw.startswith(WORKER_SOURCE_PREFIXES) and raw.endswith(".mjs") or \
            raw.startswith(WORKER_TEST_PREFIXES) and raw.endswith(".test.mjs") or \
-           raw in WORKER_CONFIG_PATHS:
+           raw in WORKER_CONFIG_PATHS or \
+           raw.startswith("resources/i18n/") and raw.endswith(".json") or \
+           raw.startswith("resources/macos/") and raw.endswith("InfoPlist.strings") or \
+           raw in ("docs/i18n/start-gate/P-02-glossary.md",
+                   "docs/i18n/start-gate/P-03-resource-schema.md",
+                   "tools/build_i18n_resources.py"):
             paths.append(raw)
     return sorted(set(paths))
 

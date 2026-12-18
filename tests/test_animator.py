@@ -37,7 +37,6 @@ class TestPriceTick(unittest.TestCase):
 
     def test_mid_frame_equals_ease_out_cubic_formula(self):
         # 中间帧必须与公式逐位一致：from + (to-from) * (1-(1-t)^3)
-        start = 100.0
         p, pct, fin = price_interp(0.0, 0.0, 10.0, 10.5, 0.0, 0.5, 100.0, 0.2, 100.1)
         t = (100.1 - 100.0) / 0.2            # 0.5
         e = ease_out_cubic(t)

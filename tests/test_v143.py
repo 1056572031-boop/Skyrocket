@@ -16,7 +16,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_ui_render import (CHART_TOP, H_PCT, H_PRICE, PRICE_PARTIAL_PAD, Y_PCT, Y_PRICE,
+from sf_ui_render import (CHART_TOP, H_PRICE, PRICE_PARTIAL_PAD, Y_PRICE,
                           is_price_partial_redraw, price_update_rect,
                           should_draw_chart)
 

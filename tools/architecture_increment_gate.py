@@ -304,7 +304,7 @@ def changed_python_files(root: Path, base: str = "HEAD") -> dict[str, set[int]]:
     """Return added index line numbers, plus genuinely untracked working-tree files."""
     changes: dict[str, set[int]] = {}
     for relative in _cached_python_paths(root, base):
-        source = _index_source(root, relative)
+        _index_source(root, relative)
         added = _added_lines_for_path(root, base, relative)
         if added:
             changes[relative] = added

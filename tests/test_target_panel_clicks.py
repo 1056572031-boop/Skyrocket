@@ -101,7 +101,7 @@ class TargetPanelClicks(SFCase):
         QTest.keyClicks(p.edit_up, ABOVE_TEXT)
         self.assertEqual(p.edit_up.text(), ABOVE_TEXT, "真按键没进框，说明输入被过滤器拦了")
         QTest.mouseClick(p.btn_up, Qt.MouseButton.LeftButton)
-        self.assertEqual(self._rows(p), [("涨到", ABOVE_LABEL)])
+        self.assertEqual(self._rows(p), [("Rises to", ABOVE_LABEL)])
         self.assertEqual(p.edit_up.text(), "", "添加成功后输入框应被清空")
         self.assertEqual(self.applied, [], "添加只改内存，落盘要等「立即生效」")
 
@@ -110,7 +110,7 @@ class TargetPanelClicks(SFCase):
         p = self._make()
         QTest.keyClicks(p.edit_dn, BELOW_TEXT)
         QTest.keyClick(p.edit_dn, Qt.Key.Key_Return)
-        self.assertEqual(self._rows(p), [("跌到", BELOW_LABEL)])
+        self.assertEqual(self._rows(p), [("Falls to", BELOW_LABEL)])
 
     def test_价不高于现价时点加号只报错且不吞掉用户输入(self):
         """v1.2.84 那条拒绝逻辑必须**点得出来**：拒绝时输入留在框里，用户能改。"""
@@ -118,7 +118,7 @@ class TargetPanelClicks(SFCase):
         QTest.keyClicks(p.edit_up, BELOW_OR_EQUAL_TEXT)
         QTest.mouseClick(p.btn_up, Qt.MouseButton.LeftButton)
         self.assertEqual(self._rows(p), [])
-        self.assertIn("需高于当前价", p.status_label.text())
+        self.assertIn("The rises-to price must be above", p.status_label.text())
         self.assertEqual(p.edit_up.text(), BELOW_OR_EQUAL_TEXT)
 
     # ---------- 立即生效 ----------
@@ -148,7 +148,7 @@ class TargetPanelClicks(SFCase):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, ABOVE_TEXT),
                                _saved(TARGET_DIR_BELOW, BELOW_TEXT)])
         QTest.mouseClick(p.btn_clear, Qt.MouseButton.LeftButton)
-        self.assertEqual(p.btn_clear.text(), "确认清空")
+        self.assertEqual(p.btn_clear.text(), "Confirm clear")
         self.assertEqual(self.clear_calls, [], "第一下只是预警，不许落盘（D3）")
         self.assertEqual(len(self._rows(p)), 2)
         QTest.mouseClick(p.btn_clear, Qt.MouseButton.LeftButton)
@@ -159,7 +159,7 @@ class TargetPanelClicks(SFCase):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, ABOVE_TEXT),
                                _saved(TARGET_DIR_BELOW, BELOW_TEXT)])
         QTest.mouseClick(p.findChildren(QPushButton, "del")[0], Qt.MouseButton.LeftButton)
-        self.assertEqual(self._rows(p), [("跌到", BELOW_LABEL)])
+        self.assertEqual(self._rows(p), [("Falls to", BELOW_LABEL)])
         self.assertEqual(self.applied, [], "删单行同样要等「立即生效」才落盘")
 
     # ---------- 关闭 ----------

@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from sf_i18n import i18n_text
+
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -109,9 +111,9 @@ class UpdateController:
         if displaced is not None:
             try:
                 import sf_update
-                error: Exception = sf_update.UpdateCancelled("下载已取消")
+                error: Exception = sf_update.UpdateCancelled(i18n_text(self, 'update.download_cancelled'))
             except ImportError:
-                error = RuntimeError("下载已取消；更新模块不可用")
+                error = RuntimeError(i18n_text(self, 'update.cancelled_module_unavailable'))
             old_update, _, old_token = displaced
             payload = ((old_update, None, error, old_token) if old_token is not None
                        else (old_update, None, error))
@@ -139,7 +141,7 @@ class UpdateController:
                 import sf_update
 
                 if cancel_event.is_set():
-                    raise sf_update.UpdateCancelled("下载已取消")
+                    raise sf_update.UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
                 archive = sf_update.download_update(
                     update,
                     cancel_event=cancel_event,

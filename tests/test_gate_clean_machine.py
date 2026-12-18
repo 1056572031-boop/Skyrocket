@@ -318,6 +318,17 @@ class UnknownArgumentRefusesToAct(SFCase):
         mutated.assert_not_called()
         self.assertIn("不认识", buf.getvalue())
 
+    def test_require_all_rejects_combined_modes(self):
+        for args in (("--require-all", "--self-test"),
+                     ("--require-all", "--prepared-dmg", "candidate.dmg")):
+            with self.subTest(args=args), patch.object(sys, "argv", ["verify_install_paths.py", *args]), \
+                    patch.object(VIP, "self_test") as mutated, \
+                    patch.object(VIP, "verify_prepared_dmg") as prepared, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(VIP.main(), 2)
+                mutated.assert_not_called()
+                prepared.assert_not_called()
+
     def test_pyobjc_gate_refuses_a_typoed_flag(self):
         """签名核对那枚此前对参数一概不看：--slf-test 会跑成正式核验并返回 0。
 
@@ -418,6 +429,40 @@ class EveryRouteSkippedRefusesToConclude(SFCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("真跑 1 条", out, "跑了几条要写在结论里，别让人自己数")
 
+    def test_release_mode_accepts_only_when_every_route_passes(self):
+        names = tuple(VIP.route_names())
+        patches = {name: lambda *_: (True, "ran") for name in names}
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["verify_install_paths.py", "--require-all"]), \
+                patch.multiple(VIP, **patches), contextlib.redirect_stdout(buf):
+            rc = VIP.main()
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertIn("真跑 %d 条" % len(names), buf.getvalue())
+
+    def test_release_mode_rejects_failure_even_with_skipped_route(self):
+        names = tuple(VIP.route_names())
+        patches = {name: lambda *_: (True, "ran") for name in names}
+        patches["check_dmg_launcher_route"] = self._raise()
+        patches["check_name_source"] = lambda *_: (False, "wrong name")
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["verify_install_paths.py", "--require-all"]), \
+                patch.multiple(VIP, **patches), contextlib.redirect_stdout(buf):
+            rc = VIP.main()
+        self.assertEqual(rc, 1, buf.getvalue())
+        self.assertIn("wrong name", buf.getvalue())
+        self.assertNotIn("核验通过", buf.getvalue())
+
+    def test_release_mode_rejects_any_skipped_route(self):
+        names = tuple(VIP.route_names())
+        patches = {name: lambda *_: (True, "ran") for name in names}
+        patches["check_dmg_launcher_route"] = self._raise()
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["verify_install_paths.py", "--require-all"]), \
+                patch.multiple(VIP, **patches), contextlib.redirect_stdout(buf):
+            rc = VIP.main()
+        self.assertEqual(rc, 1, buf.getvalue())
+        self.assertIn("没测到的不算通过", buf.getvalue())
+
 
 class BaselineRatchetAppliesToEveryBaseline(SFCase):
     """三枚基线工具里此前只有两枚真的比较旧值 —— 书写纪律那一枚漏了。
@@ -453,7 +498,6 @@ class BaselineRatchetAppliesToEveryBaseline(SFCase):
 
     def test_rise_with_explicit_flag_and_a_drop_both_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
-            import collections
             risen = self._write(tmp, {"R1:a.py": 1}, {"R1:a.py": 2}, allow_rise=True)
             self.assertEqual(risen, {"R1:a.py": 2})
             fallen = self._write(tmp, {"R1:a.py": 2}, {"R1:a.py": 1})

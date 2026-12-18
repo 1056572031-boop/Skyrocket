@@ -24,7 +24,6 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_constants import APP_VERSION, VERSION_TEXT
 import sf_ui_render as R
 import stock_float_window as m
 import sf_quote

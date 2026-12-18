@@ -360,7 +360,7 @@ class TestHelperRejectsBadArchive(_HelperCase):
         keep = before.read_bytes()
         tail = archive.read_bytes()[-1:]
         archive.write_bytes(archive.read_bytes()[:-1] + (b"\n" if tail != b"\n" else b" "))
-        sha = _sha256(archive)
+        _sha256(archive)
         result = self.work / "result.json"
         subprocess.run(["/bin/sh", str(HELPER), "--pid", _dead_pid(),
                         "--archive", str(archive), "--sha256", "0" * 64,

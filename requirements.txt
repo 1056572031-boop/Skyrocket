@@ -33,8 +33,8 @@ coverage==7.18.0
 # 第一道防线：静态检查闸门 tools/static_gate.py（本地钩子与 CI 共用，需精确锁定；
 # 版本一升，mypy 的推断结论可能变化并让 B 级基线整体漂移 —— 升版本时同步跑
 # `python tools/static_gate.py --update` 复核差值，不要盲目提交新基线）
-ruff==0.17.7
-mypy==2.4.1
+ruff==0.17.8
+mypy==2.5.0
 # 打包仅需（构建机）
 pyinstaller==6.22.3
 macholib==1.16.4

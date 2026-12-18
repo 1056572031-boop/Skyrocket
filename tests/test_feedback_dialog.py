@@ -95,8 +95,8 @@ class DialogTests(_FeedbackCase):
         QTest.mouseClick(self.dialog.upload_button, Qt.MouseButton.LeftButton)
         self.finish()
         self.assertEqual(self.dialog.stage, "received")
-        self.assertIn("GitHub 已收件", self.dialog.status.text())
-        self.assertIn("不代表已分析或已修复", self.dialog.status.text())
+        self.assertIn("Received by GitHub", self.dialog.status.text())
+        self.assertIn("does not mean it has been analyzed or fixed", self.dialog.status.text())
         self.assertEqual(len(self.api.rows), 2)
         self.assertEqual(self.dialog.outbox.get(self.dialog.current_id)["status"], "receipt_persisted")
 
@@ -139,8 +139,8 @@ class DialogTests(_FeedbackCase):
         buttons = history_dialog.findChildren(QToolButton)
         self.assertEqual(len(buttons), 1, "已收件记录只保留本机资料清理操作")
         clean = buttons[0]
-        self.assertEqual(clean.text(), "清理")
-        self.assertIn("不会删除已收件的远端反馈", clean.toolTip())
+        self.assertEqual(clean.text(), "Clean up")
+        self.assertIn("Received remote feedback is not deleted", clean.toolTip())
 
     def test_feedback_history_received_entry_has_no_local_withdrawal_action(self):
         self.dialog.upload_button.click()
@@ -151,7 +151,7 @@ class DialogTests(_FeedbackCase):
         self.track_widget(history_dialog)
         buttons = history_dialog.findChildren(QToolButton)
         self.assertTrue(buttons, "已收件记录仍应提供本机资料清理")
-        self.assertTrue(all(button.text() == "清理" for button in buttons),
+        self.assertTrue(all(button.text() == "Clean up" for button in buttons),
                         "本机撤回入口已正式废弃，记录页不得出现其他操作")
         self.assertFalse(any("撤回" in button.text() or "撤回" in button.toolTip() for button in buttons))
 
@@ -181,14 +181,22 @@ class DialogTests(_FeedbackCase):
         self.assertEqual(cleaned["receipt"]["case_id"], case_id, "远端回执元数据要留在库里，只是不再展示")
         texts = "\n".join(label.text() for label in history_dialog.findChildren(QLabel))
         self.assertNotIn(case_id, texts, "已清理的记录不能再出现在记录页")
-        self.assertNotIn("已收件，本机资料已清理", texts)
+        self.assertNotIn("Local material", texts)
 
-        # 2026-10-22 用户要求：输入框宽、高各为原来的一半。原值取自改动前实测：
-        # 输入框 500x383（窗口 540x500，四周留白与标题、按钮行共 117pt 不变）。
-        previous_width, previous_height = 500, 383
+        # 2026-12-17 用户要求：译文放不下时宽度可以加宽，文字必须完整。
+        # 这取代 2026-10-22「输入框宽度为原来的一半」（原宽 500，期望约 250）。
+        # 宽度可以大于 250，不再设上限；只要放得下当前占位符或底部按钮行、文字不被裁掉。
+        # 高度减半仍按 2026-10-22：原高 383，期望约一半。
+        previous_height = 383
         box = self.dialog.description
-        self.assertAlmostEqual(box.width(), previous_width / 2, delta=6,
-                               msg="输入框宽度应约为原来的一半，实测 %d" % box.width())
+        placeholder_w = box.fontMetrics().horizontalAdvance(box.placeholderText())
+        upload = self.dialog.upload_button
+        button_row_w = upload.fontMetrics().horizontalAdvance(upload.text())
+        needed = max(placeholder_w, button_row_w)
+        self.assertGreaterEqual(
+            box.width(), needed,
+            "输入框宽度必须能放下当前占位符或按钮行，不能裁掉文字；可以宽于 250。"
+            "实测宽 %d，占位符 %d，按钮行 %d" % (box.width(), placeholder_w, button_row_w))
         self.assertAlmostEqual(box.height(), previous_height / 2, delta=6,
                                msg="输入框高度应约为原来的一半，实测 %d" % box.height())
 
@@ -249,11 +257,11 @@ class DialogTests(_FeedbackCase):
         with patch("sf_system_alert.show_alert", side_effect=(progress, received)) as alerts:
             self.dialog.upload_button.click()
             self.finish()
-            self.assertEqual(alerts.call_args_list[0].kwargs["title"], "反馈上传中")
+            self.assertEqual(alerts.call_args_list[0].kwargs["title"], "Uploading feedback")
             self.assertEqual(tuple(alerts.call_args_list[0].kwargs["buttons"]), (),
                              "上传进行中的提示不应显示底部按钮")
-            self.assertEqual(alerts.call_args_list[1].kwargs["title"], "反馈已上传")
-            self.assertEqual(tuple(alerts.call_args_list[1].kwargs["buttons"]), ("好",),
+            self.assertEqual(alerts.call_args_list[1].kwargs["title"], "Feedback uploaded")
+            self.assertEqual(tuple(alerts.call_args_list[1].kwargs["buttons"]), ("OK",),
                              "结果提示仍要有确认按钮")
             for call in alerts.call_args_list[:2]:
                 self.assertIs(call.kwargs.get("center_text"), True,
@@ -264,12 +272,12 @@ class DialogTests(_FeedbackCase):
         with patch("sf_system_alert.show_alert", side_effect=(progress, received)) as alerts:
             self.dialog.upload_button.click()
             self.assertFalse(self.dialog.isVisible(), "点击上传后应立即隐藏反馈窗口")
-            self.assertEqual(alerts.call_args_list[0].kwargs["title"], "反馈上传中")
+            self.assertEqual(alerts.call_args_list[0].kwargs["title"], "Uploading feedback")
             self.assertFalse(self.dialog.status.isVisible())
             self.finish()
-            self.assertEqual(alerts.call_args_list[1].kwargs["title"], "反馈已上传")
-            self.assertNotIn("下载和分析将在维护者电脑进行", alerts.call_args_list[1].kwargs["info"])
-            self.assertTrue(alerts.call_args_list[1].kwargs["info"].startswith("反馈编号："))
+            self.assertEqual(alerts.call_args_list[1].kwargs["title"], "Feedback uploaded")
+            self.assertNotIn("Download and analysis happen on the maintainer's computer", alerts.call_args_list[1].kwargs["info"])
+            self.assertTrue(alerts.call_args_list[1].kwargs["info"].startswith("Feedback reference:"))
             progress.close.assert_called_once_with()
             self.assertFalse(self.dialog.status.isVisible())
             self.dialog.close()
@@ -280,11 +288,11 @@ class DialogTests(_FeedbackCase):
         with patch("sf_system_alert.show_alert") as alerts:
             self.dialog.upload_button.click()
             self.finish()
-        self.assertEqual(alerts.call_args.kwargs["title"], "反馈上传未完成")
+        self.assertEqual(alerts.call_args.kwargs["title"], "Feedback upload did not finish")
         self.assertIs(alerts.call_args.kwargs.get("center_text"), True, "失败提示同样逐行居中")
         self.assertFalse(self.dialog.status.isVisible())
         self.assertTrue(self.dialog.upload_button.isEnabled())
-        self.assertEqual(self.dialog.upload_button.text(), "重试上传")
+        self.assertEqual(self.dialog.upload_button.text(), "Retry upload")
         self.assertIsNotNone(self.dialog.outbox.get(self.dialog.current_id))
 
     def test_uncertain_save_popup_does_not_claim_the_draft_was_not_saved(self):
@@ -293,9 +301,9 @@ class DialogTests(_FeedbackCase):
             self.dialog.upload_button.click()
             self.finish()
         self.assertEqual(self.dialog.stage, "uncertain")
-        self.assertIn("保存结果暂无法确认", alerts.call_args.kwargs["info"])
-        self.assertNotIn("尚未保存", alerts.call_args.kwargs["info"])
-        self.assertEqual(self.dialog.upload_button.text(), "核对并重试")
+        self.assertIn("The save cannot be confirmed yet", alerts.call_args.kwargs["info"])
+        self.assertNotIn("has not been saved", alerts.call_args.kwargs["info"])
+        self.assertEqual(self.dialog.upload_button.text(), "Review and retry")
 
     def test_unavailable_popup_does_not_change_a_verified_upload_result(self):
         with patch("sf_system_alert.show_alert", side_effect=RuntimeError("synthetic popup failure")), \
@@ -348,14 +356,14 @@ class DialogTests(_FeedbackCase):
         row = self.dialog.outbox.enqueue(path, app_version="1.4.96", consent_policy_version=CONSENT_VERSION)
         replacement = self.make_dialog()
         self.assertEqual(replacement.current_id, row["outbox_id"])
-        self.assertEqual(replacement.upload_button.text(), "新建反馈")
+        self.assertEqual(replacement.upload_button.text(), "New feedback")
         self.assertEqual(replacement.last_error, "local_package_invalid")
         self.assertEqual(replacement.description.toPlainText(), "")
         replacement.history.setCurrentIndex(0)
         replacement.description.setPlainText("unrelated previous draft")
         replacement.history.setCurrentIndex(replacement.history.findData(row["outbox_id"]))
         replacement.consent.setChecked(True)
-        self.assertEqual(replacement.upload_button.text(), "新建反馈")
+        self.assertEqual(replacement.upload_button.text(), "New feedback")
         self.assertEqual(replacement.last_error, "local_package_invalid")
         self.assertEqual(replacement.description.toPlainText(), "")
         replacement.upload_button.click()
@@ -389,8 +397,8 @@ class DialogTests(_FeedbackCase):
         self.dialog.history.setCurrentIndex(0)
         self.dialog.history.setCurrentIndex(index)
         self.assertEqual(self.dialog.last_error, "local_package_invalid")
-        self.assertNotIn("已收件", self.dialog.status.text())
-        self.assertEqual(self.dialog.upload_button.text(), "新建反馈")
+        self.assertNotIn("Received by GitHub", self.dialog.status.text())
+        self.assertEqual(self.dialog.upload_button.text(), "New feedback")
         previous_remote_count = len(self.api.rows)
         self.dialog.upload_button.click()
         self.assertEqual(len(self.api.rows), previous_remote_count)
@@ -419,7 +427,7 @@ class DialogTests(_FeedbackCase):
         QTest.mouseClick(self.dialog.upload_button, Qt.MouseButton.LeftButton)
         self.finish()
         self.assertEqual(self.dialog.stage, "received")
-        self.assertEqual(self.dialog.upload_button.text(), "已上传")
+        self.assertEqual(self.dialog.upload_button.text(), "Uploaded")
         self.assertFalse(self.dialog.upload_button.isEnabled())
 
     def test_multiline_return_and_tab_focus_do_not_accidentally_submit(self):
@@ -459,7 +467,7 @@ class DialogTests(_FeedbackCase):
         self.finish()
         self.assertEqual(self.dialog.stage, "received")
         self.dialog.show()
-        self.assertEqual(self.dialog.upload_button.text(), "已上传")
+        self.assertEqual(self.dialog.upload_button.text(), "Uploaded")
         self.assertEqual(len(self.api.rows), 2)
 
     def test_worker_start_failure_preserves_editable_draft_and_retry(self):
@@ -473,8 +481,8 @@ class DialogTests(_FeedbackCase):
         self.assertEqual(self.dialog.description.toPlainText(), "preserved draft")
         self.assertEqual(self.dialog.outbox.pending(), [])
         self.assertTrue(self.dialog.upload_button.isEnabled())
-        self.assertIn("尚未保存", self.dialog.status.text())
-        self.assertNotIn("内容已保留", self.dialog.status.text())
+        self.assertIn("has not been saved", self.dialog.status.text())
+        self.assertNotIn("still kept", self.dialog.status.text())
         self.assertEqual(self.dialog.last_error, "RuntimeError")
         diagnostics = feedback_diagnostics(SimpleNamespace(_feedback_dialog=self.dialog))
         self.assertEqual(diagnostics["last_error"], "RuntimeError")
@@ -491,15 +499,19 @@ class DialogTests(_FeedbackCase):
                 dialog = self.make_dialog()
                 dialog.description.setPlainText("synthetic unsaved draft")
                 dialog.consent.setChecked(True)
-                with patch(target, side_effect=OSError("password=must-not-be-logged")):
+                logged = []
+                with patch(target, side_effect=OSError("password=must-not-be-logged")), \
+                        patch("sf_feedback_ui.log_line", side_effect=lambda *args, **kwargs: logged.append(args)):
                     dialog.upload_button.click()
                     self.finish(dialog)
                 self.assertIsNone(dialog.current_id)
                 self.assertEqual(dialog.outbox.pending(), [])
-                self.assertIn("保存结果未知" if phase == "enqueue" else "尚未保存", dialog.status.text())
+                self.assertIn("save result is unknown" if phase == "enqueue" else "has not been saved", dialog.status.text())
                 self.assertEqual(dialog.last_error, "OSError")
                 self.assertEqual(dialog.last_failure_phase, phase)
                 self.assertNotIn("must-not-be-logged", dialog.status.text())
+                self.assertNotIn("password=", dialog.status.text())
+                self.assertNotIn("password=", " ".join(str(item) for item in logged))
                 self.assertTrue(dialog.upload_button.isEnabled())
                 dialog.close()
 
@@ -513,7 +525,7 @@ class DialogTests(_FeedbackCase):
             self.dialog.upload_button.click()
             self.finish()
         self.assertEqual(self.dialog.stage, "uncertain")
-        self.assertIn("保存结果未知", self.dialog.status.text())
+        self.assertIn("The save result is unknown", self.dialog.status.text())
         self.assertTrue(self.dialog.description.isReadOnly())
         original = self.dialog.outbox.pending()[0]
         with patch("sf_feedback_ui.build_archive", side_effect=AssertionError("must reuse committed ZIP")):
@@ -570,8 +582,8 @@ class DialogTests(_FeedbackCase):
         self.dialog.upload_button.click()
         self.finish()
         self.assertIsNotNone(self.dialog.current_id)
-        self.assertIn("待提交队列", self.dialog.status.text())
-        self.assertNotIn("尚未保存", self.dialog.status.text())
+        self.assertIn("local queue", self.dialog.status.text())
+        self.assertNotIn("has not been saved", self.dialog.status.text())
         self.assertEqual(self.dialog.last_error, "TimeoutError")
         self.assertEqual(self.dialog.last_failure_phase, "submit")
         self.assertTrue(self.dialog.upload_button.isEnabled())
@@ -580,11 +592,11 @@ class DialogTests(_FeedbackCase):
         dialog = self.make_dialog(endpoint="")
         dialog.consent.setChecked(True)
         self.assertFalse(dialog.upload_button.isEnabled())
-        self.assertIn("尚未就绪", dialog.status.text())
+        self.assertIn("not ready", dialog.status.text())
         self.assertEqual(self.api.rows, {})
         dialog.description.setPlainText("x" * 4001)
         dialog.description.setPlainText("valid again")
-        self.assertIn("尚未就绪", dialog.status.text())
+        self.assertIn("not ready", dialog.status.text())
         self.assertFalse(dialog.upload_button.isEnabled())
 
     def test_close_without_click_does_not_enqueue_or_transmit_and_preserves_draft(self):
@@ -646,8 +658,8 @@ class DialogTests(_FeedbackCase):
         replacement = self.make_dialog()
         replacement.history.setCurrentIndex(replacement.history.findData(row["outbox_id"]))
         replacement.consent.setChecked(True)
-        self.assertEqual(replacement.upload_button.text(), "新建反馈")
-        self.assertIn("损坏", replacement.status.text())
+        self.assertEqual(replacement.upload_button.text(), "New feedback")
+        self.assertIn("damaged", replacement.status.text())
         replacement.upload_button.click()
         self.assertIsNone(replacement.current_id)
         self.assertEqual(self.api.rows, {})
@@ -710,7 +722,7 @@ class MenuTests(_FeedbackCase):
                 host.contextMenuEvent(QContextMenuEvent(
                     QContextMenuEvent.Reason.Mouse, QPoint(20, 20), QPoint(100, 100)))
                 menu = host._ctx_menu  # discipline-ok(R5): inspect the real menu held by the handler under test
-                action = next(a for a in menu.actions() if a.text() == "反馈问题")
+                action = next(a for a in menu.actions() if a.text() == "Report a Problem")
                 QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
                 QApplication.processEvents()
                 dialog = self.track_widget(host._feedback_dialog)  # discipline-ok(R5): inspect and clean up the dialog created by the real menu handler

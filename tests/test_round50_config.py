@@ -948,7 +948,6 @@ class TestSymlinkedConfigStaysALink(_ConfigDirCase):
 
 class ConfigUnavailableFeedback(SFCase):
     def test_startup_schedules_feedback_only_when_unavailable(self):
-        import stock_float_window as window
         from tests.test_minute_recovery_latency import _Host
         from PyQt6.QtCore import QTimer
         class Host(_Host):
@@ -986,7 +985,6 @@ class ConfigUnavailableFeedback(SFCase):
 
     def test_save_failure_explains_suspended_targets_and_restart(self):
         from tests.test_minute_recovery_latency import _Host
-        import stock_float_window as window
         from PyQt6.QtWidgets import QToolTip
         class Host(_Host):
             def runTest(self):
@@ -998,8 +996,8 @@ class ConfigUnavailableFeedback(SFCase):
                     mock.patch.object(QToolTip, "showText") as shown:
                 host.win._after_save_config(False)  # discipline-ok(R5): 验证真实窗口保存失败反馈。
             message = shown.call_args.args[1]
-            self.assertIn("目标价", message)
-            self.assertIn("重新启动", message)
+            self.assertIn("Price alerts are paused", message)
+            self.assertIn("open the app again", message)
         finally:
             host.tearDown()
 
@@ -1023,14 +1021,14 @@ class ConfigUnavailableFeedback(SFCase):
     def test_store_limit_refusal_is_not_blamed_on_disk_or_permissions(self):
         """复核 B1：目标价条数/股票数到上限而被拒时，不能让用户去查磁盘空间和文件权限。"""
         message = self._save_failure_message("store_limit")
-        self.assertIn("上限", message)
-        self.assertNotIn("磁盘", message)
-        self.assertNotIn("权限", message)
+        self.assertIn("at the limit", message)
+        self.assertNotIn("disk", message)
+        self.assertNotIn("permission", message)
 
     def test_other_save_failures_still_point_at_disk_and_permissions(self):
         message = self._save_failure_message("")
-        self.assertIn("磁盘空间", message)
-        self.assertIn("权限", message)
+        self.assertIn("free disk space", message)
+        self.assertIn("permissions", message)
 
 
 class TestApiUrlsFromBomConfig(SFCase):

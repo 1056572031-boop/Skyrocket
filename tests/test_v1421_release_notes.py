@@ -145,7 +145,7 @@ class TestPromptUpdateShowsCurrentVersionOnly(unittest.TestCase):
     def test_empty_notes_keeps_the_fallback_copy(self):
         """裁完是空的也不能显示空白，退回占位文案。"""
         got = self._capture("V1.4.21 发布说明:\n\nV1.4.20 发布说明:\n1. 甲")
-        self.assertTrue(got["info"].strip(), "副文案不能为空")
+        self.assertEqual(got["info"], "", "没有合格编号说明时不编占位文案")
 
     def test_headline_still_carries_the_version(self):
         got = self._capture(STACKED)
@@ -153,9 +153,8 @@ class TestPromptUpdateShowsCurrentVersionOnly(unittest.TestCase):
 
     def test_legacy_paragraph_is_numbered_in_native_and_fallback_copy(self):
         got = self._capture("修复闪退；保留设置。新增检查。")
-        expected = "1. 修复闪退；\n2. 保留设置。\n3. 新增检查。"
-        self.assertEqual(got["info"], expected)
-        self.assertTrue(got["text"].endswith(expected))
+        self.assertEqual(got["info"], "", "没有从 1 连续编号的说明不予展示")
+        self.assertNotIn("修复闪退", got["text"])
 
     def test_numbered_source_is_not_double_numbered(self):
         got = self._capture(STACKED)
@@ -176,19 +175,13 @@ class TestNumberedNotes(SFCase):
             with self.subTest(notes=notes), self.assertRaises(sf_update.UpdateError):
                 sf_update.require_numbered_notes(notes)
 
-    def test_empty_display_remains_numbered(self):
-        self.assertEqual(sf_update.numbered_notes_for_display(None, self.fixture_version),
-                         "1. 包含稳定性与体验改进。")
-
-    def test_old_bullets_and_numbers_are_renumbered(self):
-        self.assertEqual(sf_update.numbered_notes_for_display("- 甲\n* 乙\n4. 丙", self.fixture_version),
-                         "1. 甲\n2. 乙\n3. 丙")
-
-    def test_versions_prices_and_urls_remain_intact(self):
-        for text in ("兼容 v1.4.88，价格 3.14，见 https://example.com/a.zip",
-                     "1.4.88 兼容更新", "3.14 元的价格显示"):
-            with self.subTest(text=text):
-                self.assertEqual(sf_update.numbered_notes_for_display(text, self.fixture_version), "1. " + text)
+    def test_empty_or_unnumbered_notes_are_rejected(self):
+        for notes in (None, "", "- 甲\n* 乙\n4. 丙",
+                      "兼容 v1.4.88，价格 3.14，见 https://example.com/a.zip"):
+            with self.subTest(notes=notes), self.assertRaises(sf_update.UpdateError):
+                sf_update.numbered_notes_for_display(notes, self.fixture_version)
+            if notes:
+                self.assertNotIn("包含稳定性与体验改进", notes)
 
 
 if __name__ == "__main__":

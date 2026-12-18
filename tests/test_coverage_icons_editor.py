@@ -790,7 +790,7 @@ class TestEditorSearchChain(SFCase):
         ed.entry.text.return_value = "600519"
         ed.do_search()
         self.assertEqual(ed.applied, [])
-        self.assertIn("已在显示中", ed.hint_text)
+        self.assertIn("already showing", ed.hint_text)
 
     def test_unknown_code_is_rejected_once_the_dictionary_is_ready(self):
         """v1.4.18 建议#5：误输不存在的代码会把当前股票覆盖成 "--" 并清空目标价。
@@ -808,7 +808,7 @@ class TestEditorSearchChain(SFCase):
                 mock.patch("sf_quote.fetch_quote", side_effect=QuoteDataError("not found")):
             ed.do_search()
         self.assertEqual(ed.applied, [])
-        self.assertIn("未找到该代码", ed.hint_text)
+        self.assertIn("That code was not found.", ed.hint_text)
         self.assertFalse(ed.closed)
 
     def test_dictionary_still_lets_a_known_code_through(self):
@@ -835,7 +835,7 @@ class TestEditorSearchChain(SFCase):
         ed.entry.text.return_value = "600519"
         with mock.patch.object(sf_universe, "ensure_ready"):
             ed.do_search()
-        self.assertIn("替换失败", ed.hint_text)
+        self.assertIn("Replace failed.", ed.hint_text)
         self.assertFalse(ed.closed, "切股失败还关掉窗口 = 用户以为已经换好了")
 
     def test_greyed_confirm_button_blocks_enter_too(self):
@@ -865,7 +865,7 @@ class TestEditorSearchChain(SFCase):
         ed.entry.text.return_value = "茅台"
         with mock.patch.object(sf_editor, "SearchThread") as st:
             ed.do_search()
-        self.assertIn("搜索中", ed.hint_text)
+        self.assertIn("Searching", ed.hint_text)
         self.assertEqual(st.call_args.args, ("茅台", 1))
         st.return_value.done.connect.assert_called_once()
         st.return_value.start.assert_called_once()
@@ -888,7 +888,7 @@ class TestEditorSearchChain(SFCase):
     def test_no_hit_says_so_plainly(self):
         ed = _Editor()
         ed._on_search_done([], 1)
-        self.assertIn("未找到匹配的 A 股", ed.hint_text)
+        self.assertIn("No matching A-share was found.", ed.hint_text)
 
     def test_single_hit_applies_and_closes(self):
         ed = _Editor(code="sh000001")
@@ -901,7 +901,7 @@ class TestEditorSearchChain(SFCase):
         ed = _Editor(code="sh600519")
         ed._on_search_done([("600519", "贵州茅台")], 1)
         self.assertEqual(ed.applied, [])
-        self.assertIn("已在显示中", ed.hint_text)
+        self.assertIn("already showing", ed.hint_text)
 
     def test_many_hits_are_capped_and_the_list_is_rebuilt(self):
         ed = _Editor(code="sh000001")
@@ -910,7 +910,7 @@ class TestEditorSearchChain(SFCase):
         ed.cand_box.addWidget = added.append
         ed._on_search_done(results, 1)
         self.assertEqual(len(added), 8, "弹窗最多 8 条，多了用户翻不动")
-        self.assertIn("结果过多", ed.hint_text)
+        self.assertIn("First 8.", ed.hint_text)
         self.assertEqual(ed.applied, [], "多结果不能自动选一条就切股")
 
     def test_a_long_candidate_name_is_truncated_so_the_layout_holds(self):
@@ -937,7 +937,7 @@ class TestEditorSearchChain(SFCase):
         ed = _Editor(code="sh600519")
         ed._choose_candidate("sh600519")
         self.assertEqual(ed.applied, [])
-        self.assertIn("已在显示中", ed.hint_text)
+        self.assertIn("already showing", ed.hint_text)
         ed._choose_candidate("sz000001")
         self.assertEqual(ed.applied, ["sz000001"])
         self.assertTrue(ed.closed)
@@ -946,7 +946,7 @@ class TestEditorSearchChain(SFCase):
         ed = _Editor(code="sh000001")
         ed.on_apply = lambda c: (_ for _ in ()).throw(RuntimeError("ro"))
         ed._choose_candidate("sz000001")
-        self.assertIn("替换失败", ed.hint_text)
+        self.assertIn("Replace failed.", ed.hint_text)
         self.assertFalse(ed.closed)
 
 

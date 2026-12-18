@@ -30,7 +30,6 @@ hiddenimports 里以裸模块名出现的包反被报成未使用。AVFoundation
 from __future__ import annotations
 
 import importlib.util
-import os
 import pathlib
 import shutil
 import sys

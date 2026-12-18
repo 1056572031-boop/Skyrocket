@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sf_quote
 import stock_float_window as m
-from _base import SFCase
+from tests._base import SFCase
 from sf_constants import (OFF_MARKET_RETRY_BASE_SEC, OFF_MARKET_RETRY_CAP_SEC,
                           POLL_INTERVAL_OFF_MARKET, WAKE_GAP_SEC)
 from sf_quote_loop import WakeDetector, off_market_retry_interval
@@ -133,7 +133,7 @@ class LoopCase(SFCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.ensure_qapp()
+        cls.app = cls.ensure_qapp()
 
     def setUp(self):
         super().setUp()

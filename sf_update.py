@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from sf_i18n import i18n_text
 """安全的软件更新协议：签名清单、受限下载与外部安装助手交接。"""
 
 import base64
@@ -110,12 +111,13 @@ class UpdateInfo:
     release_sequence: int | None = None
     published_at: str | None = None
     manifest_digest: str | None = None
+    notes_by_locale: dict | None = None
 
 
 def parse_version(value):
     """只接受三段数字版本，防止预发布/歧义版本进入稳定更新链。"""
     if not isinstance(value, str) or not _VERSION_RE.fullmatch(value):
-        raise UpdateError("版本号格式无效")
+        raise UpdateError(i18n_text(None, 'update.version_invalid'))
     return tuple(int(part) for part in value.split("."))
 
 
@@ -134,8 +136,8 @@ def offer_headline(version, stage="stable"):
 
     纯函数，便于单测；不改变"是否提示更新"的判定，只影响给用户看的一句话。"""
     if stage == "beta":
-        return "发现新 Beta 版本 v%s。" % version
-    return "发现新版本 v%s。" % version
+        return i18n_text(None, 'update.found_beta', version=version)
+    return i18n_text(None, 'update.found_release', version=version)
 
 
 # release_notes.txt 里每个版本块的标题（"V1.4.20 发布说明（Beta）:" 等）。
@@ -177,30 +179,17 @@ def require_numbered_notes(notes):
     """发布正文必须逐行从 1 连续编号；显示兼容不能替代源文案规范。"""
     lines = [line.strip() for line in notes.splitlines() if line.strip()]
     if not lines:
-        raise UpdateError("更新说明不能为空，须按 1. 2. 3. 顺序逐行列出")
+        raise UpdateError(i18n_text(None, 'update.notes_empty'))
     for number, line in enumerate(lines, 1):
         if not re.fullmatch(r"%d\. \S.*" % number, line):
-            raise UpdateError("更新说明第 %d 项须以 '%d. ' 开头并填写内容，每项独占一行"
-                              % (number, number))
+            raise UpdateError(i18n_text(None, 'update.notes_numbering', number=number))
 
 
 def numbered_notes_for_display(notes, version):
-    """只展示本版；旧清单按句/分号分项，不拆版本号、小数或下载地址。"""
+    """只展示已经合格编号的本版说明。不合格就拒绝，不返回中文兜底句。"""
     text = notes_for_version(notes, version).strip()
-    if not text:
-        return "1. 包含稳定性与体验改进。"
-    try:
-        require_numbered_notes(text)
-        return text
-    except UpdateError:
-        log_line("update notes use legacy numbering", "DEBUG")
-    items: list[str] = []
-    for line in text.splitlines():
-        line = re.sub(r"^\s*(?:\d+\.\s+|\d+[、)]\s*|[-*•]\s+)", "", line).strip()
-        items.extend(part.strip() for part in re.split(r"(?<=[。；;])", line)
-                     if part.strip())
-    return "\n".join("%d. %s" % (number, item)
-                     for number, item in enumerate(items, 1)) or "1. 包含稳定性与体验改进。"
+    require_numbered_notes(text)
+    return text
 
 
 def _canonical_payload(manifest):
@@ -213,65 +202,73 @@ def _canonical_payload(manifest):
 def _check_release_url(value):
     parsed = urllib.parse.urlparse(value)
     if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_HOSTS:
-        raise UpdateError("更新地址不受信任")
+        raise UpdateError(i18n_text(None, 'update.url_untrusted'))
     if parsed.username or parsed.password or parsed.fragment:
-        raise UpdateError("更新地址格式无效")
+        raise UpdateError(i18n_text(None, 'update.url_invalid'))
 
 
 def verify_manifest(raw):
     """验证线上清单。签名失败前不会向界面暴露任何下载地址。"""
     if not isinstance(raw, bytes) or len(raw) > UPDATE_MANIFEST_MAX_BYTES:
-        raise UpdateError("更新清单大小异常")
+        raise UpdateError(i18n_text(None, 'update.manifest_size_invalid'))
     try:
-        manifest = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UpdateError("更新清单无法读取") from exc
+        import sf_i18n
+        manifest = sf_i18n._loads_strict(raw)
+    except Exception as exc:
+        raise UpdateError(i18n_text(None, 'update.manifest_unreadable')) from exc
     if not isinstance(manifest, dict):
-        raise UpdateError("更新清单格式无效")
+        raise UpdateError(i18n_text(None, 'update.manifest_format_invalid'))
     schema = manifest.get("schema")
     # F-H-09：bool 是 int 的子类，True == 1，所以必须用 type() 精确判定。
     if type(schema) is not int or schema != 1 or manifest.get("channel") != "stable":
-        raise UpdateError("更新清单版本不受支持")
+        raise UpdateError(i18n_text(None, 'update.manifest_schema_unsupported'))
     if manifest.get("bundle_id") != BUNDLE_ID or manifest.get("app_name") != _APP_NAME:
-        raise UpdateError("更新包不属于当前应用")
+        raise UpdateError(i18n_text(None, 'update.package_wrong_app'))
     signature = manifest.get("signature")
     if not isinstance(signature, dict) or signature.get("algorithm") != "ed25519":
-        raise UpdateError("更新清单缺少有效签名")
+        raise UpdateError(i18n_text(None, 'update.signature_missing'))
     try:
         key = VerifyKey(base64.b64decode(UPDATE_PUBLIC_KEY_B64, validate=True))
         key.verify(_canonical_payload(manifest),
                    base64.b64decode(signature.get("value", ""), validate=True))
     except (ValueError, TypeError, BadSignatureError) as exc:
-        raise UpdateError("更新清单签名校验失败") from exc
+        raise UpdateError(i18n_text(None, 'update.signature_failed')) from exc
     archive = manifest.get("archive")
     if not isinstance(archive, dict):
-        raise UpdateError("更新包信息缺失")
+        raise UpdateError(i18n_text(None, 'update.package_info_missing'))
     version = manifest.get("version")
     parse_version(version)
     release_sequence = manifest.get("release_sequence")
     published_at = manifest.get("published_at")
     if "release_sequence" in manifest:
         if type(release_sequence) is not int or release_sequence < 1:
-            raise UpdateError("发布序号格式无效")
+            raise UpdateError(i18n_text(None, 'update.sequence_invalid'))
         if not isinstance(published_at, str) or not _PUBLISHED_AT_RE.fullmatch(published_at):
-            raise UpdateError("发布时间格式无效")
+            raise UpdateError(i18n_text(None, 'update.published_at_invalid'))
         try:
             datetime.strptime(published_at, "%Y-%m-%dT%H:%M:%SZ")
         except ValueError as exc:
-            raise UpdateError("发布时间格式无效") from exc
+            raise UpdateError(i18n_text(None, 'update.published_at_invalid')) from exc
     url = archive.get("url")
     if not isinstance(url, str):
         # F-H-09：非字符串地址在 urlparse 里会抛 AttributeError，不是 UpdateError。
-        raise UpdateError("更新地址格式无效")
+        raise UpdateError(i18n_text(None, 'update.url_invalid'))
     _check_release_url(url)
     size = archive.get("size")
     digest = archive.get("sha256")
     if (type(size) is not int or size < 1 or size > UPDATE_ARCHIVE_MAX_BYTES
             or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-        raise UpdateError("更新包校验信息无效")
+        raise UpdateError(i18n_text(None, 'update.package_digest_invalid'))
     notes = manifest.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 4000:
-        raise UpdateError("更新说明无效")
+        raise UpdateError(i18n_text(None, 'update.notes_invalid'))
+    if manifest.get("i18n_release") is not True:
+        raise UpdateError(i18n_text(None, 'update.notes_invalid'))
+    try:
+        import sf_i18n
+        sf_i18n.validate_notes_by_locale(notes, manifest.get("notes_by_locale"))
+    except Exception as exc:
+        raise UpdateError(i18n_text(None, 'update.notes_invalid')) from exc
     # 发版阶段标签（纯展示）：只认 beta/stable，异常/缺失一律按 stable，
     # 保证不含该字段的旧清单、或伪造值都不会改变"照常更新"的行为。
     stage = manifest.get("stage")
@@ -279,7 +276,8 @@ def verify_manifest(raw):
         stage = "stable"
     return UpdateInfo(version, notes, url, size, digest, stage,
                       release_sequence, published_at,
-                      hashlib.sha256(_canonical_payload(manifest)).hexdigest())
+                      hashlib.sha256(_canonical_payload(manifest)).hexdigest(),
+                      manifest.get("notes_by_locale"))
 
 
 def _request_url(url):
@@ -304,23 +302,23 @@ def _open_limited(url, max_bytes, timeout):
     try:
         response = safe_urlopen(request, timeout=timeout)
     except (urllib.error.URLError, OSError) as exc:
-        raise UpdateError("无法连接更新服务") from exc
+        raise UpdateError(i18n_text(None, 'update.connect_failed')) from exc
     # 初始 URL 和重定向终点都必须是 GitHub 官方下载域；签名可防篡改，
     # 域名限制同时防止被异常重定向到第三方站点泄漏网络元数据。
     final_url = urllib.parse.urlparse(response.geturl())
     if (final_url.scheme != "https" or final_url.hostname not in _ALLOWED_HOSTS
             or final_url.username or final_url.password):
         response.close()
-        raise UpdateError("更新下载重定向不安全")
+        raise UpdateError(i18n_text(None, 'update.redirect_unsafe'))
     declared = response.headers.get("Content-Length")
     if declared:
         try:
             if int(declared) > max_bytes:
                 response.close()
-                raise UpdateError("下载文件超过安全上限")
+                raise UpdateError(i18n_text(None, 'update.download_over_limit'))
         except ValueError as exc:
             response.close()
-            raise UpdateError("下载文件长度无效") from exc
+            raise UpdateError(i18n_text(None, 'update.download_length_invalid')) from exc
     return response
 
 
@@ -338,9 +336,9 @@ def fetch_manifest(timeout=UPDATE_MANIFEST_TIMEOUT_SEC):
         with _open_limited(UPDATE_MANIFEST_URL, UPDATE_MANIFEST_MAX_BYTES, timeout) as response:
             return read_limited(response, deadline, UPDATE_MANIFEST_MAX_BYTES)
     except ResponsePolicyError as exc:
-        raise UpdateError("更新清单超过安全上限或响应无效") from exc
+        raise UpdateError(i18n_text(None, 'update.manifest_over_limit')) from exc
     except OSError as exc:
-        raise UpdateError("更新清单读取失败或超过总时限") from exc
+        raise UpdateError(i18n_text(None, 'update.manifest_read_timeout')) from exc
 
 
 def check_for_update(current_version=APP_VERSION, attempts=UPDATE_MANIFEST_ATTEMPTS, *, sequence_aware=False):
@@ -372,7 +370,7 @@ def _check_for_update(current_version, attempts, *, sequence_aware=False):
         except UpdateError as exc:
             last_error = exc
     if raw is None:
-        raise last_error or UpdateError("无法连接更新服务")
+        raise last_error or UpdateError(i18n_text(None, 'update.connect_failed'))
     info = verify_manifest(raw)
     newer = is_newer(info.version, current_version)
     _record_manifest("verified", version=info.version, archive_sha256=info.archive_sha256,
@@ -394,7 +392,7 @@ _PART_ATTEMPTS = 4
 def _download_ranges(size, parts=_PART_COUNT):
     """把包切为不重叠的有效 Range；极小测试包不生成 0--1 之类非法范围。"""
     if not isinstance(size, int) or size < 1:
-        raise UpdateError("更新包大小无效")
+        raise UpdateError(i18n_text(None, 'update.package_size_invalid'))
     parts = max(1, min(parts, size))
     base, remainder = divmod(size, parts)
     ranges = []
@@ -411,9 +409,9 @@ def _update_remaining(deadline, cancel_event=None):
     try:
         return remaining_budget(deadline, cancel_event)
     except ResponseCancelledError as exc:
-        raise UpdateCancelled("下载已取消") from exc
+        raise UpdateCancelled(i18n_text(None, 'update.download_cancelled')) from exc
     except ResponseDeadlineError as exc:
-        raise UpdateError("更新请求超过总时限") from exc
+        raise UpdateError(i18n_text(None, 'update.request_timeout')) from exc
 
 
 def resolve_download_url(info, cancel_event, timeout, deadline=None):
@@ -447,11 +445,11 @@ def resolve_download_url(info, cancel_event, timeout, deadline=None):
         if declared:
             try:
                 if int(declared) != info.archive_size:
-                    raise UpdateError("更新包大小与签名清单不一致")
+                    raise UpdateError(i18n_text(None, 'update.size_mismatch'))
             except ValueError as exc:
-                raise UpdateError("下载文件长度无效") from exc
+                raise UpdateError(i18n_text(None, 'update.download_length_invalid')) from exc
         if cancel_event is not None and cancel_event.is_set():
-            raise UpdateCancelled("下载已取消")
+            raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
         return resolved
 
 
@@ -519,7 +517,7 @@ def _download_range(url, start, end, part_path, cancel_event, timeout,
     for _ in range(max(1, attempts)):
         _update_remaining(deadline, cancel_event)
         if source is not None and source.stop.is_set():
-            raise UpdateError("更新下载已停止")
+            raise UpdateError(i18n_text(None, 'update.download_stopped'))
         if source is not None:
             url = source.get_url()
         _check_release_url(url)
@@ -533,17 +531,17 @@ def _download_range(url, start, end, part_path, cancel_event, timeout,
         try:
             response = safe_urlopen(request, timeout=_update_remaining(deadline, cancel_event))
         except ResponseCancelledError as exc:
-            raise UpdateCancelled("下载已取消") from exc
+            raise UpdateCancelled(i18n_text(None, 'update.download_cancelled')) from exc
         except urllib.error.HTTPError as exc:
             exc.close()
             if exc.code in (401, 403) and source is not None:
                 if source.refresh(url, reason=exc):
                     continue
-                raise UpdateError("更新下载地址已失效") from exc
-            last_error = UpdateError("无法连接更新服务: HTTP %s" % exc.code)
+                raise UpdateError(i18n_text(None, 'update.url_expired')) from exc
+            last_error = UpdateError(i18n_text(None, 'update.connect_failed_http', status_code=exc.code))
             continue
-        except (urllib.error.URLError, OSError) as exc:
-            last_error = UpdateError("无法连接更新服务: %r" % (exc,))
+        except (urllib.error.URLError, OSError):
+            last_error = UpdateError(i18n_text(None, 'update.connect_failed_detail'))
             continue
         with response:
             _update_remaining(deadline, cancel_event)
@@ -552,10 +550,10 @@ def _download_range(url, start, end, part_path, cancel_event, timeout,
                 # F-H-08：服务端不支持 Range 是确定性的，重试 64 次也不会变；直接终止整个梯度。
                 if source is not None:
                     source.stop.set()
-                raise UpdateFatal("更新服务不支持分段下载")
+                raise UpdateFatal(i18n_text(None, 'update.range_unsupported'))
             content_range = response.headers.get("Content-Range", "")
             if not content_range.startswith("bytes %d-%d/" % (offset, end)):
-                raise UpdateError("更新分段响应无效")
+                raise UpdateError(i18n_text(None, 'update.range_response_invalid'))
             try:
                 # F-H-08：本地文件的 open/seek/write 失败（磁盘写满、半包被移走）与网络读中断
                 # 同是 OSError，但重试只会白发请求；单独包成不可重试的 UpdateFatal，
@@ -565,14 +563,14 @@ def _download_range(url, start, end, part_path, cancel_event, timeout,
                 except OSError as exc:
                     if source is not None:
                         source.stop.set()
-                    raise UpdateFatal("本地磁盘写入失败: %r" % (exc,)) from exc
+                    raise UpdateFatal(i18n_text(None, 'update.disk_write_failed')) from exc
                 with out:
                     try:
                         out.seek(offset)
                     except OSError as exc:
                         if source is not None:
                             source.stop.set()
-                        raise UpdateFatal("本地磁盘写入失败: %r" % (exc,)) from exc
+                        raise UpdateFatal(i18n_text(None, 'update.disk_write_failed')) from exc
                     while offset <= end:
                         chunk = read_chunk(response, deadline, min(65536, end - offset + 1),
                                            cancel_event)
@@ -583,23 +581,23 @@ def _download_range(url, start, end, part_path, cancel_event, timeout,
                         except OSError as exc:
                             if source is not None:
                                 source.stop.set()
-                            raise UpdateFatal("本地磁盘写入失败: %r" % (exc,)) from exc
+                            raise UpdateFatal(i18n_text(None, 'update.disk_write_failed')) from exc
                         offset += len(chunk)
                         if progress_callback is not None:
                             progress_callback(len(chunk))
             except ResponseDeadlineError as exc:
-                raise UpdateError("更新请求超过总时限") from exc
+                raise UpdateError(i18n_text(None, 'update.request_timeout')) from exc
             except ResponseCancelledError as exc:
-                raise UpdateCancelled("下载已取消") from exc
+                raise UpdateCancelled(i18n_text(None, 'update.download_cancelled')) from exc
             except OSError:
                 # 读到一半连接断了/超时：换一条连接从断点接着来。
-                last_error = UpdateError("更新分段读取中断")
+                last_error = UpdateError(i18n_text(None, 'update.range_read_interrupted'))
                 continue
         if offset != end + 1:
-            last_error = UpdateError("下载文件大小异常")
+            last_error = UpdateError(i18n_text(None, 'update.download_size_invalid'))
             continue
         return
-    raise last_error or UpdateError("下载分段失败")
+    raise last_error or UpdateError(i18n_text(None, 'update.range_failed'))
 
 
 def _load_resume_state(state_path, info):
@@ -674,7 +672,7 @@ def _download_adaptive(info, part_path, state_path, cancel_event, timeout,
         if not pending:
             return
         if cancel_event is not None and cancel_event.is_set():
-            raise UpdateCancelled("下载已取消")
+            raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
         if source is None:
             source = _DownloadSource(info, cancel_event, timeout, deadline=deadline)
         fatal_error = None
@@ -701,13 +699,13 @@ def _download_adaptive(info, part_path, state_path, cancel_event, timeout,
                     completed.add(index)
                     cache.mark_resume(info, completed)
         if cancel_event is not None and cancel_event.is_set():
-            raise UpdateCancelled("下载已取消") from fatal_error
+            raise UpdateCancelled(i18n_text(None, 'update.download_cancelled')) from fatal_error
         if fatal_error is not None:
             raise fatal_error
         _update_remaining(deadline, cancel_event)
         if len(completed) == len(ranges):
             return
-    raise last_error or UpdateError("下载未完成")
+    raise last_error or UpdateError(i18n_text(None, 'update.download_incomplete'))
 
 
 def download_update(info, cancel_event=None, timeout=300, progress_callback=None):
@@ -718,9 +716,9 @@ def download_update(info, cancel_event=None, timeout=300, progress_callback=None
         with cache.write_lock():
             if local_cancel.is_set():
                 cache.discard_partial_download(info)
-                raise UpdateCancelled("下载已取消")
+                raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
             if not cache.accept_manifest_identity(info):
-                raise UpdateError("更新清单已过期或身份不一致")
+                raise UpdateError(i18n_text(None, 'update.manifest_stale_identity'))
             cache.invalidate_stale(info)
             cache.ensure_identity_paths_safe(info)
             final_path = cache.validate_cached_archive_locked(info)
@@ -735,11 +733,11 @@ def download_update(info, cancel_event=None, timeout=300, progress_callback=None
                 _download_adaptive(info, part_path, state_path, local_cancel, timeout,
                                    progress_callback)
                 if local_cancel.is_set():
-                    raise UpdateCancelled("下载已取消")
+                    raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
                 if not _file_matches(part_path, info.archive_size, info.archive_sha256):
-                    raise UpdateFatal("下载文件校验失败")
+                    raise UpdateFatal(i18n_text(None, 'update.download_digest_failed'))
                 if local_cancel.is_set():
-                    raise UpdateCancelled("下载已取消")
+                    raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
                 os.replace(part_path, cache.archive_path(info))
                 state_path.unlink(missing_ok=True)
                 return str(cache.archive_path(info))
@@ -753,16 +751,16 @@ def download_update(info, cancel_event=None, timeout=300, progress_callback=None
                 cache.preserve_interrupted_download(info)
                 raise
     except UpdateCacheBusyError as exc:
-        raise UpdateError("已有更新下载正在进行") from exc
+        raise UpdateError(i18n_text(None, 'update.download_already_running')) from exc
     except UpdateCacheSpaceError as exc:
-        raise UpdateFatal("更新暂存空间不足") from exc
+        raise UpdateFatal(i18n_text(None, 'update.staging_disk_full')) from exc
     except UpdateCacheError as exc:
-        raise UpdateFatal("更新暂存目录不安全") from exc
+        raise UpdateFatal(i18n_text(None, 'update.staging_unsafe')) from exc
 
 
 def _handoff_path(handoff_id, suffix):
     if not isinstance(handoff_id, str) or not re.fullmatch(r"[a-f0-9]{32}", handoff_id):
-        raise UpdateError("更新交接标识无效")
+        raise UpdateError(i18n_text(None, 'update.handoff_invalid'))
     return Path(UPDATE_STAGING_DIR) / ("handoff-" + handoff_id + suffix)
 
 
@@ -1124,23 +1122,23 @@ def launch_installer(archive_path, expected_sha256, expected_version, target_app
     """把助手拷到 App 外再启动；主程序随后调用既有 quit() 优雅退出。"""
     target_app = target_app or installed_bundle_path()
     if not target_app or not os.path.isdir(target_app):
-        raise UpdateError("仅支持从“应用程序”中的正式应用更新")
+        raise UpdateError(i18n_text(None, 'update.applications_only'))
     helper = bundled_helper_path()
     if not os.path.isfile(helper):
-        raise UpdateError("更新助手不可用")
+        raise UpdateError(i18n_text(None, 'update.helper_unavailable'))
     parse_version(expected_version)
     modern_protocol = release_sequence is not None
     if modern_protocol and archive_size is None:
-        raise UpdateError("更新助手参数不完整")
+        raise UpdateError(i18n_text(None, 'update.helper_args_incomplete'))
     if not modern_protocol and archive_size is not None:
-        raise UpdateError("更新助手参数不完整")
+        raise UpdateError(i18n_text(None, 'update.helper_args_incomplete'))
     if modern_protocol:
         if type(release_sequence) is not int or release_sequence < 1:
-            raise UpdateError("更新序号无效")
+            raise UpdateError(i18n_text(None, 'update.sequence_number_invalid'))
         if type(archive_size) is not int or archive_size < 1:
-            raise UpdateError("更新包大小无效")
+            raise UpdateError(i18n_text(None, 'update.package_size_invalid'))
     if bool(UPDATE_SIGNING_TEAM_ID) != bool(UPDATE_SIGNING_CERT_SHA1):
-        raise UpdateError("更新签名身份配置不完整")
+        raise UpdateError(i18n_text(None, 'update.signing_identity_incomplete'))
     root = Path(UPDATE_STAGING_DIR)
     root.mkdir(parents=True, exist_ok=True)
     handoff = handoff_id or uuid.uuid4().hex
@@ -1164,5 +1162,5 @@ def launch_installer(archive_path, expected_sha256, expected_version, target_app
         copied.unlink(missing_ok=True)
         context.unlink(missing_ok=True)
         handoff_ack_path(handoff).unlink(missing_ok=True)
-        raise UpdateError("无法启动更新助手") from exc
+        raise UpdateError(i18n_text(None, 'update.helper_start_failed_short')) from exc
     return _InstallerLaunch(command, process, handoff, context, copied)

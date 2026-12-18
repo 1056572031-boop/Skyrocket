@@ -72,6 +72,17 @@ REEXPORT_CONTRACT = frozenset({
     "POLL_DEGRADED",
     "POLL_INTERVAL_DEGRADED",
     "POLL_INTERVAL_NORMAL",
+    "RELEASE_SEQUENCE",
+    "UPDATE_STAGING_DIR",
+    "_UpdateWindowControls",
+    "make_update_flow_port",
+})
+# 这四个由测试按 stock_float_window 的名字直访，写成显式再导出后 ruff 不再报 F401。
+EXPLICIT_REEXPORTS = frozenset({
+    "RELEASE_SEQUENCE",
+    "UPDATE_STAGING_DIR",
+    "_UpdateWindowControls",
+    "make_update_flow_port",
 })
 
 
@@ -244,7 +255,7 @@ class TestUndeclaredReexports(SFCase):
         """
         found = self._unused_imports_by_ruff()
         self.assertTrue(found, "ruff 未报出任何未用导入 —— 尺子或调用方式失效，下面的判定不可信")
-        missing = sorted(REEXPORT_CONTRACT - found)
+        missing = sorted((REEXPORT_CONTRACT - EXPLICIT_REEXPORTS) - found)
         self.assertEqual(missing, [],
                          "ruff 这次没报出白名单符号 %s（作用域分析或调用参数变了），"
                          "这条判据的地基塌了" % missing)

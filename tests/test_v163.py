@@ -22,7 +22,6 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sf_constants import APP_VERSION, VERSION_TEXT
 import sf_ui_render as R
 from renderer import price_pct_layout
 from PyQt6.QtGui import QGuiApplication, QFont, QFontMetrics

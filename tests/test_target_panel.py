@@ -68,51 +68,60 @@ class TestTargetPanel(unittest.TestCase):
     def test_target_panel_keeps_wide_input_area_with_narrow_main_window(self):
         """主窗缩窄时，目标价面板仍应保持可完整输入价格的最小宽度。"""
         p = self._make()
-        self.assertEqual(p.width(), target_panel.PANEL_W)
+        self.assertGreaterEqual(p.width(), target_panel.PANEL_W)
         self.assertEqual(target_panel.TARGET_INPUT_W, 100)
-        self.assertEqual(p.edit_up.width(), 100)
-        self.assertEqual(p.edit_dn.width(), 100)
+        # 英文占位比 100px 略宽。输入框固定在能放下占位的宽度，
+        # 不能停在 Qt 默认的 640，也不能被拉成整块面板。
+        p.edit_up.ensurePolished()
+        p.edit_dn.ensurePolished()
+        needed = max(target_panel.TARGET_INPUT_W,
+                     p.edit_up.fontMetrics().horizontalAdvance(p.edit_up.placeholderText() or "") + 28,
+                     p.edit_dn.fontMetrics().horizontalAdvance(p.edit_dn.placeholderText() or "") + 28)
+        self.assertGreaterEqual(p.edit_up.width(), needed)
+        self.assertEqual(p.edit_up.width(), p.edit_dn.width())
+        self.assertLess(p.edit_up.width(), p.width())
+        self.assertNotEqual(p.edit_up.width(), 640)
 
     # ---------- D13/D21 校验文案 ----------
     def test_empty_input_friendly_message(self):
         p = self._make()
         p.edit_up.setText("")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("请输入目标价", p.status_label.text())
+        self.assertIn("price alert", p.status_label.text())
         self.assertEqual(p._pending, [])
 
     def test_invalid_text_friendly_message(self):
         p = self._make()
         p.edit_up.setText("abc")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("请输入有效价格", p.status_label.text())
+        self.assertIn("valid price", p.status_label.text())
 
     def test_currency_symbol_friendly_message(self):
         p = self._make()
         p.edit_up.setText("¥1500")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("请输入有效价格", p.status_label.text())
+        self.assertIn("valid price", p.status_label.text())
 
     def test_zero_absolute_rejected(self):
         p = self._make()
         p.edit_up.setText("0")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("价格必须大于 0", p.status_label.text())
+        self.assertIn("calculated price is invalid", p.status_label.text())
 
     def test_relative_without_price_rejected(self):
         """P1-3：-5 现视为相对涨跌幅，无当前价时给出友好提示而非崩溃。"""
         p = self._make()
         p.edit_up.setText("-5")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("无法获取当前价", p.status_label.text())
+        self.assertIn("last price is unavailable", p.status_label.text())
 
     def test_error_does_not_clobber_list(self):
         """D9：报错写在状态行，目标价列表保持可见。"""
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, 1600)])
         p.edit_up.setText("abc")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("涨到 1600.00", p._list_text())
-        self.assertIn("请输入有效价格", p.status_label.text())
+        self.assertIn("Rises to 1600.00", p._list_text())
+        self.assertIn("valid price", p.status_label.text())
 
     # ---------- D1 回车添加 ----------
     def test_enter_submits(self):
@@ -139,7 +148,7 @@ class TestTargetPanel(unittest.TestCase):
         p.edit_up.setText("1600")
         p._add(TARGET_DIR_ABOVE)
         self.assertEqual(len(p._pending), 1)
-        self.assertIn("已存在", p.status_label.text())
+        self.assertIn("already exists", p.status_label.text())
 
     def test_two_directions_coexist(self):
         p = self._make()
@@ -154,7 +163,7 @@ class TestTargetPanel(unittest.TestCase):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, 1600, state="hit")])
         p.edit_up.setText("1600")
         p._add(TARGET_DIR_ABOVE)
-        self.assertIn("已触发", p.status_label.text())
+        self.assertIn("already triggered today", p.status_label.text())
         self.assertEqual(p._pending[0]["state"], "hit")   # 保持原状，未被偷偷重置
         self.assertEqual(p.edit_up.text(), "1600")        # 输入保留，用户可改价
 
@@ -175,7 +184,7 @@ class TestTargetPanel(unittest.TestCase):
         QApplication.processEvents()
         p._clear()
         self.assertEqual(self.clear_calls, [])          # 第一次只是预警
-        self.assertIn("确认清空", p.btn_clear.text())
+        self.assertIn("Confirm clear", p.btn_clear.text())
         self.assertTrue(p.btn_clear.property("confirmClear"))
         self.assertIn("confirmClear", p.styleSheet())
         p._clear()
@@ -191,7 +200,7 @@ class TestTargetPanel(unittest.TestCase):
         p._clear()
         p.edit_dn.setText("1400")
         p._add(TARGET_DIR_BELOW)
-        self.assertEqual(p.btn_clear.text(), "清空")
+        self.assertEqual(p.btn_clear.text(), "Clear")
 
     def test_clear_noop_when_empty(self):
         p = self._make()
@@ -204,10 +213,10 @@ class TestTargetPanel(unittest.TestCase):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, 1600)], clear_ok=False)
         p._clear()                                   # 第一次：进入确认态
         p._clear()                                   # 第二次：执行但落盘失败
-        self.assertIn("清空失败", p.status_label.text())
+        self.assertIn("Couldn't clear", p.status_label.text())
         self.assertEqual(len(p._pending), 1)         # 内存未被清空
-        self.assertIn("涨到 1600.00", p._list_text())
-        self.assertEqual(p.btn_clear.text(), "确认清空")   # 仍处于可重试状态
+        self.assertIn("Rises to 1600.00", p._list_text())
+        self.assertEqual(p.btn_clear.text(), "Confirm clear")   # 仍处于可重试状态
 
     # ---------- showEvent 路径 ----------
     def test_show_event_refreshes_list_and_focuses(self):
@@ -255,7 +264,7 @@ class TestTargetPanel(unittest.TestCase):
         p.edit_up.setText("1600")
         p._add(TARGET_DIR_ABOVE)
         p._apply()
-        self.assertIn("保存失败", p.status_label.text())
+        self.assertIn("Couldn't save", p.status_label.text())
         self.assertEqual(len(self.applied), 1)          # 确实尝试过保存
 
     def test_apply_empty_pending_warns(self):
@@ -284,7 +293,7 @@ class TestTargetPanel(unittest.TestCase):
                        code="600519", current_code="000001")
         p._apply()
         self.assertEqual(self.applied, [])
-        self.assertIn("已切换股票", p.status_label.text())
+        self.assertIn("The symbol changed", p.status_label.text())
 
     # ---------- D6 未生效修改 ----------
     def test_has_unsaved_changes(self):
@@ -312,7 +321,7 @@ class TestTargetPanel(unittest.TestCase):
     # ---------- D10 已触发标记 ----------
     def test_list_marks_hit(self):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, 1600, state="hit")])
-        self.assertIn("已触发", p._list_text())
+        self.assertIn("Triggered", p._list_text())
 
     def test_hit_marker_survives_row_truncation(self):
         """行宽不够时先切百分比，"已触发"必须留着。
@@ -370,7 +379,7 @@ class TestTargetPanel(unittest.TestCase):
 
     def test_list_plain_when_pending(self):
         p = self._make(saved=[_saved(TARGET_DIR_ABOVE, 1600)])
-        self.assertNotIn("已触发", p._list_text())
+        self.assertNotIn("Triggered", p._list_text())
 
     # ---------- D2 Esc 关闭不保存 ----------
     def test_escape_closes_without_saving(self):
@@ -444,9 +453,9 @@ class TestEscRollback(unittest.TestCase):
     def test_esc_disarms_clear_confirm(self):
         p = self._make([_saved(TARGET_DIR_ABOVE, 1500)])
         p._clear()                       # 进入「确认清空」态
-        self.assertEqual(p.btn_clear.text(), "确认清空")
+        self.assertEqual(p.btn_clear.text(), "Confirm clear")
         self._esc(p)
-        self.assertEqual(p.btn_clear.text(), "清空")
+        self.assertEqual(p.btn_clear.text(), "Clear")
 
 
 class TestApplyClosesImmediately(unittest.TestCase):
@@ -585,7 +594,7 @@ class TestPercentInput(unittest.TestCase):
         p = self._make(None)
         t, err = p._resolve_target(TARGET_DIR_ABOVE, "+5%")
         self.assertIsNone(t)
-        self.assertIn("当前价", err)
+        self.assertIn("last price is unavailable", err)
 
 
 class TestInstrumentPricePrecision(unittest.TestCase):
@@ -611,8 +620,8 @@ class TestInstrumentPricePrecision(unittest.TestCase):
         p.edit_dn.setText("4.619")
         p._add(TARGET_DIR_BELOW)
         self.assertEqual([a["target"] for a in p._pending], [4.621, 4.619])
-        self.assertIn("涨到 4.621", p._list_text())
-        self.assertIn("跌到 4.619", p._list_text())
+        self.assertIn("Rises to 4.621", p._list_text())
+        self.assertIn("Falls to 4.619", p._list_text())
 
     def test_hk_and_convertible_bond_use_three_decimals(self):
         for code in ("hk00700", "sh113001", "sz123001", "sz160001"):
@@ -631,7 +640,7 @@ class TestInstrumentPricePrecision(unittest.TestCase):
         p.edit_up.setText("4.6211")
         p._add(TARGET_DIR_ABOVE)
         self.assertEqual(len(p._pending), 1)
-        self.assertIn("已存在", p.status_label.text())
+        self.assertIn("already exists", p.status_label.text())
 
     def test_error_message_uses_three_decimal_example(self):
         p = self._make("sh510300", 4.620)
@@ -694,7 +703,7 @@ class TestDeleteOne(unittest.TestCase):
         p._remove_one(TARGET_DIR_ABOVE, 1600.0)  # discipline-ok(R5): 驱动真实删除交互，构造保存失败的空提交。
         p._apply()  # discipline-ok(R5): 驱动真实立即生效入口，验证失败后仍可重试。
         self.assertTrue(p.has_unsaved_changes())
-        self.assertIn("保存失败", p.status_label.text())
+        self.assertIn("Couldn't save", p.status_label.text())
 
     def test_empty_apply_rejects_switched_stock(self):
         p, _, cleared = self._make_tracked([_saved(TARGET_DIR_ABOVE, 1600.0)])
@@ -722,7 +731,7 @@ class TestDeleteOne(unittest.TestCase):
         p.on_apply_empty = fail
         p._apply()  # discipline-ok(R5): 验证真实回调异常路径。
         self.assertTrue(p.has_unsaved_changes())
-        self.assertIn("保存失败", p.status_label.text())
+        self.assertIn("Couldn't save", p.status_label.text())
 
     def test_apply_stays_disabled_for_a_panel_that_never_had_targets(self):
         """对照：从没有过条目的空面板，没有东西可保存，按钮保持置灰。"""
@@ -792,7 +801,7 @@ class TestMaxAndValidationAndButtons(unittest.TestCase):
         p.edit_up.setText("1400")
         p._add(TARGET_DIR_ABOVE)
         self.assertEqual(len(p._pending), 0)
-        self.assertIn("高于当前价", p.status_label.text())
+        self.assertIn("rises-to price must be above", p.status_label.text())
 
     def test_below_must_be_lower_than_current(self):
         """跌到价必须低于当前价，否则禁止添加并提示。"""
@@ -800,7 +809,7 @@ class TestMaxAndValidationAndButtons(unittest.TestCase):
         p.edit_dn.setText("1600")
         p._add(TARGET_DIR_BELOW)
         self.assertEqual(len(p._pending), 0)
-        self.assertIn("低于当前价", p.status_label.text())
+        self.assertIn("falls-to price must be below", p.status_label.text())
 
     def test_below_price_between_current_and_limit_down_can_apply(self):
         """截图回归：64.86 的股票设置「跌到 64.50」应允许添加并保存。"""
@@ -850,7 +859,7 @@ class TestMaxAndValidationAndButtons(unittest.TestCase):
         p.edit_up.setText("1400")
         p._add(TARGET_DIR_ABOVE)
         self.assertEqual(len(p._pending), 3)
-        self.assertIn("最多 3 个", p.status_label.text())
+        self.assertIn("at most 3", p.status_label.text())
         self.assertFalse(p.edit_up.isEnabled())
         self.assertTrue(p.btn_up.isHidden())
         # 跌到方向仍可继续
@@ -903,14 +912,14 @@ class TestV1287Features(unittest.TestCase):
         p.edit_up.setText("1700")          # 超过涨停价 1600
         p._add(TARGET_DIR_ABOVE)
         self.assertEqual(len(p._pending), 0)
-        self.assertIn("涨停价", p.status_label.text())
+        self.assertIn("limit-up price", p.status_label.text())
 
     def test_below_cannot_below_limit_down(self):
         p = self._make(price=1500.0, limits=(1600.0, 1400.0))
         p.edit_dn.setText("1300")          # 低于跌停价 1400
         p._add(TARGET_DIR_BELOW)
         self.assertEqual(len(p._pending), 0)
-        self.assertIn("跌停价", p.status_label.text())
+        self.assertIn("limit-down price", p.status_label.text())
 
     def test_within_limits_ok(self):
         p = self._make(price=1500.0, limits=(1600.0, 1400.0))
@@ -1141,12 +1150,12 @@ class TestV1287Features(unittest.TestCase):
         """用户要求：没有目标价时列表区域保持为空，不显示冗余提示。"""
         p = self._make(saved=[])
         texts = [lab.text() for lab in self._collect_labels(p)]
-        self.assertNotIn("（暂无目标价）", texts)
+        self.assertNotIn("No price alerts", texts)
         self.assertEqual(texts, [])
 
     def test_redundant_status_copy_is_absent(self):
         """成功结果由界面状态直接体现，只保留错误/确认/通知受限等必要反馈。"""
-        forbidden = ("当前没有目标价", "已清空", "已保存：", "点「立即生效」保存")
+        forbidden = ("No price alerts", "Cleared", "Saved:", "Choose Apply now to save")
         from pathlib import Path
         src = Path(target_panel.__file__).read_text(encoding="utf-8")
         for text in forbidden:
@@ -1236,9 +1245,9 @@ class TestRuntimeSyncAndLock(unittest.TestCase):
     def test_sync_alerts_reflects_backend_hit(self):
         """面板打开期间后台触发了目标价，列表必须显示"已触发"。"""
         p = self._make([_saved(TARGET_DIR_ABOVE, 1600)])
-        self.assertNotIn("已触发", p._list_text())
+        self.assertNotIn("Triggered", p._list_text())
         p.sync_alerts([_saved(TARGET_DIR_ABOVE, 1600, state="hit")])
-        self.assertIn("已触发", p._list_text(),
+        self.assertIn("Triggered", p._list_text(),
                       "后台已触发时面板仍显示待触发，用户会重复添加同价位目标")
 
     def test_sync_alerts_does_not_drop_user_pending_edits(self):
@@ -1253,7 +1262,7 @@ class TestRuntimeSyncAndLock(unittest.TestCase):
         p = self._make([_saved(TARGET_DIR_ABOVE, 1600)])
         p._finish_and_close(60_000)
         p.sync_alerts([_saved(TARGET_DIR_ABOVE, 1600, state="hit")])
-        self.assertNotIn("已触发", p._list_text())
+        self.assertNotIn("Triggered", p._list_text())
         p._stop_close_timer()
 
     def test_lock_disables_row_delete_buttons(self):

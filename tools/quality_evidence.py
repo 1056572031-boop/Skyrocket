@@ -12,7 +12,6 @@ import ast
 import datetime as dt
 import fcntl
 import hashlib
-import importlib.util
 import json
 import os
 import platform

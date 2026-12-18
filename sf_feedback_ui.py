@@ -1,6 +1,7 @@
 """Explicit feedback upload with sealed diagnostics and persistent retry."""
-
 from __future__ import annotations
+
+from sf_i18n import i18n_text, source_context
 
 import contextlib
 import html
@@ -60,18 +61,12 @@ _TITLE_ROW_GAP = 8
 _RECOVERED_STORES: set[str] = set()
 # 描述写到多少字开始显示字数（上限的 90%）。
 _COUNTER_SHOW_AT = int(MAX_DESCRIPTION * 0.9)
-_FULL_UPLOAD_HINT = "发送完整脱敏诊断资料，包含运行日志、设置和功能状态；会去除已识别的凭据与身份字段，不采集摄像头画面。"
-_V3_UPLOAD_HINT = ("发送完整脱敏诊断资料，包含运行日志、设置和功能状态，以及运行环境、权限状态、反馈偏好和本次反馈上下文；"
-                   "会去除已识别的凭据与身份字段，不采集摄像头画面或截图。")
-_LEGACY_UPLOAD_HINT = "按原资料提交旧版反馈；不会重新采集或添加完整诊断内容。"
-
-
-def _upload_hint(payload_version: int) -> str:
+def _upload_hint(payload_version: int, context=None) -> str:
     if payload_version == PAYLOAD_V3:
-        return _V3_UPLOAD_HINT
+        return i18n_text(context, 'feedback.consent_full')
     if is_full_payload(payload_version):
-        return _FULL_UPLOAD_HINT
-    return _LEGACY_UPLOAD_HINT
+        return i18n_text(context, 'feedback.consent_basic')
+    return i18n_text(context, 'feedback.submit_previous_package')
 
 
 def _new_payload_version(diagnostic_capture) -> int:
@@ -227,46 +222,50 @@ def _failure_kind(detail):
     return "retry"
 
 
-def _failure_hint(detail):
+def _failure_hint(detail, context=None):
     """把状态码翻成用户能照着做的一句话；认不出的返回空串，不编原因。"""
     code, status = detail.get("server_code", ""), detail.get("http_status")
     kind = _failure_kind(detail)
     if kind == "full":
-        return "接收服务的存储已满，再试也不会成功。请用右键菜单“导出诊断包”，把文件发给维护者。"
+        return i18n_text(context, 'feedback.receiver_storage_full')
     if kind == "rejected":
-        return "这份反馈被接收服务拒收，现在重试多半仍会失败。请用右键菜单“导出诊断包”，把文件发给维护者；问题修复后可再回来重试。"
+        return i18n_text(context, 'feedback.receiver_rejected')
     if code in _WAIT_CODES or (status == 409 and not code):
-        return "上一次提交可能仍在处理，请等 1~2 分钟再点重试。"
+        return i18n_text(context, 'feedback.previous_submit_in_progress')
     if code == "daily_client_budget":
-        return "这台电脑今天的上传次数已用完，请明天再试；已保存的反馈不会丢。"
+        return i18n_text(context, 'feedback.daily_upload_limit')
     if code in ("receiver_busy", "daily_budget", "daily_byte_budget") or status == 429:
         wait = detail.get("retry_after_sec")
         if code == "receiver_busy" and wait:
-            return "接收服务当前较忙，请约 %d 秒后再试。" % wait
-        return "接收服务当前较忙或今日次数已满，请稍后再试。"
+            return i18n_text(context, 'feedback.receiver_busy_seconds', seconds=wait)
+        return i18n_text(context, 'feedback.receiver_busy_or_quota')
     if code == "upstream_timeout":
-        return "接收服务连接上游超时，请稍后重试；已保存的反馈不会丢。"
+        return i18n_text(context, 'feedback.upstream_timeout')
     if detail.get("network_reason") == "timeout":
-        return "连接接收服务超时，请检查网络后重试。"
+        return i18n_text(context, 'feedback.connection_timeout')
     if status is not None and status >= 500:
-        return "接收服务暂时不可用，请稍后重试。"
+        return i18n_text(context, 'feedback.receiver_unavailable')
     return ""
 
 
-# 失败后反馈窗保持隐藏；可重试时告诉用户怎么回来，不要让他自己猜。
-_REOPEN_TAIL = "可在右键菜单“反馈问题”里重新打开，继续重试。"
+def _reopen_tail(context=None):
+    """失败后反馈窗保持隐藏；可重试时告诉用户怎么回来。"""
+    return i18n_text(context, 'feedback.reopen_from_menu')
 
 
-# 记录页每个状态的说明文字，以及是否属于“还没落定”（待提交/上传中/待确认）。
-# 落定的（已收件）用淡色，没落定的用亮色加粗，一眼分得出哪几条还需要处理。
-_HISTORY_STATUS = {
-    "locally_verified": ("待提交", True),
-    "submitting": ("正在上传，稍后可重试", True),
-    "response_unknown": ("等待确认，可重试", True),
-    "receipt_persisted": ("已收件，本机资料待清理", False),
-    "cleanup_pending": ("已收件，等待本机清理", False),
-    # 已清理的记录不在记录页展示（history(include_cleaned=False)），所以这里没有 cleaned。
+# 记录页每个状态的说明键，以及是否属于“还没落定”（待提交/上传中/待确认）。
+_HISTORY_STATUS_KEYS = {
+    "locally_verified": ('feedback.state_pending', True),
+    "submitting": ('feedback.state_uploading_retry_later', True),
+    "response_unknown": ('feedback.state_waiting_confirmation', True),
+    "receipt_persisted": ('feedback.state_received_cleanup', False),
+    "cleanup_pending": ('feedback.state_received_waiting_cleanup', False),
 }
+
+
+def _history_status(status, context=None):
+    key, waiting = _HISTORY_STATUS_KEYS.get(status, ('feedback.history_local_record', False))
+    return i18n_text(context, key), waiting
 _HISTORY_STYLE = (
     "QLabel{font-size:12px;} QLabel#feedbackTitle{font-size:14px;font-weight:bold;}"
     "QLabel#feedbackEmpty{color:%s;padding:24px 0;}"
@@ -331,6 +330,38 @@ class _TitleDragDialog(GlassMixin, QDialog):
         self._drag_origin = None
         super().mouseReleaseEvent(event)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._glass_pending:
+            self._glass_pending = False
+            QTimer.singleShot(0, self._inject_glass)
+
+    def hideEvent(self, event):
+        self._drag_origin = None
+        self._close_glass()
+        self._hide_companions()
+        super().hideEvent(event)
+
+    def _hide_companions(self):
+        """子类收起自己带出来的窗口。记录窗没有同伴。"""
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._sync_glass_frame(force_mask=True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_glass_frame(force_mask=True)
+
+    def paintEvent(self, event):
+        self._glass_mask_flush()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            paint_popup_surface(self, painter)
+        finally:
+            painter.end()
+
 
 class FeedbackHistoryDialog(_TitleDragDialog):
     """Read-only feedback receipt history; never opens local archives."""
@@ -339,6 +370,7 @@ class FeedbackHistoryDialog(_TitleDragDialog):
 
     def __init__(self, outbox, parent=None):
         super().__init__(parent)
+        self.i18n = getattr(parent, "i18n", None)
         self._init_glass_state()
         self._drag_origin = None
         if isinstance(parent, GlassMixin):
@@ -350,13 +382,13 @@ class FeedbackHistoryDialog(_TitleDragDialog):
         self.setSizeGripEnabled(True)
         self.setStyleSheet(popup_stylesheet(_HISTORY_STYLE))
         self.outbox = outbox
-        self.setWindowTitle("反馈记录")
+        self.setWindowTitle(i18n_text(self, 'feedback.history_title'))
         self.setMinimumSize(340, 260)
         self.resize(400, 380)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
-        self.title = QLabel("反馈记录", self)
+        self.title = QLabel(i18n_text(self, 'feedback.history_title'), self)
         self.title.setObjectName("feedbackTitle")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -365,8 +397,8 @@ class FeedbackHistoryDialog(_TitleDragDialog):
         title_row.setSpacing(0)
         self.close_button = MainCloseButton(self)
         self.close_button.setFixedSize(20, 20)
-        self.close_button.setAccessibleName("关闭反馈记录窗口")
-        self.close_button.setToolTip("关闭反馈记录")
+        self.close_button.setAccessibleName(i18n_text(self, 'feedback.history_close_window'))
+        self.close_button.setToolTip(i18n_text(self, 'feedback.history_close'))
         self.close_button.setAutoDefault(False)
         self.close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.close_button.clicked.connect(self.close)
@@ -410,34 +442,6 @@ class FeedbackHistoryDialog(_TitleDragDialog):
         self.raise_()
         self.activateWindow()
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        if self._glass_pending:
-            self._glass_pending = False
-            QTimer.singleShot(0, self._inject_glass)
-
-    def hideEvent(self, event):
-        self._drag_origin = None
-        self._close_glass()
-        super().hideEvent(event)
-
-    def moveEvent(self, event):
-        super().moveEvent(event)
-        self._sync_glass_frame(force_mask=True)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._sync_glass_frame(force_mask=True)
-
-    def paintEvent(self, event):
-        self._glass_mask_flush()
-        painter = QPainter(self)
-        try:
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            paint_popup_surface(self, painter)
-        finally:
-            painter.end()
-
     def refresh(self):
         while self.rows.count():
             item = self.rows.takeAt(0)
@@ -448,10 +452,10 @@ class FeedbackHistoryDialog(_TitleDragDialog):
             rows = self.outbox.history(include_cleaned=False)
         except Exception as exc:
             log_swallow("sf_feedback_ui.FeedbackHistoryDialog.refresh", exc)
-            self._add_empty_note("本机反馈记录暂时不可用。")
+            self._add_empty_note(i18n_text(self, 'feedback.history_unavailable'))
             return
         if not rows:
-            self._add_empty_note("还没有反馈记录。")
+            self._add_empty_note(i18n_text(self, 'feedback.history_empty'))
             return
         for row in rows:
             box = QWidget(self)
@@ -460,16 +464,16 @@ class FeedbackHistoryDialog(_TitleDragDialog):
             line = QHBoxLayout(box)
             line.setContentsMargins(12, 10, 12, 10)
             line.setSpacing(10)
-            status, waiting = _HISTORY_STATUS.get(row["status"], ("本机记录", False))
-            label = QLabel(_history_row_text(row["case_id"] or "本机反馈", row["received_at"] or row["updated_at"],
+            status, waiting = _history_status(row["status"], self)
+            label = QLabel(_history_row_text(row["case_id"] or i18n_text(self, 'feedback.history_local_feedback'), row["received_at"] or row["updated_at"],
                                              row["app_version"], status, waiting), box)
             label.setTextFormat(Qt.TextFormat.RichText)
             label.setWordWrap(True)
             line.addWidget(label, 1)
             if row["status"] == "receipt_persisted":
                 clean = QToolButton(box)
-                clean.setText("清理")
-                clean.setToolTip("清理本机诊断资料，清理后这条记录不再显示；不会删除已收件的远端反馈。")
+                clean.setText(i18n_text(self, 'feedback.cleanup'))
+                clean.setToolTip(i18n_text(self, 'feedback.cleanup_hint'))
                 # 用户 2026-10-27 要求：点“清理”就直接清理，不再二次确认。
                 clean.clicked.connect(lambda _=False, ident=row["outbox_id"]: self._cleanup(ident))
                 line.addWidget(clean)
@@ -499,6 +503,10 @@ class FeedbackDialog(_TitleDragDialog):
     def __init__(self, parent=None, *, snapshot, storage_dir, endpoint, sender=None, capture_again=None,
                  diagnostic_capture=None):
         super().__init__(parent)
+        parent_i18n = getattr(parent, "i18n", None)
+        # 失败提示只能用这份已经建好的上下文。错误处理里再读语言 JSON，
+        # 会在 json.loads 本身失败时把提示路径再次炸掉。
+        self.i18n = parent_i18n if parent_i18n is not None else source_context()
         self._init_glass_state()
         self._drag_origin = None
         if isinstance(parent, GlassMixin):
@@ -544,13 +552,13 @@ class FeedbackDialog(_TitleDragDialog):
         self.validation_error = ""
         self._feedback_status_dialog = None
         self._history_dialog: FeedbackHistoryDialog | None = None
-        self.setWindowTitle("反馈问题")
+        self.setWindowTitle(i18n_text(self, 'menu.feedback'))
         self.setMinimumSize(*_MIN_SIZE)
         self.resize(*_DEFAULT_SIZE)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
-        self.title = QLabel("反馈问题", self)
+        self.title = QLabel(i18n_text(self, 'menu.feedback'), self)
         self.title.setObjectName("feedbackTitle")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -560,10 +568,10 @@ class FeedbackDialog(_TitleDragDialog):
         # 就能用同一份数字算出来，标题居中的等式不依赖 Qt 对占位项补不补间隙的隐含行为。
         title_row.setSpacing(0)
         self.history_button = QToolButton(self)
-        self.history_button.setText("记录")
-        self.history_button.setAccessibleName("查看反馈记录")
-        self.history_button.setToolTip("查看反馈记录")
-        self.history_button.setFixedWidth(self.history_button.sizeHint().width())
+        self.history_button.setText(i18n_text(self, 'feedback.history_record'))
+        self.history_button.setAccessibleName(i18n_text(self, 'feedback.history_open'))
+        self.history_button.setToolTip(i18n_text(self, 'feedback.history_open'))
+        self.history_button.setMinimumWidth(self.history_button.sizeHint().width() + 8)
         # 样式表给按钮加了内边距，不钉高度的话标题行会被撑高、输入框随之缩小；
         # 输入框尺寸是用户 2026-10-22 明确要求的（见 _DEFAULT_SIZE），不能被顺带改掉。
         self.history_button.setFixedHeight(_TITLE_BUTTON_H)
@@ -574,8 +582,8 @@ class FeedbackDialog(_TitleDragDialog):
         # 窗已经用它两年，这里不再画第四种关闭键。
         self.close_button = MainCloseButton(self)
         self.close_button.setFixedSize(20, 20)
-        self.close_button.setAccessibleName("关闭反馈窗口")
-        self.close_button.setToolTip("关闭窗口不会取消正在进行的上传。")
+        self.close_button.setAccessibleName(i18n_text(self, 'feedback.close_window'))
+        self.close_button.setToolTip(i18n_text(self, 'feedback.close_keeps_upload'))
         # 焦点绝不能落到这枚 ✕（同目标价面板 S2 的口径）：它是 QPushButton，一旦
         # Tab 到它，用户在写反馈时敲空格/回车就直接把窗口关掉。键盘退出走 Esc
         # （QDialog 自带 reject → closeEvent → 隐藏），不需要它参与焦点链。
@@ -583,14 +591,15 @@ class FeedbackDialog(_TitleDragDialog):
         self.close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.close_button.clicked.connect(self.close)
         # 用户 2026-10-27：「记录」挪到左上角，✕ 留在右上角，标题仍按整窗中线居中。
-        # 两侧控件不等宽（记录 55 vs ✕ 20），所以标题右侧要补一段
-        # （记录宽 - ✕宽），左右占位才真的相等；不补的话标题只是"在两枚按钮之间"，
-        # 不在窗口的中线上。用 addSpacing 而不是占位控件：那一格里没有任何控件，
-        # 就不存在被画成一块实心底的机会。
+        # 两侧控件不等宽，标题右侧要补（记录实际占位 - ✕宽），左右才相等。
+        # 不能用显示前的 width()：那时还是控件默认宽度，布局后会收到最小宽度，
+        # 空白多算一截，标题中心就会偏左。用 addSpacing 而不是占位控件，
+        # 这一格里没有控件，不会被画成实心底。
+        history_w = max(self.history_button.minimumWidth(), self.history_button.sizeHint().width())
         title_row.addWidget(self.history_button)
         title_row.addSpacing(_TITLE_ROW_GAP)
         title_row.addWidget(self.title, 1)
-        title_row.addSpacing(_TITLE_ROW_GAP + self.history_button.width() - self.close_button.width())
+        title_row.addSpacing(_TITLE_ROW_GAP + history_w - self.close_button.width())
         title_row.addWidget(self.close_button)
         layout.addLayout(title_row)
         self.description = QPlainTextEdit(self)
@@ -601,22 +610,22 @@ class FeedbackDialog(_TitleDragDialog):
             text_option.setAlignment(Qt.AlignmentFlag.AlignLeft)
             document.setDefaultTextOption(text_option)
         self.description.setTabChangesFocus(True)
-        self.description.setAccessibleName("问题描述（可选）")
-        self.description.setPlaceholderText("告诉我们你遇到的问题或建议，这些信息将用于改进我们的产品。")
+        self.description.setAccessibleName(i18n_text(self, 'feedback.description_optional'))
+        self.description.setPlaceholderText(i18n_text(self, 'feedback.description_hint'))
         layout.addWidget(self.description, 1)
         # 描述框下的提示行：字数接近或超过上限时才出现；有待处理反馈占着窗口时给出“新建反馈”。
         # 两者平时都隐藏，整行不占位。
         notes = QHBoxLayout()
         notes.setContentsMargins(0, 0, 0, 0)
         self.new_button = QToolButton(self)
-        self.new_button.setText("新建反馈")
-        self.new_button.setToolTip("放下当前这条待处理反馈，另写一条新的；原反馈仍保留在本机，下次打开会再出现。")
+        self.new_button.setText(i18n_text(self, 'feedback.new'))
+        self.new_button.setToolTip(i18n_text(self, 'feedback.new_hint'))
         self.new_button.clicked.connect(self._start_new)
         self.new_button.hide()
         notes.addWidget(self.new_button)
         notes.addStretch()
         self.counter = QLabel(self)
-        self.counter.setAccessibleName("字数提示")
+        self.counter.setAccessibleName(i18n_text(self, 'feedback.character_count'))
         self.counter.hide()
         notes.addWidget(self.counter)
         layout.addLayout(notes)
@@ -626,12 +635,12 @@ class FeedbackDialog(_TitleDragDialog):
         self.preview = QPlainTextEdit(self)
         self.preview.setTabChangesFocus(True)
         self.preview.setReadOnly(True)
-        self.preview.setAccessibleName("实际上传内容预览")
+        self.preview.setAccessibleName(i18n_text(self, 'feedback.upload_preview'))
         self.preview.hide()
-        self.consent = QCheckBox("我已核对上传内容，同意发送诊断信息和填写的描述", self)
+        self.consent = QCheckBox(i18n_text(self, 'feedback.consent_checkbox'), self)
         self.consent.hide()
         self.history = QComboBox(self)
-        self.history.setAccessibleName("本机待处理反馈")
+        self.history.setAccessibleName(i18n_text(self, 'feedback.pending_local'))
         self.history.hide()
         self.status = QLabel(self)
         self.status.setWordWrap(True)
@@ -641,9 +650,10 @@ class FeedbackDialog(_TitleDragDialog):
         buttons = QHBoxLayout()
         # 底部只剩「上传反馈」：关闭入口已挪到右上角那枚与主窗一致的 ✕（见标题行）。
         buttons.addStretch()
-        self.upload_button = QPushButton("上传反馈", self)
-        self.upload_button.setFixedWidth(max(100, self.upload_button.fontMetrics().horizontalAdvance("核对并重试") + 32))
-        self.upload_button.setToolTip(_upload_hint(self.payload_version))
+        self.upload_button = QPushButton(i18n_text(self, 'feedback.upload'), self)
+        self.upload_button.setMinimumWidth(max(100, self.upload_button.fontMetrics().horizontalAdvance(self.upload_button.text()) + 36,
+                                               self.upload_button.fontMetrics().horizontalAdvance(i18n_text(self, 'feedback.review_and_retry')) + 36))
+        self.upload_button.setToolTip(_upload_hint(self.payload_version, self))
         self.upload_button.setObjectName("ok")
         self.upload_button.setDefault(True)
         self.upload_button.clicked.connect(self._upload)
@@ -652,6 +662,15 @@ class FeedbackDialog(_TitleDragDialog):
         # （以前它是贴右的，因为左边还有一枚「关闭」）。
         buttons.addStretch()
         layout.addLayout(buttons)
+        # 样式表把标题加粗，普通 fontMetrics 会少算几个像素，最后一个字母会被叉号盖住。
+        title_px = int(self.title.fontMetrics().horizontalAdvance(self.title.text()) * 1.25) + 24
+        self.title.setMinimumWidth(title_px)
+        title_w = title_px + self.history_button.sizeHint().width() + self.close_button.width() + 180
+        hint_w = self.description.fontMetrics().horizontalAdvance(self.description.placeholderText() or "") + 72
+        needed = max(self.minimumWidth(), title_w, hint_w, self.upload_button.width() + 80)
+        self.setMinimumWidth(needed)
+        if self.width() < needed:
+            self.resize(needed, self.height())
         self.description.textChanged.connect(self._draft_changed)
         self.history.currentIndexChanged.connect(self._select_pending)
         self.poll = QTimer(self)
@@ -675,7 +694,7 @@ class FeedbackDialog(_TitleDragDialog):
                 if moved or failed:
                     log_line("feedback scratch sweep: moved=%d failed=%d" % (moved, failed),
                              "WARNING" if failed else "INFO")
-            self.history.addItem("新建反馈", None)
+            self.history.addItem(i18n_text(self, 'feedback.new'), None)
             pending_index = 0
             for row in self.outbox.pending():
                 if row["status"] in ("locally_verified", "response_unknown", "receipt_persisted"):
@@ -692,7 +711,7 @@ class FeedbackDialog(_TitleDragDialog):
             log_line("feedback outbox open: phase=outbox_open category=%s isolated=0" %
                      _outbox_open_category(exc), "WARNING")
             self.last_error = "configuration_or_storage_unavailable"
-            self.status.setText("反馈服务或本地存储尚未就绪，暂不能上传。原有“导出诊断包”仍可使用。")
+            self.status.setText(i18n_text(self, 'feedback.service_not_ready'))
         self._update_enabled()
         self.description.setFocus()
         prepare_popup_surface(self)
@@ -726,36 +745,10 @@ class FeedbackDialog(_TitleDragDialog):
         self.raise_()
         self.activateWindow()
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        if self._glass_pending:
-            self._glass_pending = False
-            QTimer.singleShot(0, self._inject_glass)
-
-    def hideEvent(self, event):
-        self._drag_origin = None
-        self._close_glass()
+    def _hide_companions(self):
         # 记录窗是独立顶层窗，Qt 隐藏父窗时不会带着它走；上传时反馈窗会 hide()，
         # 记录窗于是留在屏幕上。所有“反馈窗消失”的路径都经过这里，统一收起。
         self._close_history()
-        super().hideEvent(event)
-
-    def moveEvent(self, event):
-        super().moveEvent(event)
-        self._sync_glass_frame(force_mask=True)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._sync_glass_frame(force_mask=True)
-
-    def paintEvent(self, event):
-        self._glass_mask_flush()
-        painter = QPainter(self)
-        try:
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            paint_popup_surface(self, painter)
-        finally:
-            painter.end()
 
     def _close_history(self):
         dialog = self._history_dialog
@@ -801,8 +794,8 @@ class FeedbackDialog(_TitleDragDialog):
         except Exception:
             self.preview_files = None
             self.preview_valid = False
-            self.validation_error = "无法完成脱敏或描述超过 4000 字，暂不能上传。"
-            self.preview.setPlainText("无法完成脱敏或描述超过 4000 字，禁止上传。")
+            self.validation_error = i18n_text(self, 'feedback.redaction_or_length_blocked')
+            self.preview.setPlainText(i18n_text(self, 'feedback.redaction_or_length_forbidden'))
         if self.stage == "draft" and self.last_error not in _BLOCKING_ERRORS:
             if self.validation_error:
                 self.status.setText(self.validation_error)
@@ -819,7 +812,7 @@ class FeedbackDialog(_TitleDragDialog):
             self.counter.hide()
             return
         over = length - MAX_DESCRIPTION
-        self.counter.setText("已超出 %d 字，请删减后再上传" % over if over > 0
+        self.counter.setText(i18n_text(self, 'feedback.over_character_limit', count=over) if over > 0
                              else "%d / %d" % (length, MAX_DESCRIPTION))
         self.counter.setStyleSheet("color:%s;font-size:11px;" % (FG_BRIGHT_HEX if over > 0 else FG_HINT_HEX))
         self.counter.show()
@@ -848,24 +841,26 @@ class FeedbackDialog(_TitleDragDialog):
         # 不能上传的原因（服务或存储没就绪等）必须让人看得见，不能只放进悬停提示。
         self.status.setVisible(bool(self.last_error in _BLOCKING_ERRORS and self.status.text()))
         if self.last_error == "local_package_invalid" and self.outbox is not None and self.current_id is not None:
-            self.upload_button.setText("新建反馈")
-            self.upload_button.setToolTip("保留原反馈资料，开始新的反馈；不会立即上传。")
+            self.upload_button.setText(i18n_text(self, 'feedback.new'))
+            self.upload_button.setToolTip(i18n_text(self, 'feedback.keep_and_start_new'))
             self.upload_button.setEnabled(not busy)
             return
         reason = self.validation_error or (self.status.text() if self.last_error in _BLOCKING_ERRORS else "")
         self.description.setToolTip(self.validation_error)
-        self.upload_button.setToolTip(reason or _upload_hint(self.payload_version))
+        self.upload_button.setToolTip(reason or _upload_hint(self.payload_version, self))
         valid = self.preview_valid and self.preview_files is not None and len(self.description.toPlainText()) <= MAX_DESCRIPTION
         self.upload_button.setEnabled(bool(self.outbox is not None and self.last_error not in _BLOCKING_ERRORS
                                            and valid and not busy
                                            and self.stage != "received"))
 
-    def _show_feedback_status(self, title, text, detail="", buttons=("好",)):
+    def _show_feedback_status(self, title, text, detail="", buttons=None):
         """Show feedback results in the same native status popup family as updates.
 
         buttons=() 表示纯进度提示（上传进行中）：不显示任何按钮，由结果提示替换它。
         """
         import sf_system_alert
+        if buttons is None:
+            buttons = (i18n_text(self, 'common.ok'),)
 
         previous = self._feedback_status_dialog
         self._feedback_status_dialog = None
@@ -914,8 +909,8 @@ class FeedbackDialog(_TitleDragDialog):
                 self.preview_valid = False
                 self.preview_files = None
                 self.description.clear()
-                self.preview.setPlainText("待处理包或回执不符合当前上传协议，禁止提交。")
-                self.status.setText("本地待处理反馈损坏或格式不符合要求，禁止提交。请保留诊断包联系维护者。")
+                self.preview.setPlainText(i18n_text(self, 'feedback.package_protocol_rejected'))
+                self.status.setText(i18n_text(self, 'feedback.package_damaged'))
         else:
             self.full_capture = None
             self.payload_version = _new_payload_version(self.diagnostic_capture)
@@ -924,7 +919,7 @@ class FeedbackDialog(_TitleDragDialog):
                     self.draft_snapshot = self.capture_again()
                 except Exception:
                     self.last_error = "capture_failed"
-                    self.status.setText("重新采集失败，未上传。请保留本地诊断包。")
+                    self.status.setText(i18n_text(self, 'feedback.recollect_failed'))
             self.stage = "draft"
             self.snapshot = json.loads(json.dumps(self.draft_snapshot))
             self.description.clear()
@@ -934,8 +929,8 @@ class FeedbackDialog(_TitleDragDialog):
         self.description.setReadOnly(bool(self.current_id))
         self.consent.setEnabled(False)
         self.consent.setChecked(False)
-        self.upload_button.setText("已上传" if self.stage == "received" else
-                                   "重试上传" if self.stage == "pending" else "上传反馈")
+        self.upload_button.setText(i18n_text(self, 'feedback.uploaded') if self.stage == "received" else
+                                   i18n_text(self, 'feedback.retry_upload') if self.stage == "pending" else i18n_text(self, 'feedback.upload'))
         self._update_enabled()
 
     def _apply_pending(self, row, packet):
@@ -949,17 +944,17 @@ class FeedbackDialog(_TitleDragDialog):
         self.validation_error = ""
         self._render_preview()
         self.stage = "received" if row["status"] == "receipt_persisted" else "pending"
-        self.upload_button.setText("已上传" if self.stage == "received" else "重试上传")
-        self.status.setText("GitHub 已收件：" + row["receipt"]["case_id"] if self.stage == "received"
-                            else "上次提交尚未确认收件；重试将使用同一反馈包，不会重新采集。")
+        self.upload_button.setText(i18n_text(self, 'feedback.uploaded') if self.stage == "received" else i18n_text(self, 'feedback.retry_upload'))
+        self.status.setText(i18n_text(self, 'feedback.github_received_prefix') + row["receipt"]["case_id"] if self.stage == "received"
+                            else i18n_text(self, 'feedback.retry_same_package'))
 
     def _restore_full_pending(self, row):
         self.stage = "restoring"
         self.history.setEnabled(False)
         self.description.setReadOnly(True)
         self.upload_button.setEnabled(False)
-        self.upload_button.setText("读取中")
-        self.status.setText("正在读取并校验上次未完成的完整反馈…")
+        self.upload_button.setText(i18n_text(self, 'feedback.reading'))
+        self.status.setText(i18n_text(self, 'feedback.reading_previous'))
         expected = self.current_id
         def restore():
             try:
@@ -990,7 +985,7 @@ class FeedbackDialog(_TitleDragDialog):
         timing = _UploadTiming(resumed=self.current_id is not None)
         try:
             if self.preview_files is None:
-                raise FeedbackProtocolError("没有已确认的上传预览")
+                raise FeedbackProtocolError(i18n_text(self, 'feedback.no_confirmed_preview'))
             files = dict(self.preview_files)
             snapshot = json.loads(files["state.json"])
             if self.current_id is None and self.diagnostic_capture is not None and self.full_capture is None:
@@ -1017,9 +1012,9 @@ class FeedbackDialog(_TitleDragDialog):
         self.history.setEnabled(False)
         self.consent.setEnabled(False)
         self.upload_button.setEnabled(False)
-        self.status.setText("正在生成并校验反馈包…")
-        self.upload_button.setText("上传中…")
-        self._show_feedback_status("反馈上传中", "正在上传反馈，请稍候。", buttons=())
+        self.status.setText(i18n_text(self, 'feedback.building_package'))
+        self.upload_button.setText(i18n_text(self, 'feedback.uploading_short'))
+        self._show_feedback_status(i18n_text(self, 'feedback.uploading_title'), i18n_text(self, 'feedback.uploading_wait'), buttons=())
         self.stage = "submitting"
         pending_id = self.current_id
         self.draft_key = self.draft_key or uuid.uuid4().hex
@@ -1146,7 +1141,7 @@ class FeedbackDialog(_TitleDragDialog):
                     index = self.history.count() - 1
                 self.history.setCurrentIndex(index)
                 self.history.blockSignals(False)
-                self.status.setText("正在上传；未收到校验回执前，不代表 GitHub 已收件。")
+                self.status.setText(i18n_text(self, 'feedback.upload_not_confirmed'))
             elif kind == "timing":
                 self.last_upload_timing = dict(value)
                 # 失败那一行级别用 WARNING，和同一次失败的 “feedback failure” 行放在一起好对照。
@@ -1154,12 +1149,12 @@ class FeedbackDialog(_TitleDragDialog):
                          "INFO" if value.get("outcome") == "received" else "WARNING")
             elif kind == "received":
                 self.stage = "received"
-                self.upload_button.setText("已上传")
-                self.status.setText("GitHub 已收件：%s\n下载和分析在维护者电脑进行，不代表已分析或已修复。" % value["case_id"])
+                self.upload_button.setText(i18n_text(self, 'feedback.uploaded'))
+                self.status.setText(i18n_text(self, 'feedback.github_received_detail', receipt=value['case_id']))
                 self._show_feedback_status(
-                    "反馈已上传",
-                    "反馈已成功提交。",
-                    "反馈编号：%s" % value["case_id"],
+                    i18n_text(self, 'feedback.uploaded_title'),
+                    i18n_text(self, 'feedback.submitted'),
+                    i18n_text(self, 'feedback.reference', reference=value['case_id']),
                 )
             else:
                 if value["phase"] == "capture" and self.current_id is None:
@@ -1180,23 +1175,23 @@ class FeedbackDialog(_TitleDragDialog):
                 log_line("feedback failure: phase=%s category=%s queued=%s %s" % (
                     self.last_failure_phase, self.last_error, self.current_id is not None,
                     " ".join("%s=%s" % item for item in sorted(self.last_failure_detail.items()))), "WARNING")
-                hint = _failure_hint(self.last_failure_detail)
+                hint = _failure_hint(self.last_failure_detail, self)
                 retryable = _failure_kind(self.last_failure_detail) == "retry"
                 self.status.setText(
-                    "上传未完成或结果未知。反馈已进入本机待提交队列；重试使用原反馈编号。"
+                    i18n_text(self, 'feedback.upload_unknown_queued')
                     if self.current_id else
-                    "保存结果未知。草稿仍在当前窗口，退出可能丢失；重试会先核对原记录。"
+                    i18n_text(self, 'feedback.save_unknown')
                     if self.stage == "uncertain" else
-                    "反馈包尚未保存。草稿仅保留在当前窗口，退出程序会丢失；请重试。")
+                    i18n_text(self, 'feedback.package_not_saved'))
                 self._show_feedback_status(
-                    "反馈上传未完成",
-                    "反馈未能完成上传，请稍后重试。",
-                    ("反馈已保存到本机，重试会使用原反馈编号。" if self.current_id else
-                     "保存结果暂无法确认，重试会先核对原记录。" if self.storage_uncertain else
-                     "当前草稿尚未保存。") + ("\n" + hint if hint else "")
-                    + ("\n" + _REOPEN_TAIL if retryable else ""),
+                    i18n_text(self, 'feedback.upload_incomplete_title'),
+                    i18n_text(self, 'feedback.upload_incomplete'),
+                    (i18n_text(self, 'feedback.saved_locally') if self.current_id else
+                     i18n_text(self, 'feedback.save_unconfirmed') if self.storage_uncertain else
+                     i18n_text(self, 'feedback.draft_not_saved')) + ("\n" + hint if hint else "")
+                    + ("\n" + _reopen_tail(self) if retryable else ""),
                 )
-                self.upload_button.setText("核对并重试" if self.stage == "uncertain" else "重试上传")
+                self.upload_button.setText(i18n_text(self, 'feedback.review_and_retry') if self.stage == "uncertain" else i18n_text(self, 'feedback.retry_upload'))
         if finished:
             self.worker = None
             self.poll.stop()
@@ -1212,9 +1207,9 @@ class FeedbackDialog(_TitleDragDialog):
         self.failure_count += 1
         self.preview_valid = False
         self.preview_files = None
-        self.status.setText("完整反馈读取失败，未上传。请保留本地反馈资料联系维护者。")
-        self._show_feedback_status("反馈资料读取失败", "未能读取上次反馈，未上传。",
-                                   "本机资料仍然保留，请联系维护者排查。")
+        self.status.setText(i18n_text(self, 'feedback.read_full_failed'))
+        self._show_feedback_status(i18n_text(self, 'feedback.read_failed_title'), i18n_text(self, 'feedback.read_previous_failed'),
+                                   i18n_text(self, 'feedback.local_material_kept'))
         logging.getLogger(__name__).warning("feedback restore failed: category=%s", category)
         log_line("feedback restore failed: category=%s" % category, "WARNING")
 
