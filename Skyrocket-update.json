@@ -7,33 +7,33 @@
   "published_at": "2026-12-18T19:44:32Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.\n2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.\n3. The download page lists these sixteen interface languages. The page itself stays in Chinese.",
-  "notes_by_locale": {
-    "en-US": "1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.\n2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.\n3. The download page lists these sixteen interface languages. The page itself stays in Chinese.",
-    "en-GB": "1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.\n2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.\n3. The download page lists these sixteen interface languages. The page itself stays in Chinese.",
-    "zh-Hans": "1. 安装后的菜单、按钮和提示会跟着 Mac 的语言显示，目前有中文、英语等 16 种。\n2. 系统语言不在这 16 种里时，界面改用英语。股价和涨跌幅仍用小数点，不会改成逗号。\n3. 下载页列出了这 16 种界面语言，页面本身仍是中文。",
-    "zh-Hant": "1. 安裝後的選單、按鈕和提示會跟著 Mac 的語言顯示，目前有中文、英語等 16 種。\n2. 系統語言不在這 16 種裡時，介面改用英語。股價和漲跌幅仍用小數點，不會改成逗號。\n3. 下載頁列出了這 16 種介面語言，頁面本身仍是中文。",
-    "ja": "1. インストール後、メニュー、ボタン、案内は Mac の言語に合わせて表示されます。中国語と英語を含む 16 言語に対応しています。\n2. Mac の言語がこの 16 言語にない場合、画面は英語になります。株価と騰落率は小数点のままで、カンマにはしません。\n3. ダウンロードページには、この 16 の画面言語を載せています。ページ自体は中国語のままです。",
-    "ko": "1. 설치 후 메뉴, 버튼, 안내 문구는 Mac 언어를 따릅니다. 중국어와 영어를 포함해 16개 언어를 지원합니다.\n2. Mac 언어가 이 16개에 없으면 화면은 영어로 나옵니다. 주가와 등락률은 그대로 소수점을 쓰며 쉼표로 바꾸지 않습니다.\n3. 다운로드 페이지에 이 16개 화면 언어를 적어 두었습니다. 페이지 자체는 중국어입니다.",
-    "es": "1. Tras instalarlo, los menús, botones y avisos siguen el idioma del Mac. Hay 16 idiomas, incluidos el chino y el inglés.\n2. Si el idioma del Mac no está entre esos 16, la ventana usa inglés. Los precios y los porcentajes siguen usando punto decimal, no coma.\n3. La página de descarga enumera estos 16 idiomas de la interfaz. La página sigue en chino.",
-    "pt-BR": "1. Depois da instalação, menus, botões e avisos seguem o idioma do Mac. Há 16 idiomas, incluindo chinês e inglês.\n2. Se o idioma do Mac não estiver entre esses 16, a janela usa inglês. Preços e variações continuam com ponto decimal, não vírgula.\n3. A página de download lista esses 16 idiomas da interface. A página em si continua em chinês.",
-    "pt-PT": "1. Depois da instalação, menus, botões e avisos seguem o idioma do Mac. Há 16 idiomas, incluindo chinês e inglês.\n2. Se o idioma do Mac não estiver entre esses 16, a janela usa inglês. Os preços e as variações continuam com ponto decimal, não vírgula.\n3. A página de transferência lista estes 16 idiomas da interface. A página em si continua em chinês.",
-    "fr": "1. Après l’installation, les menus, boutons et messages suivent la langue du Mac. Seize langues sont prévues, dont le chinois et l’anglais.\n2. Si la langue du Mac n’est pas parmi ces seize, la fenêtre passe en anglais. Les cours et les variations gardent le point décimal, pas la virgule.\n3. La page de téléchargement indique ces seize langues d’interface. La page elle-même reste en chinois.",
-    "de": "1. Nach der Installation folgen Menüs, Schaltflächen und Hinweise der Sprache des Mac. Sechzehn Sprachen sind dabei, darunter Chinesisch und Englisch.\n2. Ist die Mac-Sprache nicht darunter, nutzt das Fenster Englisch. Kurse und Veränderungen bleiben mit Dezimalpunkt, nicht mit Komma.\n3. Die Download-Seite nennt diese sechzehn Oberflächensprachen. Die Seite selbst bleibt auf Chinesisch.",
-    "it": "1. Dopo l’installazione, menu, pulsanti e avvisi seguono la lingua del Mac. Ci sono 16 lingue, tra cui cinese e inglese.\n2. Se la lingua del Mac non è tra queste 16, la finestra usa l’inglese. Prezzi e variazioni restano con il punto decimale, non con la virgola.\n3. La pagina di download elenca queste 16 lingue dell’interfaccia. La pagina resta in cinese.",
-    "ru": "1. После установки меню, кнопки и подсказки следуют языку Mac. Доступны 16 языков, включая китайский и английский.\n2. Если язык Mac не входит в эти 16, окно переключается на английский. Цены и изменения по-прежнему с точкой, а не с запятой.\n3. На странице загрузки перечислены эти 16 языков интерфейса. Сама страница остаётся на китайском.",
-    "tr": "1. Kurulumdan sonra menüler, düğmeler ve uyarılar Mac’in dilini izler. Çince ve İngilizce dahil 16 dil vardır.\n2. Mac’in dili bu 16 dil arasında değilse pencere İngilizce olur. Fiyatlar ve değişimler virgül değil, ondalık nokta kullanmaya devam eder.\n3. İndirme sayfası bu 16 arayüz dilini listeler. Sayfanın kendisi Çince kalır.",
-    "id": "1. Setelah dipasang, menu, tombol, dan petunjuk mengikuti bahasa Mac. Ada 16 bahasa, termasuk Tionghoa dan Inggris.\n2. Jika bahasa Mac tidak termasuk 16 bahasa itu, jendela memakai bahasa Inggris. Harga dan perubahan tetap memakai titik desimal, bukan koma.\n3. Halaman unduhan mencantumkan 16 bahasa antarmuka ini. Halaman itu sendiri tetap berbahasa Tionghoa.",
-    "vi": "1. Sau khi cài, menu, nút và lời nhắc theo ngôn ngữ của Mac. Có 16 ngôn ngữ, gồm tiếng Trung và tiếng Anh.\n2. Nếu ngôn ngữ của Mac không nằm trong 16 ngôn ngữ này, cửa sổ dùng tiếng Anh. Giá và mức thay đổi vẫn dùng dấu chấm thập phân, không đổi thành dấu phẩy.\n3. Trang tải xuống liệt kê 16 ngôn ngữ giao diện này. Bản thân trang vẫn là tiếng Trung."
-  },
-  "i18n_release": true,
   "archive": {
     "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.126-macos.zip",
     "size": 27851248,
     "sha256": "8f3134b92bb5c762db403c7123e5b1bd60a719782e0cc38802681b453ee5faab"
   },
+  "notes": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
+  "notes_by_locale": {
+    "en-US": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
+    "en-GB": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
+    "zh-Hans": "1. 安装后，菜单和提示会跟着 Mac 的语言显示，共 16 种。\n2. 其他系统语言改用英语。股价仍用小数点。\n3. 下载页列出这些语言，页面本身仍是中文。",
+    "zh-Hant": "1. 安裝後，選單和提示會跟著 Mac 的語言顯示，共 16 種。\n2. 其他系統語言改用英語。股價仍用小數點。\n3. 下載頁列出這些語言，頁面本身仍是中文。",
+    "ja": "1. インストール後、メニューと案内は Mac の言語に従います。16 言語に対応します。\n2. それ以外は英語です。株価は小数点のままです。\n3. ダウンロードページに言語を載せ、ページは中国語です。",
+    "ko": "1. 설치 후 메뉴와 안내는 Mac 언어를 따릅니다. 16개 언어를 지원합니다.\n2. 그 밖은 영어입니다. 주가는 소수점을 유지합니다.\n3. 다운로드 페이지에 언어를 적고, 페이지는 중국어입니다.",
+    "es": "1. Tras instalarlo, menús y avisos siguen el idioma del Mac. Hay 16 idiomas.\n2. Los demás idiomas usan inglés. Los precios siguen con punto decimal.\n3. La página de descarga los lista y sigue en chino.",
+    "pt-BR": "1. Depois de instalar, menus e avisos seguem o idioma do Mac. Há 16 idiomas.\n2. Os demais idiomas usam inglês. Os preços continuam com ponto decimal.\n3. A página de download os lista e continua em chinês.",
+    "pt-PT": "1. Depois de instalar, menus e avisos seguem o idioma do Mac. Há 16 idiomas.\n2. Os outros idiomas usam inglês. Os preços continuam com ponto decimal.\n3. A página de transferência lista-os e continua em chinês.",
+    "fr": "1. Après l’installation, menus et messages suivent la langue du Mac. Seize langues sont prévues.\n2. Les autres langues passent en anglais. Les cours gardent le point.\n3. La page de téléchargement les liste et reste en chinois.",
+    "de": "1. Nach der Installation folgen Menüs und Hinweise der Mac-Sprache. Sechzehn Sprachen sind dabei.\n2. Andere Sprachen nutzen Englisch. Kurse bleiben mit Dezimalpunkt.\n3. Die Download-Seite nennt sie und bleibt chinesisch.",
+    "it": "1. Dopo l’installazione, menu e avvisi seguono la lingua del Mac. Ci sono 16 lingue.\n2. Le altre lingue usano l’inglese. I prezzi restano con il punto.\n3. La pagina di download le elenca e resta in cinese.",
+    "ru": "1. После установки меню и подсказки следуют языку Mac. Доступны 16 языков.\n2. Остальные языки переключают окно на английский. Цены остаются с точкой.\n3. Страница загрузки перечисляет их и остаётся на китайском.",
+    "tr": "1. Kurulumdan sonra menüler ve uyarılar Mac’in dilini izler. 16 dil vardır.\n2. Diğer diller İngilizce kullanılır. Fiyatlar ondalık noktayla kalır.\n3. İndirme sayfası bunları listeler ve Çince kalır.",
+    "id": "1. Setelah dipasang, menu dan petunjuk mengikuti bahasa Mac. Ada 16 bahasa.\n2. Bahasa lain memakai bahasa Inggris. Harga tetap memakai titik desimal.\n3. Halaman unduhan mencantumkannya dan tetap berbahasa Tionghoa.",
+    "vi": "1. Sau khi cài, menu và lời nhắc theo ngôn ngữ của Mac. Có 16 ngôn ngữ.\n2. Ngôn ngữ khác sẽ dùng tiếng Anh. Giá vẫn dùng dấu chấm.\n3. Trang tải xuống liệt kê chúng và vẫn là tiếng Trung."
+  },
+  "i18n_release": true,
   "signature": {
     "algorithm": "ed25519",
-    "value": "cg1JINZUGIwrCjoOhMGA8eTaDNCRFZ72DCin3qRRlMSezOFEihTSZQSWvDGaS3yjXfwddOWUeA0jdNoEaRBoCA=="
+    "value": "5q0sndStW28AKMCuR11sTdw9GwGAFSyd+V8a0u87D5KZa7aEZ5iCdRRFDHPMNFSJD23pFdJtmEYD3oGcfd8XBQ=="
   }
 }
