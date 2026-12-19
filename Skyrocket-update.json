@@ -7,7 +7,26 @@
   "published_at": "2026-12-18T19:44:32Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. 安装后的菜单、按钮和提示会跟着 Mac 的语言显示，目前有中文、英语等 16 种。\n2. 系统语言不在这 16 种里时，界面改用英语。股价和涨跌幅仍用小数点，不会改成逗号。\n3. 下载页列出了这 16 种界面语言，页面本身仍是中文。",
+  "notes": "1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.\n2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.\n3. The download page lists these sixteen interface languages. The page itself stays in Chinese.",
+  "notes_by_locale": {
+    "en-US": "1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.\n2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.\n3. The download page lists these sixteen interface languages. The page itself stays in Chinese.",
+    "en-GB": "1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.\n2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.\n3. The download page lists these sixteen interface languages. The page itself stays in Chinese.",
+    "zh-Hans": "1. 安装后的菜单、按钮和提示会跟着 Mac 的语言显示，目前有中文、英语等 16 种。\n2. 系统语言不在这 16 种里时，界面改用英语。股价和涨跌幅仍用小数点，不会改成逗号。\n3. 下载页列出了这 16 种界面语言，页面本身仍是中文。",
+    "zh-Hant": "1. 安裝後的選單、按鈕和提示會跟著 Mac 的語言顯示，目前有中文、英語等 16 種。\n2. 系統語言不在這 16 種裡時，介面改用英語。股價和漲跌幅仍用小數點，不會改成逗號。\n3. 下載頁列出了這 16 種介面語言，頁面本身仍是中文。",
+    "ja": "1. インストール後、メニュー、ボタン、案内は Mac の言語に合わせて表示されます。中国語と英語を含む 16 言語に対応しています。\n2. Mac の言語がこの 16 言語にない場合、画面は英語になります。株価と騰落率は小数点のままで、カンマにはしません。\n3. ダウンロードページには、この 16 の画面言語を載せています。ページ自体は中国語のままです。",
+    "ko": "1. 설치 후 메뉴, 버튼, 안내 문구는 Mac 언어를 따릅니다. 중국어와 영어를 포함해 16개 언어를 지원합니다.\n2. Mac 언어가 이 16개에 없으면 화면은 영어로 나옵니다. 주가와 등락률은 그대로 소수점을 쓰며 쉼표로 바꾸지 않습니다.\n3. 다운로드 페이지에 이 16개 화면 언어를 적어 두었습니다. 페이지 자체는 중국어입니다.",
+    "es": "1. Tras instalarlo, los menús, botones y avisos siguen el idioma del Mac. Hay 16 idiomas, incluidos el chino y el inglés.\n2. Si el idioma del Mac no está entre esos 16, la ventana usa inglés. Los precios y los porcentajes siguen usando punto decimal, no coma.\n3. La página de descarga enumera estos 16 idiomas de la interfaz. La página sigue en chino.",
+    "pt-BR": "1. Depois da instalação, menus, botões e avisos seguem o idioma do Mac. Há 16 idiomas, incluindo chinês e inglês.\n2. Se o idioma do Mac não estiver entre esses 16, a janela usa inglês. Preços e variações continuam com ponto decimal, não vírgula.\n3. A página de download lista esses 16 idiomas da interface. A página em si continua em chinês.",
+    "pt-PT": "1. Depois da instalação, menus, botões e avisos seguem o idioma do Mac. Há 16 idiomas, incluindo chinês e inglês.\n2. Se o idioma do Mac não estiver entre esses 16, a janela usa inglês. Os preços e as variações continuam com ponto decimal, não vírgula.\n3. A página de transferência lista estes 16 idiomas da interface. A página em si continua em chinês.",
+    "fr": "1. Après l’installation, les menus, boutons et messages suivent la langue du Mac. Seize langues sont prévues, dont le chinois et l’anglais.\n2. Si la langue du Mac n’est pas parmi ces seize, la fenêtre passe en anglais. Les cours et les variations gardent le point décimal, pas la virgule.\n3. La page de téléchargement indique ces seize langues d’interface. La page elle-même reste en chinois.",
+    "de": "1. Nach der Installation folgen Menüs, Schaltflächen und Hinweise der Sprache des Mac. Sechzehn Sprachen sind dabei, darunter Chinesisch und Englisch.\n2. Ist die Mac-Sprache nicht darunter, nutzt das Fenster Englisch. Kurse und Veränderungen bleiben mit Dezimalpunkt, nicht mit Komma.\n3. Die Download-Seite nennt diese sechzehn Oberflächensprachen. Die Seite selbst bleibt auf Chinesisch.",
+    "it": "1. Dopo l’installazione, menu, pulsanti e avvisi seguono la lingua del Mac. Ci sono 16 lingue, tra cui cinese e inglese.\n2. Se la lingua del Mac non è tra queste 16, la finestra usa l’inglese. Prezzi e variazioni restano con il punto decimale, non con la virgola.\n3. La pagina di download elenca queste 16 lingue dell’interfaccia. La pagina resta in cinese.",
+    "ru": "1. После установки меню, кнопки и подсказки следуют языку Mac. Доступны 16 языков, включая китайский и английский.\n2. Если язык Mac не входит в эти 16, окно переключается на английский. Цены и изменения по-прежнему с точкой, а не с запятой.\n3. На странице загрузки перечислены эти 16 языков интерфейса. Сама страница остаётся на китайском.",
+    "tr": "1. Kurulumdan sonra menüler, düğmeler ve uyarılar Mac’in dilini izler. Çince ve İngilizce dahil 16 dil vardır.\n2. Mac’in dili bu 16 dil arasında değilse pencere İngilizce olur. Fiyatlar ve değişimler virgül değil, ondalık nokta kullanmaya devam eder.\n3. İndirme sayfası bu 16 arayüz dilini listeler. Sayfanın kendisi Çince kalır.",
+    "id": "1. Setelah dipasang, menu, tombol, dan petunjuk mengikuti bahasa Mac. Ada 16 bahasa, termasuk Tionghoa dan Inggris.\n2. Jika bahasa Mac tidak termasuk 16 bahasa itu, jendela memakai bahasa Inggris. Harga dan perubahan tetap memakai titik desimal, bukan koma.\n3. Halaman unduhan mencantumkan 16 bahasa antarmuka ini. Halaman itu sendiri tetap berbahasa Tionghoa.",
+    "vi": "1. Sau khi cài, menu, nút và lời nhắc theo ngôn ngữ của Mac. Có 16 ngôn ngữ, gồm tiếng Trung và tiếng Anh.\n2. Nếu ngôn ngữ của Mac không nằm trong 16 ngôn ngữ này, cửa sổ dùng tiếng Anh. Giá và mức thay đổi vẫn dùng dấu chấm thập phân, không đổi thành dấu phẩy.\n3. Trang tải xuống liệt kê 16 ngôn ngữ giao diện này. Bản thân trang vẫn là tiếng Trung."
+  },
+  "i18n_release": true,
   "archive": {
     "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.126-macos.zip",
     "size": 27851248,
@@ -15,6 +34,6 @@
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "X2AB7Lgg19qbF+/w6a40yDUE64bCklERaO+kVn/0t51R8sTgIthoEExXdTVPFWt+AaPoQ9qjRPG6TuFthUK6Cg=="
+    "value": "cg1JINZUGIwrCjoOhMGA8eTaDNCRFZ72DCin3qRRlMSezOFEihTSZQSWvDGaS3yjXfwddOWUeA0jdNoEaRBoCA=="
   }
 }
