@@ -114,6 +114,24 @@ test("the landing page offers real download actions for the deployed version", (
   assert.doesNotMatch(body, /href="#"|#started|__[A-Z_]+__/, "不许留空链接、演示用锚点或未替换的占位符");
 });
 
+test("the first-open answer requires a source check and a checksum before any system prompt", () => {
+  const body = page("1.4.104", 27_472_418);
+  const faq = body.slice(body.indexOf('id="faq"'), body.indexOf('id="device-dialog"'));
+  assert.match(faq, /没有苹果官方的安装许可/);
+  assert.match(faq, /不是从本页或备用下载页下载的，不要打开/);
+  assert.match(faq, /点屏幕左上角的苹果图标，点「系统设置」，再点「隐私与安全性」，拉到最下面点「仍要打开」/);
+  const openAnyway = faq.indexOf("仍要打开");
+  const sourceCheck = faq.indexOf("不是从本页或备用下载页下载的");
+  assert.ok(sourceCheck >= 0 && openAnyway > sourceCheck, "先确认来源，再告诉人点「仍要打开」");
+  assert.doesNotMatch(faq, /<ol>/);
+  assert.doesNotMatch(faq, /不是出错|一般不用管|一般用不到/);
+  assert.doesNotMatch(faq, /Apple Developer ID|Gatekeeper|SHA-256/);
+  assert.match(faq, /压缩包/);
+  assert.match(faq, /核对文件/);
+  assert.match(faq, /对不上，不要装/);
+  assert.match(body, /16 种语言，装上就能用/, "这次只改安全说法，语言区保持原样");
+});
+
 test("the landing page states its supported market coverage after the feature list", () => {
   const body = page("1.4.104", 27_472_418);
   const coverageStart = body.indexOf("</ul><section class=\"market-coverage\"");

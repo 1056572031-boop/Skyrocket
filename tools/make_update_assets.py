@@ -3,7 +3,8 @@
 """为已核验的 .app 生成自动更新 ZIP 与签名 manifest。
 
 私钥仅从工程 .private_tools/update_signing_key.txt 读取，该目录被 git 忽略，绝不写入产物。
-发布说明只从工程根目录 release_notes.txt 读取，供清单、应用弹窗与 GitHub 发布页共用。
+中文发布说明从 release_notes.txt 读取。清单里的 16 种语言说明从
+release_notes_locales.json 读取；缺了就不能签名，避免装上的程序把清单判成无效。
 """
 
 import argparse
@@ -181,6 +182,12 @@ def self_test():
             bad.append("未按连续编号逐行列出的更新说明被放行：" + repr(broken))
         except SystemExit:
             pass
+    try:
+        english, mapping = locale_notes(Path(__file__).resolve().parents[1], "1.4.126")
+        if english != mapping["en-US"] or len(mapping) != 16:
+            bad.append("已发布的 v1.4.126 多语言说明没有 16 种或英文对不上")
+    except SystemExit as exc:
+        bad.append("已发布的 v1.4.126 多语言说明不合格：" + str(exc))
     for line in bad:
         print("FAIL", line)
     if bad:
@@ -189,6 +196,31 @@ def self_test():
           "sha256 3 类（一致/改字节必须变/空文件）、本版说明闸门 6 类各判对"
           "（含 %d 字上限能拦下 300 字），编号闸门 5 类非法正文均拒绝" % NOTES_MAX_CHARS)
     return 0
+
+
+def locale_notes(root: Path, version: str) -> tuple[str, dict[str, str]]:
+    """本版 16 种更新说明。顶层 notes 必须等于 en-US，否则客户端直接拒绝。"""
+    path = root / "release_notes_locales.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit("缺少或无法读取多语言更新说明：%s" % path) from exc
+    block = data.get(version) if isinstance(data, dict) else None
+    if not isinstance(block, dict):
+        raise SystemExit("release_notes_locales.json 没有 v%s 这一节" % version)
+    import sf_i18n
+    mapping = {}
+    for key in sf_i18n.NOTES_LOCALES:
+        value = block.get(key)
+        if not isinstance(value, str):
+            raise SystemExit("v%s 缺少 %s 的更新说明" % (version, key))
+        mapping[key] = value
+    english = mapping["en-US"]
+    try:
+        sf_i18n.validate_notes_by_locale(english, mapping, tool_limit=NOTES_MAX_CHARS)
+    except Exception as exc:
+        raise SystemExit("v%s 的多语言更新说明不合格：%s" % (version, exc)) from exc
+    return english, mapping
 
 
 def main():
@@ -223,7 +255,7 @@ def main():
     # 变更原样塞进清单（notes_for_version 取不到块时是"宁多勿空"），弹窗又会
     # 一屏显示好几个版本 —— 那种事不该靠肉眼在弹窗里发现，打包时就得红。
     require_own_section(raw_notes, version)
-    notes = sf_update.notes_for_version(raw_notes, version)
+    notes, notes_by_locale = locale_notes(root, version)
     try:
         verified_sequence = verify_prearchive(
             root / "tools" / "release_sequence_ledger.json", root / "sf_constants.py", app)
@@ -273,6 +305,8 @@ def main():
         "bundle_id": BUNDLE_ID,
         "app_name": APP_NAME,
         "notes": notes,
+        "notes_by_locale": notes_by_locale,
+        "i18n_release": True,
         "archive": {
             "url": "https://github.com/%s/releases/download/%s/%s" % (REPO, TAG, archive.name),
             "size": size,

@@ -36,6 +36,7 @@ except ImportError:  # pragma: no cover
     from tests._base import SFCase
 
 import sf_calendar
+import sf_i18n
 import sf_config
 import sf_network
 import sf_utils
@@ -551,6 +552,10 @@ class MakeUpdateAssetsPositiveRoute(SFCase):
         }))
         (root / "release_notes.txt").write_text(
             "V%s 发布说明:\n1. 修复更新链。\n" % version, encoding="utf-8")
+        note = "1. 修复更新链。"
+        (root / "release_notes_locales.json").write_text(json.dumps({
+            version: {key: note for key in sf_i18n.NOTES_LOCALES},
+        }, ensure_ascii=False), encoding="utf-8")
         (root / "sf_constants.py").write_text(
             "APP_VERSION = '%s'\nRELEASE_SEQUENCE = 10\n" % version, encoding="utf-8")
         (root / "tools").mkdir()
@@ -650,9 +655,36 @@ class MakeUpdateAssetsPositiveRoute(SFCase):
                              mua.canonical(manifest))
             self.assertEqual(manifest["archive"]["sha256"], mua.sha256(archive))
             self.assertEqual(manifest["notes"], "1. 修复更新链。")
+            self.assertIs(manifest["i18n_release"], True)
+            self.assertEqual(set(manifest["notes_by_locale"]), set(sf_i18n.NOTES_LOCALES))
             self.assertEqual(manifest["published_at"], "2026-10-13T08:00:00Z")
             self.assertEqual(output.stat().st_mode & 0o777, 0o700)
             self.assertEqual((output / "Skyrocket-update.json").stat().st_mode & 0o777, 0o600)
+
+    def test_locale_notes_rejects_a_missing_or_incomplete_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            with self.assertRaises(SystemExit):
+                mua.locale_notes(root, "9.9.91")
+            (root / "release_notes_locales.json").write_text("[]", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                mua.locale_notes(root, "9.9.91")
+            (root / "release_notes_locales.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                mua.locale_notes(root, "9.9.91")
+            (root / "release_notes_locales.json").write_text(
+                json.dumps({"9.9.91": {"en-US": 1}}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                mua.locale_notes(root, "9.9.91")
+            broken = {key: "not numbered" for key in sf_i18n.NOTES_LOCALES}
+            (root / "release_notes_locales.json").write_text(
+                json.dumps({"9.9.91": broken}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                mua.locale_notes(root, "9.9.91")
+        with mock.patch.object(mua, "locale_notes", return_value=("x", {"en-US": "y"})):
+            self.assertEqual(mua.self_test(), 1)
+        with mock.patch.object(mua, "locale_notes", side_effect=SystemExit("bad")):
+            self.assertEqual(mua.self_test(), 1)
 
     def test_self_test_rejects_broken_positive_controls(self):
         """自检里的正向对照若失效，必须把自检本身判红并留下覆盖证据。"""

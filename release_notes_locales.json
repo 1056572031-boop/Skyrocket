@@ -1,0 +1,20 @@
+{
+  "1.4.126": {
+    "en-US": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
+    "en-GB": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
+    "zh-Hans": "1. 安装后，菜单和提示会跟着 Mac 的语言显示，共 16 种。\n2. 其他系统语言改用英语。股价仍用小数点。\n3. 下载页列出这些语言，页面本身仍是中文。",
+    "zh-Hant": "1. 安裝後，選單和提示會跟著 Mac 的語言顯示，共 16 種。\n2. 其他系統語言改用英語。股價仍用小數點。\n3. 下載頁列出這些語言，頁面本身仍是中文。",
+    "ja": "1. インストール後、メニューと案内は Mac の言語に従います。16 言語に対応します。\n2. それ以外は英語です。株価は小数点のままです。\n3. ダウンロードページに言語を載せ、ページは中国語です。",
+    "ko": "1. 설치 후 메뉴와 안내는 Mac 언어를 따릅니다. 16개 언어를 지원합니다.\n2. 그 밖은 영어입니다. 주가는 소수점을 유지합니다.\n3. 다운로드 페이지에 언어를 적고, 페이지는 중국어입니다.",
+    "es": "1. Tras instalarlo, menús y avisos siguen el idioma del Mac. Hay 16 idiomas.\n2. Los demás idiomas usan inglés. Los precios siguen con punto decimal.\n3. La página de descarga los lista y sigue en chino.",
+    "pt-BR": "1. Depois de instalar, menus e avisos seguem o idioma do Mac. Há 16 idiomas.\n2. Os demais idiomas usam inglês. Os preços continuam com ponto decimal.\n3. A página de download os lista e continua em chinês.",
+    "pt-PT": "1. Depois de instalar, menus e avisos seguem o idioma do Mac. Há 16 idiomas.\n2. Os outros idiomas usam inglês. Os preços continuam com ponto decimal.\n3. A página de transferência lista-os e continua em chinês.",
+    "fr": "1. Après l’installation, menus et messages suivent la langue du Mac. Seize langues sont prévues.\n2. Les autres langues passent en anglais. Les cours gardent le point.\n3. La page de téléchargement les liste et reste en chinois.",
+    "de": "1. Nach der Installation folgen Menüs und Hinweise der Mac-Sprache. Sechzehn Sprachen sind dabei.\n2. Andere Sprachen nutzen Englisch. Kurse bleiben mit Dezimalpunkt.\n3. Die Download-Seite nennt sie und bleibt chinesisch.",
+    "it": "1. Dopo l’installazione, menu e avvisi seguono la lingua del Mac. Ci sono 16 lingue.\n2. Le altre lingue usano l’inglese. I prezzi restano con il punto.\n3. La pagina di download le elenca e resta in cinese.",
+    "ru": "1. После установки меню и подсказки следуют языку Mac. Доступны 16 языков.\n2. Остальные языки переключают окно на английский. Цены остаются с точкой.\n3. Страница загрузки перечисляет их и остаётся на китайском.",
+    "tr": "1. Kurulumdan sonra menüler ve uyarılar Mac’in dilini izler. 16 dil vardır.\n2. Diğer diller İngilizce kullanılır. Fiyatlar ondalık noktayla kalır.\n3. İndirme sayfası bunları listeler ve Çince kalır.",
+    "id": "1. Setelah dipasang, menu dan petunjuk mengikuti bahasa Mac. Ada 16 bahasa.\n2. Bahasa lain memakai bahasa Inggris. Harga tetap memakai titik desimal.\n3. Halaman unduhan mencantumkannya dan tetap berbahasa Tionghoa.",
+    "vi": "1. Sau khi cài, menu và lời nhắc theo ngôn ngữ của Mac. Có 16 ngôn ngữ.\n2. Ngôn ngữ khác sẽ dùng tiếng Anh. Giá vẫn dùng dấu chấm.\n3. Trang tải xuống liệt kê chúng và vẫn là tiếng Trung."
+  }
+}

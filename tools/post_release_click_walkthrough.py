@@ -169,7 +169,9 @@ def pick_main(rows: list[dict], remembered: dict,
 def pick_tool_window(rows: list[dict], main: dict, expected_width: int,
                      width_tolerance: int = SIZE_TOLERANCE_PX) -> dict | None:
     """工具窗（编辑器/面板）：宽度对得上，且**不是**主窗那块位置。"""
-    cand = [r for r in rows if abs(int(r["Width"]) - expected_width) <= width_tolerance
+    # 翻译后的编辑窗和目标价面板会比旧常量更宽，仍要认成刚打开的那一层。
+    cand = [r for r in rows
+            if -width_tolerance <= int(r["Width"]) - expected_width <= 120
             and abs(int(r["X"]) - int(main["X"])) > 20]
     if not cand:
         return None
@@ -1192,7 +1194,11 @@ def action_target(ctx: Ctx) -> dict:
         }}
     pts2 = panel_points(panel2)
     hid_click(pts2["clear"]["x"], pts2["clear"]["y"])       # 第一下：进「确认清空」
-    hid_click(pts2["clear"]["x"], pts2["clear"]["y"])       # 第二下：真清空
+    _CLOCK.sleep(0.6)                                        # 确认文案出现后面板会变高，按钮跟着下移
+    panel_confirm, _painted_confirm = settle_popup(
+        ctx, TP.PANEL_W, ctx.shot.with_name("panel-confirm.png"))
+    clear_again = panel_points(panel_confirm or panel2)["clear"]
+    hid_click(clear_again["x"], clear_again["y"])            # 第二下：真清空
     cleared_config = wait_config(ctx, lambda config: judge_alert_cleared(
         config, config.get("code", ""))["ok"])
     cleared = judge_alert_cleared(cleared_config, cleared_config.get("code", ""))
