@@ -319,7 +319,18 @@ def light_signed_app(work: Path, tag: str) -> tuple[Path, str]:
 
     一键安装器已固定官方证书，轻量夹具也必须用固定证书签出；但临时证书的 pin 仅被
     写入临时卷内脚本，绝不修改仓库里的官方 pin，也不进入用户可取得的 DMG。
+    公开运行器上，删掉上一把临时钥匙串后，紧接着的下一次签名会暂时找不到身份。
+    换一个新目录再签一次；仍然找不到才说明这台机器签不了。
     """
+    try:
+        return _light_signed_app(work, tag)
+    except NoFixture as exc:
+        if "没有临时签名" not in str(exc):
+            raise
+    return _light_signed_app(work, tag + "-retry")
+
+
+def _light_signed_app(work: Path, tag: str) -> tuple[Path, str]:
     d = work / ("light-" + tag)
     d.mkdir(parents=True, exist_ok=True)
     state = d / "private"
@@ -343,7 +354,6 @@ def light_signed_app(work: Path, tag: str) -> tuple[Path, str]:
                 StableSigning.run(["/usr/bin/security", "delete-keychain", str(keychain)])
             except ValueError:
                 pass
-
 
 def zip_from(src_app: Path, out: Path) -> Path:
     """--keepParent 是必须的：不带它，zip 顶层就是 Contents/，
