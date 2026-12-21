@@ -109,7 +109,7 @@ class FeedbackNotifications:
         events = []
         new = {case: run for case, run in versions.items() if state["reports"].get(case) != run}
         if new:
-            events.append(("reports", "已生成 %d 份新的反馈分析报告。" % len(new),
+            events.append(("reports", "有 %d 份新反馈。打开桌面「Skyrocket 用户反馈报告」，双击「最新一份」。" % len(new),
                            {**state, "reports": dict(versions)}))
         # Build each update from the last persisted state, so a failed event
         # doesn't consume a report or prevent an independent failure alert.

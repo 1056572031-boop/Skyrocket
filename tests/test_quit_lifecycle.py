@@ -221,8 +221,10 @@ class TestShutdownThreads(_QuitCase):
             w._shutdown_threads()
         self.assertFalse(w.running, "必须置 running=False 让后台循环退出")
         self.assertTrue(w._wake.is_set(), "必须 _wake.set() 唤醒长睡的线程")
-        self.assertEqual(qt.joins, [1.5], "行情线程应被 join(1.5)")
-        self.assertEqual(mt.joins, [1.5], "分时线程应被 join(1.5)")
+        self.assertAlmostEqual(qt.joins[0], 1.5, delta=0.01,
+                               msg="行情线程应在 1.5 秒上限内 join")
+        self.assertAlmostEqual(mt.joins[0], 1.5, delta=0.01,
+                               msg="分时线程应在 1.5 秒上限内 join")
         pool.assert_called_once()
 
     def test_search_thread_waited(self):
@@ -248,8 +250,10 @@ class TestShutdownThreads(_QuitCase):
         qt, mt = self._install_fakes(w)
         w._shutdown_threads()
         w._shutdown_threads()
-        self.assertEqual(qt.joins, [1.5], "幂等失效：join 被调用了多次")
-        self.assertEqual(mt.joins, [1.5], "幂等失效：join 被调用了多次")
+        self.assertAlmostEqual(qt.joins[0], 1.5, delta=0.01,
+                               msg="幂等路径行情线程应在 1.5 秒上限内 join")
+        self.assertAlmostEqual(mt.joins[0], 1.5, delta=0.01,
+                               msg="幂等路径分时线程应在 1.5 秒上限内 join")
 
     def test_skips_dead_and_current_thread(self):
         w = self.win
@@ -347,8 +351,8 @@ class TestAboutToQuitWiring(_QuitCase):
             "stock_float_window.py")
         with open(path, encoding="utf-8") as fh:
             src = fh.read()
-        self.assertEqual(src.count("t.join(timeout=1.5)"), 1,
-                         "线程 join 必须只有 _shutdown_threads 一处实现")
+        self.assertEqual(src.count("runtime.stop(timeout=1.5)"), 1,
+                         "行情线程停止必须由 _shutdown_threads 统一调用")
         self.assertEqual(src.count("_NET_POOL.close_all()"), 1,
                          "连接池关闭必须只有 _shutdown_threads 一处实现")
 

@@ -576,6 +576,31 @@ class TestSessionDateBoundary(unittest.TestCase):
                 targets._session_date_for(_bj(2026, 9, 7, hh, mm)),
                 "2026-09-07", "时刻 %02d:%02d 应属当天" % (hh, mm))
 
+    def test_unconfirmed_future_session_date_is_not_guessed(self):
+        """未来官方日历未就绪时，盘后创建目标不能落到猜出来的日期。"""
+        import unittest.mock as mock
+        with mock.patch.object(targets, "is_trading_day_confirmed", return_value=None):
+            self.assertEqual(
+                targets._session_date_for(_bj(2027, 1, 1, 16, 0)), "")  # discipline-ok(R5): 注入未确认日历以验证目标价不得猜测生效日
+
+    def test_make_alert_rejects_unconfirmed_session_date(self):
+        import unittest.mock as mock
+        with mock.patch.object(targets, "is_trading_day_confirmed", return_value=None):
+            with self.assertRaisesRegex(ValueError, "交易日历尚未确认"):  # discipline-ok(R5): make_alert 暂无公开的日历注入接口
+                targets.make_alert(TARGET_DIR_ABOVE, 1500, now=_bj(2027, 1, 1, 16, 0))
+
+    def test_session_date_stops_when_next_day_calendar_is_unconfirmed(self):
+        import unittest.mock as mock
+        answers = iter((False, None))
+        with mock.patch.object(targets, "is_trading_day_confirmed", side_effect=lambda _d: next(answers)):
+            self.assertEqual(targets._session_date_for(_bj(2027, 1, 1, 16, 0)), "")  # discipline-ok(R5): 用未确认的下一交易日覆盖停止分支
+
+    def test_session_date_returns_empty_after_exhausting_calendar_scan(self):
+        import unittest.mock as mock
+        with mock.patch.object(targets, "is_trading_day_confirmed", return_value=False):
+            self.assertEqual(
+                targets._session_date_for(_bj(2027, 1, 1, 16, 0)), "")  # discipline-ok(R5): 覆盖 366 天扫描耗尽的保守兜底
+
 
 class TestMergeHitSlotChange(unittest.TestCase):
     """已触发条目被改价时必须作为新目标重新生效，而不是沿用旧 hit 状态。"""

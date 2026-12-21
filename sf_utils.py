@@ -102,14 +102,37 @@ def market_prefix(raw6):
     return ""
 
 
+# 腾讯搜索把交易所写在代码末尾（aapl.oq、brk.b.n）。n/oq/am/ps 是场所，不是股票代码的一部分；
+# 类别字母（brk.b 的 b）不在这张表里，不能一起切掉。
+_US_EXCHANGE_SUFFIXES = frozenset({"n", "oq", "am", "ps"})
+
+
+def us_ticker(symbol):
+    """美股代码本身，小写，保留类别里的点。认不出就返回空串。
+
+    入参可以带 us 前缀（usAAPL、usbrk.b.n），也可以是搜索行里的 aapl.oq。
+    """
+    text = "".join(str(symbol or "").split()).casefold()
+    if text.startswith("us"):
+        text = text[2:]
+    parts = [part for part in text.split(".") if part]
+    if len(parts) >= 2 and parts[-1] in _US_EXCHANGE_SUFFIXES:
+        parts = parts[:-1]
+    if not parts or not all(part.isalnum() for part in parts):
+        return ""
+    return ".".join(parts)
+
+
 def normalize_code(raw):
     """把用户录的各种写法收成一种形态（"sh600519" / "bj920185" 这一类带交易所前缀的形态）。
 
     输入 → 输出：
         已带 sh/sz/bj 前缀      → 原样返回（只去首尾空白、转小写）
+        港股 hk + 1 到 5 位数字 → hk + 左侧补零到 5 位（hk700 → hk00700）
+        美股 us + 代码          → us + 小写代码，去掉交易所后缀（usAAPL.OQ → usaapl，usBRK.B.N → usbrk.b）
         6 位纯数字              → 交易所判定交给 market_prefix（全仓唯一实现），此处只拼接
         4 位且以 4/8 开头       → 北交所老代码（8307 / 4300 那一族），尾部补 0 到 6 位再走上一条
-        其它（含 hk/us 前缀、空串、长度不对、非法输入）→ 原样返回，不做解释
+        其它（空串、长度不对、非法输入）→ 原样返回，不做解释
 
     **只做格式化，不做校验** —— 判定不了就原样交回，要不要报错由调用方决定。
     为什么调用方必须在取数前过这一道：编辑器允许直接敲 6 位数字，而腾讯接口自 2026-08 起
@@ -118,6 +141,16 @@ def normalize_code(raw):
     """
     raw = raw.strip().lower()
     if raw.startswith(("sh", "sz", "bj")):
+        return raw
+    if raw.startswith("hk"):
+        digits = raw[2:]
+        if digits.isdigit() and 1 <= len(digits) <= 5:
+            return "hk" + digits.zfill(5)
+        return raw
+    if raw.startswith("us"):
+        ticker = us_ticker(raw)
+        if ticker:
+            return "us" + ticker
         return raw
     if raw.isdigit():
         # 3.2 v1.2.27：北交所 4 位老代码（如 8307/4300）归一化——尾部补 0 到 6 位

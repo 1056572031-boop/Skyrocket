@@ -1,9 +1,11 @@
 """Desktop delivery retains original bytes and never overwrites user changes."""
 
+import ctypes
 import hashlib
 import io
 import json
 import os
+import plistlib
 import runpy
 import sqlite3
 import sys
@@ -21,6 +23,14 @@ from tests.test_feedback_full_bundle import full_packet
 from tests.test_feedback_pipeline import MemoryGitHub
 from tools import feedback_agent
 from tools import feedback_desktop_reports as desktop
+
+
+def exported_case(destination, case):
+    matches = [marker.parent for marker in Path(destination).rglob("案件编号.txt")
+               if not marker.is_symlink() and marker.read_text(encoding="utf-8").strip() == case]
+    if len(matches) != 1:
+        raise AssertionError((case, matches))
+    return matches[0]
 
 
 class DesktopReportTests(SFCase):
@@ -43,7 +53,19 @@ class DesktopReportTests(SFCase):
             self.assertEqual(first["failed"], [])
             self.assertEqual(first["copied_files"], 2)
             self.assertFalse(first["includes_archive"])
-            self.assertFalse((destination / case / (case + ".zip")).exists())
+            folder = exported_case(destination, case)
+            self.assertEqual(folder.parent.name, "反馈")
+            self.assertNotIn(case.split("-", 1)[1][:8], folder.name)
+            self.assertNotIn("待核实", folder.name)
+            self.assertTrue((folder / "分析报告.md").is_file())
+            self.assertTrue((folder / "分析报告.json").is_file())
+            self.assertFalse((folder / (case + ".zip")).exists())
+            page = (destination / "先看这里.html").read_text(encoding="utf-8")
+            self.assertIn("最新", page)
+            self.assertIn("打开", page)
+            self.assertTrue((destination / "最新一份.md").is_file())
+            self.assertFalse((destination / "未读").exists())
+            self.assertFalse((destination / "已读").exists())
             self.assertEqual(desktop.export_reports(agent.root, destination)["copied_files"], 0)
 
     def test_explicit_archive_export_preserves_matching_bytes(self):
@@ -53,7 +75,8 @@ class DesktopReportTests(SFCase):
             destination = root / "desktop"
             result = desktop.export_reports(agent.root, destination, include_archive=True)
             self.assertTrue(result["includes_archive"])
-            self.assertEqual((destination / case / (case + ".zip")).read_bytes(),
+            folder = exported_case(destination, case)
+            self.assertEqual((folder / (case + ".zip")).read_bytes(),
                              (agent.root / "objects" / (case + ".zip")).read_bytes())
 
     def test_modified_desktop_report_is_not_overwritten_and_other_cases_continue(self):
@@ -62,14 +85,14 @@ class DesktopReportTests(SFCase):
             api, first_case, agent = self.case(root)
             destination = root / "desktop"
             desktop.export_reports(agent.root, destination)
-            report = next((destination / first_case).glob("*.md"))
+            report = exported_case(destination, first_case) / "分析报告.md"
             report.write_text("owner notes")
             _api, second_case, _agent = self.case(root, api)
             result = desktop.export_reports(agent.root, destination)
             self.assertEqual(result["failed"][0]["case_id"], first_case)
             self.assertEqual(report.read_text(), "owner notes")
-            self.assertTrue((destination / second_case).exists())
-            self.assertFalse((destination / second_case / (second_case + ".zip")).exists())
+            self.assertEqual(exported_case(destination, second_case).parent.name, "反馈")
+            self.assertFalse((exported_case(destination, second_case) / (second_case + ".zip")).exists())
 
     def test_invalid_case_path_and_receipt_cannot_export_unbound_archives(self):
         for fault in ("identity", "path", "receipt", "source_hash", "case_link", "object_link"):
@@ -181,6 +204,51 @@ class DesktopReportTests(SFCase):
                 with self.assertRaises(SystemExit) as caught:
                     runpy.run_module("tools.feedback_desktop_reports", run_name="__main__")
             self.assertEqual(caught.exception.code, 0)
+
+    def test_a_renamed_folder_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _api, case, agent = self.case(root)
+            destination = root / "desktop"
+            desktop.export_reports(agent.root, destination)
+            folder = exported_case(destination, case)
+            renamed = folder.parent / "我记下的"
+            folder.rename(renamed)
+            again = desktop.export_reports(agent.root, destination)
+            self.assertEqual(again["failed"], [])
+            self.assertEqual(exported_case(destination, case), renamed)
+
+    def test_a_preexisting_hash_folder_moves_into_the_plain_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _api, case, agent = self.case(root)
+            destination = root / "desktop"
+            desktop.export_reports(agent.root, destination)
+            folder = exported_case(destination, case)
+            legacy = destination / case
+            folder.rename(legacy)
+            result = desktop.export_reports(agent.root, destination)
+            self.assertEqual(result["failed"], [])
+            self.assertFalse(legacy.exists())
+            self.assertEqual(exported_case(destination, case).parent.name, "反馈")
+            self.assertEqual(result["inbox"]["count"], 1)
+
+    def test_case_folder_name_drops_secrets_and_jargon(self):
+        version = "1.4.125"
+        report = {"user_description": "token=do-not-export " + os.path.expanduser("~"),
+                  "conclusion": "insufficient_evidence",
+                  "source_context": {"capture_completed_at": "2026-12-21T07:04:00+00:00",
+                                     "app_version": version}}
+        case = "feedback-" + ("ab" * 16)
+        name = desktop.case_folder_name(case, report, {"received_at": "2026-12-21T08:04:00+00:00"})
+        day, _clock = desktop.spoken_day("2026-12-21T07:04:00+00:00")
+        self.assertNotIn("do-not-export", name)
+        self.assertNotIn(os.path.expanduser("~"), name)
+        self.assertNotIn("abababab", name)
+        self.assertNotIn("证据不足", name)
+        self.assertNotIn(version, name)
+        self.assertIn(day, name)
+        self.assertIn("无说明", name)
 
 
 class SecondPassRedactionTests(SFCase):
@@ -320,6 +388,19 @@ class SecondPassRedactionTests(SFCase):
             desktop.write_redacted(self.source, self.target, "0" * 64)
         self.assertIn("source checksum mismatch", str(raised.exception))
 
+    def test_republish_replaces_an_owned_copy_only(self):
+        digest = self.write(json.dumps({"note": "one"}).encode())
+        ledger = {}
+        desktop.publish_report(self.source, self.target, digest, ledger)
+        self.assertEqual(json.loads(self.target.read_text(encoding="utf-8"))["note"], "one")
+        digest = self.write(json.dumps({"note": "two"}).encode())
+        desktop.publish_report(self.source, self.target, digest, ledger)
+        self.assertEqual(json.loads(self.target.read_text(encoding="utf-8"))["note"], "two")
+        self.target.write_text("用户改过", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+            desktop.publish_report(self.source, self.target, digest, ledger)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "用户改过")
+
     def test_a_modified_desktop_copy_is_refused_and_an_identical_one_is_a_no_op(self):
         digest = self.write(json.dumps({"note": "token=do-not-export"}).encode())
         first = desktop.write_redacted(self.source, self.target, digest)
@@ -350,7 +431,7 @@ class SecondPassRedactionTests(SFCase):
             original = (agent.root / "objects" / (case + ".zip")).read_bytes()
             first = desktop.export_reports(agent.root, destination, include_archive=True)
             self.assertEqual(first["failed"], [])
-            archived = destination / case / (case + ".zip")
+            archived = exported_case(destination, case) / (case + ".zip")
             self.assertEqual(archived.read_bytes(), original)
             self.assertEqual(first["copied_files"], 3, "两份报告加一份原始包")
 
@@ -461,3 +542,329 @@ class SecondPassRedactionTests(SFCase):
                 self.assertEqual(recorded, hashlib.sha256(Path(path).read_bytes()).hexdigest())
                 if Path(path).suffix == ".json":
                     json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+CASE = "feedback-" + ("cd" * 16)
+OTHER = "feedback-" + ("ef" * 16)
+
+
+def sample_pair(when="2020-05-06T07:08:00+00:00", description="你好", version="beta"):
+    report = {
+        "user_description": description,
+        "conclusion": "no_known_issue",
+        "source_context": {"capture_completed_at": when, "app_version": version},
+    }
+    return report, {"received_at": when}
+
+
+class InboxGuardTests(SFCase):
+    def test_unreadable_dates_and_non_text_fields_stay_blank(self):
+        day, clock = desktop.spoken_day("not-a-date")
+        self.assertEqual((day, clock), ("日期不明", ""))
+        naive = desktop.spoken_day("2020-05-06T07:08:00")
+        self.assertIn("年", naive[0])
+        self.assertTrue(naive[1])
+        older = desktop.spoken_day("2020-05-06T07:08:00+00:00")
+        self.assertIn("年", older[0])
+        blank = desktop.feedback_text({"user_description": None, "source_context": {
+            "capture_completed_at": "2020-05-06T07:08:00", "app_version": 1}}, {})
+        self.assertEqual(blank[2], "无说明")
+        self.assertEqual(blank[4], "")
+        broken = desktop.feedback_text({"source_context": {"capture_completed_at": "nope"}}, {})
+        self.assertEqual(broken[5], "")
+
+    def test_case_names_reject_a_bad_identity_or_an_unsafe_label(self):
+        with self.assertRaisesRegex(RuntimeError, "invalid case identity"):
+            desktop.case_folder_name("not-a-case", {}, {})
+        with patch.object(desktop, "feedback_text", return_value=("12月1日", "", "a/b", "", "", "")):
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                desktop.case_folder_name(CASE, {}, {})
+
+    def test_bookkeeping_refuses_a_link_and_a_file_that_disappears(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            link = root / "先看这里.html"
+            link.symlink_to(root / "missing")
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.write_book(root, link.name, b"new")
+            book = root / "账本.txt"
+            book.write_bytes(b"old")
+            real = Path.read_bytes
+
+            def disappear(self):
+                if self.name == book.name:
+                    raise OSError("gone")
+                return real(self)
+
+            with patch.object(Path, "read_bytes", disappear):
+                with self.assertRaisesRegex(RuntimeError, "symlink"):
+                    desktop.write_book(root, book.name, b"new")
+
+    def test_ledger_and_publish_refuse_damaged_copies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "case"
+            folder.mkdir()
+            ledger = folder / ".导出记录.json"
+            real_ledger = root / "real.json"
+            real_ledger.write_text("{}", encoding="utf-8")
+            ledger.symlink_to(real_ledger)
+            with self.assertRaisesRegex(RuntimeError, "unreadable"):
+                desktop.load_ledger(folder)
+            ledger.unlink()
+            ledger.write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "unreadable"):
+                desktop.load_ledger(folder)
+            source = root / "a.md"
+            source.write_bytes(b"hello")
+            digest = hashlib.sha256(b"hello").hexdigest()
+            link = root / "分析报告.md"
+            link.symlink_to(source)
+            with self.assertRaisesRegex(RuntimeError, "modified"):
+                desktop.publish_report(source, link, digest, {})
+            target = folder / "分析报告.md"
+            target.write_bytes(b"hello")
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                desktop.publish_report(source, target, "0" * 64, {})
+            duplicate = folder / ("analysis-" + ("ab" * 16) + ".md")
+            duplicate.write_bytes(target.read_bytes())
+            desktop.retire_duplicate(folder, target)
+            self.assertFalse(duplicate.exists())
+
+    def test_trays_and_case_markers_reject_links_and_duplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            link = root / "反馈"
+            link.symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.ensure_tray(link)
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.locate_cases(root)
+
+            class Flip:
+                def __init__(self):
+                    self.seen = 0
+
+                def is_symlink(self):
+                    self.seen += 1
+                    return self.seen > 1
+
+                def mkdir(self, mode=0, exist_ok=False):
+                    return None
+
+                def is_dir(self):
+                    return True
+
+                def chmod(self, mode):
+                    raise AssertionError("tray should already have been refused")
+
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.ensure_tray(Flip())
+
+            quiet = root / "quiet"
+            quiet_tray = quiet / "已读"
+            quiet_tray.mkdir(parents=True)
+            (quiet_tray / "plain.txt").write_text("skip", encoding="utf-8")
+            self.assertEqual(desktop.locate_cases(quiet), {})
+
+            faults = root / "faults"
+            faults.mkdir()
+            read = faults / "已读"
+            read.mkdir()
+            linked = read / "linked"
+            linked.mkdir()
+            (linked / "案件编号.txt").symlink_to(faults)
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.locate_cases(faults)
+            for child in list(read.iterdir()):
+                if child.is_symlink() or child.is_file():
+                    child.unlink()
+                else:
+                    for nested in child.iterdir():
+                        nested.unlink()
+                    child.rmdir()
+            huge = read / "huge"
+            huge.mkdir()
+            (huge / "案件编号.txt").write_text("x" * 129, encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "mismatch"):
+                desktop.locate_cases(faults)
+            (huge / "案件编号.txt").unlink()
+            huge.rmdir()
+            bad = read / "bad"
+            bad.mkdir()
+            (bad / "案件编号.txt").write_text("not-a-case", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "invalid case identity"):
+                desktop.locate_cases(faults)
+            (bad / "案件编号.txt").unlink()
+            bad.rmdir()
+            mismatch = read / CASE
+            mismatch.mkdir()
+            (mismatch / "案件编号.txt").write_text(OTHER + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "mismatch"):
+                desktop.locate_cases(faults)
+            for nested in mismatch.iterdir():
+                nested.unlink()
+            mismatch.rmdir()
+            for name in ("one", "two"):
+                folder = read / name
+                folder.mkdir()
+                (folder / "案件编号.txt").write_text(CASE + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "duplicated"):
+                desktop.locate_cases(faults)
+
+    def test_legacy_case_folders_and_a_linked_tray_entry_are_recognized(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            legacy = root / CASE
+            legacy.mkdir()
+            plain = root / "已读" / "plain-dir"
+            plain.mkdir(parents=True)
+            found = desktop.locate_cases(root)
+            self.assertEqual(found[CASE]["tray"], "legacy")
+            (root / "已读" / "linked-dir").symlink_to(legacy, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.locate_cases(root)
+
+    def test_prepare_case_stops_on_name_collisions_and_a_wrong_marker(self):
+        report, receipt = sample_pair()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            home = root / "反馈"
+            home.mkdir()
+            day, clock, title, _note, _version, _order = desktop.feedback_text(report, receipt)
+            base = f"{day} {title}"
+            hour, minute = clock.split(":")
+            names = [
+                base,
+                f"{day} {int(hour)}点{int(minute)}分 {title}",
+                f"{base} {CASE[len('feedback-'):][:8]}",
+            ]
+            for name in names:
+                folder = home / name
+                folder.mkdir()
+                (folder / "案件编号.txt").write_text(OTHER + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "collision"):
+                desktop.prepare_case(root, CASE, report, receipt, {})
+            for name in names:
+                (home / name).rename(home / (name + "-kept"))
+            (home / names[0]).symlink_to(home, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.prepare_case(root, CASE, report, receipt, {})
+            (home / names[0]).unlink()
+            blocked = home / names[0]
+            blocked.mkdir()
+            (blocked / "案件编号.txt").symlink_to(home)
+            folder, _tray = desktop.prepare_case(root, CASE, report, receipt, {})
+            self.assertNotEqual(folder.name, names[0])
+            outside = root / "outside"
+            outside.mkdir()
+            located = {CASE: {"path": outside, "tray": "未读", "symlink": False}}
+            (home / folder.name).mkdir(exist_ok=True)
+            with self.assertRaisesRegex(RuntimeError, "collision"):
+                desktop.prepare_case(root, CASE, report, receipt, located)
+            linked = root / "linked-case"
+            linked.symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                desktop.prepare_case(root, CASE, report, receipt, {
+                    CASE: {"path": linked, "tray": "反馈", "symlink": False}})
+            other_report, other_receipt = sample_pair(description="另一条")
+            fresh, _tray = desktop.prepare_case(root, OTHER, other_report, other_receipt, {})
+            (fresh / "案件编号.txt").write_text(CASE + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "mismatch"):
+                desktop.prepare_case(root, OTHER, sample_pair(description="另一条")[0],
+                                     sample_pair(description="另一条")[1],
+                                     {OTHER: {"path": fresh, "tray": "反馈", "symlink": False}})
+            escaped = root / "escape"
+            escaped.mkdir()
+            with patch.object(Path, "is_relative_to", lambda self, other: False):
+                with self.assertRaisesRegex(RuntimeError, "escapes"):
+                    desktop.prepare_case(escaped, CASE, report, receipt, {})
+
+    def test_page_splits_an_unknown_day_and_tags_follow_the_requested_state(self):
+        page = desktop.render_page([{
+            "day": "日期不明", "clock": "", "title": "无说明", "note": "", "version": "",
+            "relative": "反馈/日期不明 无说明",
+        }], 0)
+        self.assertIn("日期不明", page)
+
+        def lib(payload=b"", size=None, set_result=0, remove_result=0, explode=False):
+            chosen = len(payload) if size is None else size
+
+            def getxattr(encoded, name, buf, length, position, options):
+                if explode:
+                    raise OSError("xattr")
+                if buf is None:
+                    return chosen
+                data = payload[:length]
+                ctypes.memmove(buf, data, len(data))
+                return len(data)
+
+            def setxattr(encoded, name, blob, length, position, options):
+                return set_result
+
+            def removexattr(encoded, name, options):
+                return remove_result
+
+            return SimpleNamespace(getxattr=getxattr, setxattr=setxattr, removexattr=removexattr)
+
+        def reset(failed=False):
+            state["_FINDER_LIBC"] = None
+            state["_FINDER_LIBC_FAILED"] = failed
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "case"
+            folder.mkdir()
+            state = vars(desktop)
+            saved = (state["_FINDER_LIBC"], state["_FINDER_LIBC_FAILED"])
+            try:
+                reset(True)
+                desktop.set_unread_tag(folder, True)
+                desktop.set_unread_tag(folder / "missing", True)
+                reset(False)
+                with patch.object(desktop.ctypes, "CDLL", side_effect=OSError("no lib")):
+                    desktop.set_unread_tag(folder, True)
+                reset(False)
+                with patch.object(desktop.ctypes, "CDLL", return_value=lib(size=70000)):
+                    desktop.set_unread_tag(folder, True)
+                reset(False)
+                with patch.object(desktop.ctypes, "CDLL", return_value=lib(size=-1, set_result=1)):
+                    desktop.set_unread_tag(folder, True)
+                reset(False)
+                present = plistlib.dumps(["未读\n6"], fmt=plistlib.FMT_BINARY)
+                with patch.object(desktop.ctypes, "CDLL", return_value=lib(payload=present)):
+                    desktop.set_unread_tag(folder, True)
+                reset(False)
+                with patch.object(desktop.ctypes, "CDLL", return_value=lib(payload=present, remove_result=1)):
+                    desktop.set_unread_tag(folder, False)
+                reset(False)
+                with patch.object(desktop.ctypes, "CDLL", return_value=lib(explode=True)):
+                    desktop.set_unread_tag(folder, True)
+                reset(False)
+                odd = plistlib.dumps({"not": "a list"}, fmt=plistlib.FMT_BINARY)
+                with patch.object(desktop.ctypes, "CDLL", return_value=lib(payload=odd)):
+                    desktop.set_unread_tag(folder, True)
+            finally:
+                state["_FINDER_LIBC"] = saved[0]
+                state["_FINDER_LIBC_FAILED"] = saved[1]
+
+    def test_a_finished_inbox_drops_the_old_index_and_empty_trays(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _api, _case, agent = DesktopReportTests().case(root)
+            inbox = root / "Desktop" / "Skyrocket 用户反馈报告"
+            opened = Mock()
+            with patch.object(Path, "home", return_value=root), patch.object(
+                    desktop.subprocess, "run", opened):
+                first = desktop.export_reports(agent.root, inbox)
+            self.assertEqual(first["failed"], [])
+            self.assertTrue(opened.called)
+            (inbox / "收件一览.md").write_bytes("# 用户反馈\n旧清单\n".encode())
+            for name in ("未读", "已读"):
+                (inbox / name).mkdir()
+            with patch.object(Path, "home", return_value=root), patch.object(
+                    desktop.subprocess, "run", opened):
+                second = desktop.export_reports(agent.root, inbox)
+            self.assertEqual(second["failed"], [])
+            self.assertFalse((inbox / "收件一览.md").exists())
+            self.assertFalse((inbox / "未读").exists())
+            self.assertFalse((inbox / "已读").exists())

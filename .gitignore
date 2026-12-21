@@ -75,3 +75,9 @@ outputs/site-deploys/
 outputs/todo-runs/
 outputs/config-incident-preservation-*/
 docs/superpowers/
+
+# 本地宣传视频与生成脚本，不属于桌面应用源码或发布输入
+outputs/skyrocket-promo/
+outputs/skyrocket-video-ui.png
+tools/create_skyrocket_promo.py
+tools/create_skyrocket_promo.sh

@@ -3642,7 +3642,8 @@ QMenu::separator {
         """5.1 v1.2.27：行情线程入口。子线程内异常记录日志并带频率限制自动恢复
         （30 秒内最多重启 1 次，防死循环）；不改变 _quote_loop 原有语义。"""
         last_crash = 0.0
-        while self.running:
+        while self.running and not getattr(getattr(self, "_quote_runtime", None),
+                                           "stop_event", threading.Event()).is_set():
             try:
                 self._quote_loop()
                 return
@@ -3665,7 +3666,8 @@ QMenu::separator {
         # v1.2.40：到期判定/长暂停退避/节拍调度下沉 sf_quote_loop.QuoteLoopSchedule
         sched = QuoteLoopSchedule()
         wake = WakeDetector()
-        while self.running:
+        while self.running and not getattr(getattr(self, "_quote_runtime", None),
+                                           "stop_event", threading.Event()).is_set():
             # v1.2.71：用单调时钟做到期判定。墙钟 time.time() 会被 NTP 校时、
             # 手动改表、夏令时切换拨回 —— 一旦回拨，`now - self.last` 变负，
             # 判定"未到期"会一直成立，行情静默停止刷新直到时钟追回原值。
@@ -3755,7 +3757,8 @@ QMenu::separator {
         """5.1 v1.2.27：分时线程入口，与 _quote_loop_wrapper 相同策略（异常记日志 +
         30 秒内最多重启 1 次的频率限制，防死循环）。不改变 _minute_loop 原有语义。"""
         last_crash = 0.0
-        while self.running:
+        while self.running and not getattr(getattr(self, "_quote_runtime", None),
+                                           "stop_event", threading.Event()).is_set():
             try:
                 self._minute_loop()
                 return
@@ -3786,7 +3789,8 @@ QMenu::separator {
         last_trading = None
         intraday_backoff_streak = 0
         retry_code = getattr(self, "code", None)
-        while self.running:
+        while self.running and not getattr(getattr(self, "_quote_runtime", None),
+                                           "stop_event", threading.Event()).is_set():
             code = getattr(self, "code", None)
             if code != retry_code:
                 retry_left, hot, retry_code = 0, False, code
@@ -8014,7 +8018,9 @@ QMenu::separator {
                 update_port.stop()
             except Exception as exc:
                 log_swallow("stock_float_window.update_port_stop", exc)
-        # 置停止标志：后台循环 while self.running 的下一节拍即退出
+        runtime = getattr(self, "_quote_runtime", None)
+        if runtime is not None:
+            runtime.request_stop()
         self.running = False
         # 唤醒所有可能在 _sleep/Event.wait 上长睡的线程，消除残余等待
         editor_wake = None
@@ -8035,17 +8041,20 @@ QMenu::separator {
                 wake.set()
             except Exception:
                 pass
-        # join 行情/分时（含 recover 重建后重新登记到同一属性的线程）：
-        # 超时 1.5s，不阻塞退出；daemon=True 兜底。只 join 还活着且非当前线程。
-        cur = threading.current_thread()
-        for name in ("_quote_thread", "_minute_thread"):
-            t = getattr(self, name, None)
-            if t is None or t is cur or not t.is_alive():
-                continue
-            try:
-                t.join(timeout=1.5)
-            except Exception:
-                pass
+        if runtime is not None:
+            if not runtime.stop(timeout=1.5):
+                log_line("quote runtime still running during exit", "WARNING")
+        else:
+            # 轻量宿主/旧夹具没有 QuoteRuntimeController 时保留原始收口路径。
+            cur = threading.current_thread()
+            for name in ("_quote_thread", "_minute_thread"):
+                t = getattr(self, name, None)
+                if t is None or t is cur or not t.is_alive():
+                    continue
+                try:
+                    t.join(timeout=1.5)
+                except Exception:
+                    pass
         publishers = getattr(self, "_target_tick_publishers", 0)
         if publishers:
             log_line("target tick publisher still active at exit: %s; reminders may be missed" % publishers, "ERROR")

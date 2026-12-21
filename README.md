@@ -4,25 +4,26 @@
 
 Mac 桌面上的股票行情小窗口。查看价格、涨跌幅和分时图，为股票设置目标价，到价时接收系统通知。它不连接券商账户，也不能下单。
 
-当前版本：**v1.4.126 Beta**。更新日期：2026-12-19。
+当前版本：**v1.4.127 Beta**。更新日期：2026-12-21。
 
 本版为 Beta 发行版，安装包、自动更新和对应源码经发布流程同步提供。
 
 ## 这版改了什么
 
-1. 安装后的菜单、按钮和提示会跟着 Mac 的语言显示，目前有中文、英语等 16 种。
-2. 系统语言不在这 16 种里时，界面改用英语。股价和涨跌幅仍用小数点，不会改成逗号。
-3. 下载页列出了这 16 种界面语言，页面本身仍是中文。
+1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。
+2. 找不到股票时，会提示「未找到匹配的股票」。
+3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。
+4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。
 
 ## 下载与安装
 
 适用于 **Apple 芯片的 Mac**，仅支持 **macOS 26 或更高版本**；不提供 macOS 25 及更早版本、Intel、Windows 或 Linux 安装包。支持范围的依据：装机版实机核验来自 macOS 27 的两台本机；macOS 26 由云端 CI 完成全量回归与原生平台冒烟，尚未做装机实机验收。低于支持范围的系统可能无法安装或运行，遇到问题请先升级系统再复现。
 
-1. [下载 `Skyrocket-V1.4.126.dmg`](https://skyrocket-downloads.pages.dev/download?version=1.4.126&asset=Skyrocket-V1.4.126.dmg)，不要下载页面底部 GitHub 自动生成的 Source code 作为安装包。该链接只做计数与跳转，文件仍由 GitHub 提供；打不开时改用[官方发行页](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0)。
+1. [下载 `Skyrocket-V1.4.127.dmg`](https://skyrocket-downloads.pages.dev/download?version=1.4.127&asset=Skyrocket-V1.4.127.dmg)，不要下载页面底部 GitHub 自动生成的 Source code 作为安装包。该链接只做计数与跳转，文件仍由 GitHub 提供；打不开时改用[官方发行页](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0)。
 2. 双击打开 DMG，再双击磁盘里的「一键安装」。它会将程序安装到「应用程序」，旧版移到废纸篓保留，失败时显示原因。
 3. 安装后打开 `Skyrocket`。若被系统拦截，先阅读[完整安装说明](docs/INSTALL.md)，核对来源和文件校验值。
 
-发行页同时提供 `Skyrocket-1.4.126-SHA256SUMS.txt`，列出本版 DMG、应用 ZIP 和源码 ZIP 的 SHA-256。完整安装说明有校验命令；无法确认来源或校验不一致时不要运行。
+发行页同时提供 `Skyrocket-1.4.127-SHA256SUMS.txt`，列出本版 DMG、应用 ZIP 和源码 ZIP 的 SHA-256。完整安装说明有校验命令；无法确认来源或校验不一致时不要运行。
 
 **未签名、未公证：本项目没有 Apple Developer ID 开发者签名，也没有 Apple 公证。** 本地签名用于完整性与版本身份检查：历史发行包使用临时 ad-hoc，后续固定签名发行包使用项目自签名证书；两者均不代表 Apple 已确认开发者身份或审核程序。首次打开可能出现「身份不明的开发者」或「已损坏」提示；不要因此盲目放行，校验不一致或来源不明时应停止安装。固定签名的摄像头授权延续方案与迁移边界见[专项说明](docs/STABLE_CAMERA_AUTH.md)。
 
@@ -88,27 +89,28 @@ QT_QPA_PLATFORM=offscreen ./run_tests.sh
 
 A small stock-quote window on the Mac desktop. It shows the price, the change, and an intraday chart, and it sends a system notification when a price you set is reached. It does not connect to a broker account, and it cannot place orders.
 
-Current version: **v1.4.126 Beta**. Updated: 2026-12-19.
+Current version: **v1.4.127 Beta**. Updated: 2026-12-21.
 
 This Beta release provides the installer, automatic updates, and the matching source through the release process.
 
 ## What changed in this version
 
-1. After installation, menus, buttons, and prompts follow the Mac language. Sixteen languages are included, including Chinese and English.
-2. If the Mac language is not one of those sixteen, the window uses English. Prices and percentage changes still use a decimal point, not a comma.
-3. The download page lists these sixteen interface languages. The page itself stays in Chinese.
+1. Search no longer replaces a Hong Kong or US stock with an A-share of the same name. Typing the full code finds it too.
+2. If nothing matches, the window says no matching stock was found.
+3. Quotes stop after you quit. If the trading calendar is not ready, a target price is not saved on a guessed date.
+4. The download page now says the file must come from that page, and what to click the first time you open it.
 
 ## Download and install
 
 For **Apple silicon Macs** only, and only **macOS 26 or later**. There is no build for macOS 25 or earlier, Intel, Windows, or Linux. Why this range: installed builds were checked on two local Macs running macOS 27. macOS 26 has full regression tests and native platform smoke tests in cloud CI, and has not had an on-device install check. Below this range, install or launch may fail. Upgrade the system before you try to reproduce a problem.
 
-The download page stays in Chinese and lists the sixteen interface languages. Open it with no extra parameters: [https://skyrocket-downloads.pages.dev/](https://skyrocket-downloads.pages.dev/). On that page, download `Skyrocket-V1.4.126.dmg`. Do not use the Source code archives GitHub generates at the bottom of a release as the installer. If the page will not start a download, use the [official release page](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0).
+The download page stays in Chinese and lists the sixteen interface languages. Open it with no extra parameters: [https://skyrocket-downloads.pages.dev/](https://skyrocket-downloads.pages.dev/). On that page, download `Skyrocket-V1.4.127.dmg`. Do not use the Source code archives GitHub generates at the bottom of a release as the installer. If the page will not start a download, use the [official release page](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0).
 
-1. Open the download page above and get `Skyrocket-V1.4.126.dmg`.
+1. Open the download page above and get `Skyrocket-V1.4.127.dmg`.
 2. Double-click the DMG, then double-click「一键安装」(one-click install) on the volume. It installs the app into Applications, moves the previous copy to the Trash, and shows the reason if it fails.
 3. Open `Skyrocket`. If macOS blocks it, read the [install guide](docs/INSTALL.md) (Chinese) and check the source and the checksum.
 
-The release also includes `Skyrocket-1.4.126-SHA256SUMS.txt`, with SHA-256 hashes for this version's DMG, app ZIP, and source ZIP. The install guide has the check command. If you cannot confirm the source, or the checksum does not match, do not run it.
+The release also includes `Skyrocket-1.4.127-SHA256SUMS.txt`, with SHA-256 hashes for this version's DMG, app ZIP, and source ZIP. The install guide has the check command. If you cannot confirm the source, or the checksum does not match, do not run it.
 
 **Not signed with an Apple Developer ID, and not notarized.** This project has no Apple Developer ID signature and no Apple notarization. Local signing only checks integrity and which build this is. Older releases used a temporary ad-hoc signature. Later fixed-signature releases use a certificate created for this project. Neither one means Apple has verified the developer or reviewed the app. The first open may say the developer cannot be identified, or that the app is damaged. Do not bypass that without checking. Stop if the checksum does not match or the source is unclear. How a fixed signature interacts with camera permission, and where that migration stops, is in [this note](docs/STABLE_CAMERA_AUTH.md) (Chinese).
 

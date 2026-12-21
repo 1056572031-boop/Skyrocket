@@ -10,7 +10,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 from sf_constants import TARGET_DIR_ABOVE, TARGET_DIR_BELOW
-from sf_calendar import next_trading_day, is_trading_day, is_trading_day_confirmed
+from sf_calendar import next_trading_day, is_trading_day_confirmed
 from sf_quote import _beijing_now
 
 STATE_PENDING = "pending"
@@ -137,23 +137,27 @@ def in_effect_window(alert, now):
 def _session_date_for(now):
     """给定北京时刻，返回目标价"生效日"（YYYY-MM-DD）。
 
-    v1.2.79 修正：原先只问"现在是不是连续竞价时段"，于是
-      - 开盘前（08:00）、午休（12:00）设目标价 → 被推到**下一个交易日**；
-    但当天明明还没收盘，正确结果是当天。改为：
-      - 当天是交易日且未到清空时刻（15:00:30）→ 当天（含盘前与午休）；
-      - 当天是交易日但已过清空时刻        → 下一交易日；
-      - 当天非交易日（周末/节假日） → 下一交易日。
-
-    R45：判定基线由"整点 15:00"改为与清空时刻同源的 15:00:30，
-    消除 15:00:00–15:00:29 这 30 秒"新目标归次日、旧目标当日才清"的空档。
+    未来交易日历尚未确认时返回空串，调用方必须提示用户稍后重试，
+    不能把工作日降级猜测当成目标价生效日。
     """
     now = _as_beijing(now)
     if now is None:
         return ""
     d = now.date()
-    if is_trading_day(d) and now < _day_clear_dt(d):
+    confirmed = is_trading_day_confirmed(d)
+    if confirmed is None:
+        return ""
+    if confirmed and now < _day_clear_dt(d):
         return d.strftime("%Y-%m-%d")
-    return next_trading_day(d).strftime("%Y-%m-%d")
+
+    for _ in range(366):
+        d += timedelta(days=1)
+        confirmed = is_trading_day_confirmed(d)
+        if confirmed is None:
+            return ""
+        if confirmed:
+            return d.strftime("%Y-%m-%d")
+    return ""
 
 
 def roll_to_trading_day(session_date, max_roll=30):
@@ -246,10 +250,13 @@ def validate_alert(direction, target):
 def make_alert(direction, target, now=None):
     """构造一条 alert dict（含 session_date / state / last_side）。"""
     now = now or _beijing_now()
+    session_date = _session_date_for(now)
+    if not session_date:
+        raise ValueError("交易日历尚未确认，暂不能确定目标价生效日")
     return {
         "direction": direction,
         "target": float(target),
-        "session_date": _session_date_for(now),
+        "session_date": session_date,
         "state": STATE_PENDING,
         "last_side": None,
     }

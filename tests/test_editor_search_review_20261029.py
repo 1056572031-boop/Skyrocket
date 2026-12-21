@@ -167,6 +167,71 @@ class SearchOrchestrationCase(SFCase):
         self.assertTrue(all(code.startswith("sh6") for code, _ in got), "有股票命中时基金不进候选")
         self.assertNotIn(("sh688999", "末尾的股票"), got, "超过上限的行不再收")
 
+    def test_a_unique_local_name_does_not_hide_the_overseas_listing(self):
+        """本地字典里「比亚迪」唯一，也不能因此跳过港股和美股。"""
+        self.track_patch(mock.patch.object(
+            sf_universe, "match_confident", return_value=[("sz002594", "比亚迪")]))
+        http = self.stub_http(
+            'v_hint="sz~002594~比亚迪~byd~GP-A^hk~01211~比亚迪股份~byd~GP^us~byddy.ps~比亚迪~byd~GP"')
+        self.assertEqual(
+            [code for code, _name in sf_quote.search_stocks("比亚迪")],
+            ["sz002594", "hk01211", "usbyddy"])
+        self.assertEqual(http.call_count, 1)
+
+    def test_a_local_name_is_kept_when_the_network_omits_it(self):
+        """联网没带回那只 A 股时，仍把它补在港股前面，而不是只剩海外结果。"""
+        self.track_patch(mock.patch.object(
+            sf_universe, "match_confident", return_value=[("sz002594", "比亚迪")]))
+        self.stub_http('v_hint="hk~01211~比亚迪股份~byd~GP^sh~~空代码~x~GP-A"')
+        self.assertEqual(sf_quote.search_stocks("比亚迪"), [
+            ("sz002594", "比亚迪"), ("hk01211", "比亚迪股份")])
+
+    def test_a_complete_a_share_code_still_skips_the_network(self):
+        self.track_patch(mock.patch.object(
+            sf_universe, "match_confident", return_value=[("sh600519", "贵州茅台")]))
+        http = self.stub_http(OSError("不该发请求"))
+        self.assertEqual(sf_quote.search_stocks("600519"), [("sh600519", "贵州茅台")])
+        self.assertEqual(http.call_count, 0)
+
+    def test_hong_kong_and_us_stocks_are_candidates(self):
+        """港股、美股不再被丢掉；美股去掉交易所后缀，类别字母留着。"""
+        body = ('v_hint="hk~00700~腾讯控股~tx~GP^us~aapl.oq~苹果~pg~GP'
+                '^us~brk.b.n~伯克希尔b~brk~GP^sz~200002~万科B~wkb~GP-B"')
+        self.stub_http(body)
+        self.assertEqual(sf_quote.search_stocks("腾讯"), [
+            ("hk00700", "腾讯控股"),
+            ("usaapl", "苹果"),
+            ("usbrk.b", "伯克希尔b"),
+        ])
+
+    def test_an_explicit_overseas_code_keeps_only_that_stock(self):
+        """hk00700 腾讯搜索不认，改查 00700，并且不把同号 A 股一起列出来。"""
+        http = self.stub_http(
+            'v_hint="hk~00700~腾讯控股~tx~GP^sz~000700~模塑科技~ms~GP-A"')
+        self.assertEqual(sf_quote.search_stocks("HK00700"), [("hk00700", "腾讯控股")])
+        self.assertIn("q=00700", http.call_args.args[0])
+        http = self.stub_http(
+            'v_hint="us~brk.b.n~伯克希尔b~b~GP^us~brk.a.n~伯克希尔~a~GP"')
+        self.assertEqual(sf_quote.search_stocks("usBRK.B"), [("usbrk.b", "伯克希尔b")])
+        self.assertIn("q=brk.b", http.call_args.args[0])
+
+    def test_us_quote_request_uses_the_uppercase_ticker(self):
+        """发给腾讯的地址必须是 usAAPL / usBRK.B / hk00700，不能是小写或搜索后缀。"""
+        http = self.stub_http('v_usAAPL="1~苹果~AAPL~10.0~9.0~";')
+        quote = sf_quote.fetch_quote("usaapl")
+        self.assertEqual(quote["name"], "苹果")
+        self.assertIn("q=usAAPL", http.call_args.args[0])
+        http = self.stub_http('v_usBRK.B="1~伯克希尔B~BRK.B~20.0~19.0~";')
+        sf_quote.fetch_quote("usbrk.b")
+        self.assertIn("q=usBRK.B", http.call_args.args[0])
+        http = self.stub_http('v_hk00700="1~腾讯控股~00700~30.0~29.0~";')
+        sf_quote.fetch_quote("hk700")
+        self.assertIn("q=hk00700", http.call_args.args[0])
+        http = self.stub_http("not-a-quote")
+        with self.assertRaises(sf_quote.QuoteDataError):
+            sf_quote.fetch_quote_fallback("usbrk.b")
+        self.assertIn("gb_brkb", http.call_args.args[0])
+
     def test_bonds_and_b_shares_on_the_exchanges_are_not_candidates(self):
         """沪深交易所上的债券、B 股既不是股票也不是 ETF/指数，不进候选。
 

@@ -417,7 +417,7 @@ class EditorSearchPaths(SFCase):
     def test_无结果与唯一重复各有其话(self):
         w = self._editor()
         editor_done(w, [], _peek(w, "_search_seq"))
-        self.assertIn("No matching A-share was found.", w.hint.text())
+        self.assertIn("No matching stock was found.", w.hint.text())
         editor_done(w, [(CODE, NAME)], _peek(w, "_search_seq"))
         self.assertIn("already showing", w.hint.text())
         self.assertEqual(self.applied, [])

@@ -71,7 +71,14 @@ class TestPureFuncs(unittest.TestCase):
     def test_normalize_code_rejects_illegal_prefix(self):
         # 2.1 建议项：非法输入仅 strip+lower 后原样返回，不误加前缀
         self.assertEqual(sf_utils.normalize_code("usAAPL"), "usaapl")
+        self.assertEqual(sf_utils.normalize_code("usaapl.oq"), "usaapl")
+        self.assertEqual(sf_utils.normalize_code("usBRK.B.N"), "usbrk.b")
+        self.assertEqual(sf_utils.normalize_code("usBRK.B"), "usbrk.b")
         self.assertEqual(sf_utils.normalize_code("hk00700"), "hk00700")
+        self.assertEqual(sf_utils.normalize_code("hk700"), "hk00700")
+        self.assertEqual(sf_utils.normalize_code("hkabcdef"), "hkabcdef")
+        self.assertEqual(sf_utils.normalize_code("us---"), "us---")
+        self.assertEqual(sf_utils.us_ticker("us-"), "")
         self.assertEqual(sf_utils.normalize_code("xx123456"), "xx123456")
         self.assertEqual(sf_utils.normalize_code(""), "")
 

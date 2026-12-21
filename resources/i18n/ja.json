@@ -25,7 +25,7 @@
     "editor.close_window": "Close replace-symbol window",
     "editor.code_not_found": "Code missing.",
     "editor.confirm_replace": "Confirm symbol replacement",
-    "editor.no_a_share_match": "No matching A-share was found.",
+    "editor.no_a_share_match": "No matching stock was found.",
     "editor.replace_failed": "Replace failed.",
     "editor.searching": "Searching...",
     "editor.symbol_input": "Symbol code or name field",

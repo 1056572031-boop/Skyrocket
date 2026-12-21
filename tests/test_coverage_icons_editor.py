@@ -888,7 +888,7 @@ class TestEditorSearchChain(SFCase):
     def test_no_hit_says_so_plainly(self):
         ed = _Editor()
         ed._on_search_done([], 1)
-        self.assertIn("No matching A-share was found.", ed.hint_text)
+        self.assertIn("No matching stock was found.", ed.hint_text)
 
     def test_single_hit_applies_and_closes(self):
         ed = _Editor(code="sh000001")

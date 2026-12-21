@@ -20,15 +20,26 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.4.126
+version 1.4.127
+# ---- v1.4.127：港股和美股不再被同名 A 股换掉；退出时行情会停 ----
+check sf_quote::_explicit_overseas_query
+check sf_quote::_search_security
+check sf_utils::us_ticker
+checkfile Contents/Resources/docs/README.md::v1.4.127 Beta**
+checkfile Contents/Resources/docs/INSTALL.md::v1.4.127
+testref tests/test_editor_search_review_20261029.py::SearchOrchestrationCase::test_a_unique_local_name_does_not_hide_the_overseas_listing
+testref tests/test_quote_runtime.py::TestQuoteRuntime::test_stop_requests_workers_and_waits_for_them
+testref tests/test_targets.py::TestSessionDateBoundary::test_make_alert_rejects_unconfirmed_session_date
+
+# version 1.4.126
 # ---- v1.4.126：安装后的界面跟随 Mac 语言；股价数字仍用小数点 ----
 check sf_i18n::startup_context
 check sf_i18n::choose_language
 check sf_notify_v2::render_notification
 check sf_update_window_port::make_update_flow_port
 check sf_target_lifecycle::commit_target_tick
-checkfile Contents/Resources/docs/README.md::v1.4.126 Beta**
-checkfile Contents/Resources/docs/INSTALL.md::v1.4.126
+# checkfile Contents/Resources/docs/README.md::v1.4.126 Beta**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.4.126
 testref tests/test_i18n_core.py::LanguageTagTests::test_case_encoding_and_duplicates_collapse_to_zh_hans
 testref tests/test_i18n_notify_v2.py::NotifyV2Tests::test_state_machine_and_rollback_gate
 

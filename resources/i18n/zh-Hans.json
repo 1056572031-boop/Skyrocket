@@ -25,7 +25,7 @@
     "editor.close_window": "关闭替换股票窗口",
     "editor.code_not_found": "未找到该代码",
     "editor.confirm_replace": "确定替换股票",
-    "editor.no_a_share_match": "未找到匹配的 A 股",
+    "editor.no_a_share_match": "未找到匹配的股票",
     "editor.replace_failed": "替换失败",
     "editor.searching": "搜索中...",
     "editor.symbol_input": "股票代码或名称输入框",

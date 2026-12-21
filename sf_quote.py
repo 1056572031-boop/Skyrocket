@@ -52,14 +52,14 @@ from sf_constants import (CONFIG_PATH, EASTMONEY_SEARCH_URL, EASTMONEY_TOKEN_DEF
 from sf_logging import log_line, log_line_throttled
 from sf_network import QuoteDataError, get_last_http_status, http_get
 # 交易所判定唯一实现在 sf_utils；它只依赖标准库，不回引行情或 Qt 模块。
-from sf_utils import market_prefix, normalize_code
+from sf_utils import market_prefix, normalize_code, us_ticker
 # v1.2.80：休市判定统一走 sf_calendar.is_holiday（内置 2026 + 深交所未来月表缓存，
 # 调用线程上不发网络请求），避免 market_status/_is_trading_time 只认 2026 内置表、
 # 在 2027+ 节假日把休市误判为交易日。
 from sf_calendar import is_holiday
 # v1.3.66：本地股票字典（全 A 代码/名称表）。导入即注册，搜索时先查它。
 import sf_universe as universe
-from sf_universe import fold_name
+from sf_universe import code_shape, fold_name
 
 _LAST_QUOTE_SOURCE = None     # 最近一次成功行情来源："tencent"/"sina"
 
@@ -391,11 +391,18 @@ def _tencent_code(code):
         if digits.isdigit() and len(digits) < 6:
             digits = digits.ljust(6, "0")
         return "bj" + digits
-    # v1.2.71 第4轮走查：港股/美股原样返回（腾讯接口本就用 hk00700 / usaapl 形式）。
-    # 此前这两类会穿过分支落到下方裸代码兜底被强加 "sz" 前缀 —— 实测
-    # hk00700→"szhk00700"、usaapl→"szusaapl"，腾讯接口恒返回空，自选美股/港股时
-    # 行情与分时主源双双失效（v1.2.69 只修了新浪备源的 _sina_list_symbol，漏了这里）。
-    if c.startswith(("hk", "us")):
+    # 港股不足 5 位时补零（hk700 接口不认，hk00700 才认）。美股请求必须大写，
+    # 并去掉搜索行带来的交易所后缀：usaapl / aapl.oq 都要变成 usAAPL，
+    # usbrk.b 要变成 usBRK.B。程序内部仍存小写，只在发给腾讯时改。
+    if c.startswith("hk"):
+        digits = c[2:]
+        if digits.isdigit() and 1 <= len(digits) <= 5:
+            digits = digits.zfill(5)
+        return "hk" + digits
+    if c.startswith("us"):
+        ticker = us_ticker(c)
+        if ticker:
+            return "us" + ticker.upper()
         return c
     if c.startswith(("sh", "sz")):
         return c
@@ -508,7 +515,8 @@ def _sina_list_symbol(code):
     if c.startswith("hk"):
         return c                      # hk00700
     if c.startswith("us"):
-        return "gb_" + c[2:]          # usaapl -> gb_aapl
+        ticker = us_ticker(c)
+        return "gb_" + (ticker or c[2:]).replace(".", "")   # usaapl -> gb_aapl，usbrk.b -> gb_brkb
     return c                          # sh600519 / sz000001 / bj...
 
 
@@ -664,7 +672,7 @@ def _fetch_quote_primary(code):
     （模块 docstring 的字段契约），尾部扩展字段经 _optional_quote_field 容错读取。
     抛 QuoteDataError 表示"不是网络问题、是内容不像行情"，由上层计入格式错误连击。
     """
-    data = http_get(QUOTE_URL % code)
+    data = http_get(QUOTE_URL % _tencent_code(code))
     if '="' not in data:
         raise QuoteDataError("malformed payload: %r" % data[:80])
     _require_payload_terminator(data, "primary")
@@ -1369,11 +1377,57 @@ def eastmoney_search_bj(keyword, count=8):
             return []
         return []
 
+
+def _explicit_overseas_query(kw):
+    """用户写了完整的港股或美股代码时，返回 (要的代码, 发给腾讯的词)。
+
+    腾讯搜索不认 hk00700 / usAAPL 这种带市场前缀的写法，要改成 00700 / aapl。
+    不是这种写法时，第二个值就是原词，第一个值是空串。
+    """
+    if kw.startswith("hk") and kw[2:].isdigit() and 1 <= len(kw[2:]) <= 5:
+        code = normalize_code(kw)
+        return code, code[2:]
+    if kw.startswith("us"):
+        ticker = us_ticker(kw)
+        if ticker and (kw == "us" + ticker or kw.startswith("us" + ticker + ".")):
+            return "us" + ticker, ticker
+    return "", kw
+
+
+def _search_security(market, symbol, kind):
+    """搜索行 → (stock 或 fund, 程序内代码)。不收的行返回 ("", "")。
+
+    沪深北仍只收 A 股和 ETF/LOF/指数。港股、美股收类型为 GP 的股票，
+    美股去掉交易所后缀（aapl.oq → usaapl，brk.b.n → usbrk.b）。
+    """
+    market = (market or "").lower()
+    kind = kind or ""
+    symbol = str(symbol or "").strip()
+    if market in ("sh", "sz", "bj"):
+        if kind.startswith("GP-A"):
+            bucket = "stock"
+        elif kind in _SECOND_TIER_KINDS:
+            bucket = "fund"
+        else:
+            return "", ""
+        if not symbol:
+            return "", ""
+        return bucket, market + symbol.lower()
+    if market in ("hk", "us") and kind == "GP" and symbol:
+        code = normalize_code(market + symbol)
+        if market == "hk" and len(code) == 7 and code.startswith("hk") and code[2:].isdigit():
+            return "stock", code
+        if market == "us" and code.startswith("us") and us_ticker(code):
+            return "stock", code
+    return "", ""
+
+
 def search_stocks(keyword):
     """股票搜索编排器：缓存 → 本地确定匹配 → 腾讯主搜 ∥ 东财北交所兜底 → 本地模糊救场。
 
     名称搜索只在没有任何股票命中时，才把沪深 ETF / LOF 和指数作为候选（搜「沪深300」
     能看到指数本身）；有股票命中时它们不出现，搜「茅台」仍然只得到贵州茅台。
+    港股和美股股票与 A 股一起进候选。用户直接写 hk00700 / usAAPL 时只保留这一只。
     按代码数字找同号候选（交易所前缀写错时）走 `search_by_digits`。
 
     顺序与理由：
@@ -1407,7 +1461,9 @@ def search_stocks(keyword):
         _local = universe.match_confident(kw)
     except Exception:
         _local = []
-    if _local:
+    # 完整的 A 股代码本地能确定就不用联网。名称不行：本地唯一命中会直接换股并关掉窗口，
+    # 同名的港股、美股就再也出不来（比亚迪、中芯国际、京东都是这样）。
+    if _local and code_shape(kw):
         _search_cache_put(kw, _local)
         return list(_local)
     # 顺带触发后台字典刷新（字典缺失/过期时才真的发请求，且绝不阻塞本次搜索）
@@ -1415,7 +1471,8 @@ def search_stocks(keyword):
         universe.ensure_ready()
     except Exception:
         pass
-    url = SEARCH_URL % urllib.parse.quote(kw)
+    wanted, query = _explicit_overseas_query(kw)
+    url = SEARCH_URL % urllib.parse.quote(query)
     # v1.3.65：东财（北交所兜底）与腾讯主搜索**并行**。旧实现等腾讯返回后才
     # 串行发起东财，两趟耗时相加（实测合计 187ms 均值，东财单趟 66~225ms）。
     # 并行后总耗时 = max(腾讯, 东财)。连接池本身有 threading.Lock，可安全并发取用。
@@ -1442,21 +1499,20 @@ def search_stocks(keyword):
         payload = data.split('="', 1)[1].rstrip('";\n')
         for it in payload.split("^"):
             f = it.split("~")
-            if len(f) < 5 or f[0] not in ("sh", "sz", "bj"):
+            if len(f) < 5:
                 continue
-            # 股票：GP-A 及其板块后缀（GP-A-KCB 等）。ETF / LOF / 指数另放第二队，
-            # 只在没有任何股票命中时才作为候选 —— 搜"茅台"不该混进一堆茅台主题 ETF，
-            # 把原本唯一命中自动替换的体验变成要多点一次。jj（场外基金）不收。
-            is_stock = f[4].startswith("GP-A")
-            if not is_stock and f[4] not in _SECOND_TIER_KINDS:
+            # 股票：沪深北 GP-A（含 GP-A-KCB 等）以及港股、美股 GP。
+            # ETF / LOF / 指数另放第二队，只在没有任何股票命中时才作为候选
+            # —— 搜"茅台"不该混进一堆茅台主题 ETF。jj（场外基金）不收。
+            bucket, c = _search_security(f[0], f[1], f[4])
+            if not bucket:
                 continue
-            target = out if is_stock else funds
+            target = out if bucket == "stock" else funds
             if len(target) >= SEARCH_MAX_RESULTS:
                 continue
             # 接口返回 \uXXXX 字面转义，解码为真实名称
             name = re.sub(r"\\u([0-9a-fA-F]{4})",
                           lambda m: chr(int(m.group(1), 16)), f[2])
-            c = f[0] + f[1]
             if c not in seen:                      # v1.2.69：同源重复也去重
                 seen.add(c)
                 target.append((c, name))
@@ -1475,12 +1531,22 @@ def search_stocks(keyword):
                 out.append((c, n))
                 if len(out) >= SEARCH_MAX_RESULTS:
                     break
+    # 用户写了完整的港股或美股代码时，不要把同号的 A 股一起列出来。
+    if wanted:
+        out = [row for row in out if row[0] == wanted]
+        funds = []
+    elif _local:
+        # 联网结果里没有这只本地股票时补上（断网时也还能换到它），已有的不重复。
+        have = {code for code, _name in out}
+        missing = [row for row in _local if row[0] not in have]
+        if missing:
+            out = missing + out
     # 没有任何股票命中时，沪深 ETF / LOF 和指数才进候选（例如搜「沪深300ETF」）。
     if not out and funds:
         out = funds[:SEARCH_MAX_RESULTS]
     # v1.3.66：联网 0 结果时用本地字典救场（断网 / 接口抽风 / 腾讯不认的写法
     # 如 "sz000651"、以及腾讯不覆盖的北交所股票）。本地也没有才真的返回空。
-    if not out:
+    if not out and not wanted:
         try:
             out = list(universe.match_fuzzy(kw, SEARCH_MAX_RESULTS))
         except Exception:
@@ -1528,10 +1594,11 @@ def search_by_digits(digits, prefer=""):
     if '="' in data:
         for it in data.split('="', 1)[1].rstrip('";\n').split("^"):
             f = it.split("~")
-            if len(f) < 5 or f[0] not in ("sh", "sz", "bj"):
+            if len(f) < 5:
                 continue
-            if f[4].startswith("GP-A") or f[4] in _SECOND_TIER_KINDS:
-                add(f[0] + f[1], _U_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), f[2]))
+            _bucket, code = _search_security(f[0], f[1], f[4])
+            if _bucket:
+                add(code, _U_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), f[2]))
     if not out:
         for code, name in eastmoney_search_bj(digits, count=SEARCH_MAX_RESULTS) or []:
             add(code, name)
