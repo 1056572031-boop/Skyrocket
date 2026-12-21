@@ -2,38 +2,38 @@
   "schema": 1,
   "channel": "stable",
   "stage": "beta",
-  "version": "1.4.126",
-  "release_sequence": 7,
-  "published_at": "2026-12-18T19:44:32Z",
+  "version": "1.4.127",
+  "release_sequence": 8,
+  "published_at": "2026-12-21T12:34:46Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "archive": {
-    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.126-macos.zip",
-    "size": 27851248,
-    "sha256": "8f3134b92bb5c762db403c7123e5b1bd60a719782e0cc38802681b453ee5faab"
-  },
-  "notes": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
+  "notes": "1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。\n2. 找不到股票时，会提示「未找到匹配的股票」。\n3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。\n4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。",
   "notes_by_locale": {
-    "en-US": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
-    "en-GB": "1. Menus and prompts follow the Mac language. Sixteen languages are included.\n2. Other languages use English. Prices keep a decimal point.\n3. The download page lists them and stays in Chinese.",
-    "zh-Hans": "1. 安装后，菜单和提示会跟着 Mac 的语言显示，共 16 种。\n2. 其他系统语言改用英语。股价仍用小数点。\n3. 下载页列出这些语言，页面本身仍是中文。",
-    "zh-Hant": "1. 安裝後，選單和提示會跟著 Mac 的語言顯示，共 16 種。\n2. 其他系統語言改用英語。股價仍用小數點。\n3. 下載頁列出這些語言，頁面本身仍是中文。",
-    "ja": "1. インストール後、メニューと案内は Mac の言語に従います。16 言語に対応します。\n2. それ以外は英語です。株価は小数点のままです。\n3. ダウンロードページに言語を載せ、ページは中国語です。",
-    "ko": "1. 설치 후 메뉴와 안내는 Mac 언어를 따릅니다. 16개 언어를 지원합니다.\n2. 그 밖은 영어입니다. 주가는 소수점을 유지합니다.\n3. 다운로드 페이지에 언어를 적고, 페이지는 중국어입니다.",
-    "es": "1. Tras instalarlo, menús y avisos siguen el idioma del Mac. Hay 16 idiomas.\n2. Los demás idiomas usan inglés. Los precios siguen con punto decimal.\n3. La página de descarga los lista y sigue en chino.",
-    "pt-BR": "1. Depois de instalar, menus e avisos seguem o idioma do Mac. Há 16 idiomas.\n2. Os demais idiomas usam inglês. Os preços continuam com ponto decimal.\n3. A página de download os lista e continua em chinês.",
-    "pt-PT": "1. Depois de instalar, menus e avisos seguem o idioma do Mac. Há 16 idiomas.\n2. Os outros idiomas usam inglês. Os preços continuam com ponto decimal.\n3. A página de transferência lista-os e continua em chinês.",
-    "fr": "1. Après l’installation, menus et messages suivent la langue du Mac. Seize langues sont prévues.\n2. Les autres langues passent en anglais. Les cours gardent le point.\n3. La page de téléchargement les liste et reste en chinois.",
-    "de": "1. Nach der Installation folgen Menüs und Hinweise der Mac-Sprache. Sechzehn Sprachen sind dabei.\n2. Andere Sprachen nutzen Englisch. Kurse bleiben mit Dezimalpunkt.\n3. Die Download-Seite nennt sie und bleibt chinesisch.",
-    "it": "1. Dopo l’installazione, menu e avvisi seguono la lingua del Mac. Ci sono 16 lingue.\n2. Le altre lingue usano l’inglese. I prezzi restano con il punto.\n3. La pagina di download le elenca e resta in cinese.",
-    "ru": "1. После установки меню и подсказки следуют языку Mac. Доступны 16 языков.\n2. Остальные языки переключают окно на английский. Цены остаются с точкой.\n3. Страница загрузки перечисляет их и остаётся на китайском.",
-    "tr": "1. Kurulumdan sonra menüler ve uyarılar Mac’in dilini izler. 16 dil vardır.\n2. Diğer diller İngilizce kullanılır. Fiyatlar ondalık noktayla kalır.\n3. İndirme sayfası bunları listeler ve Çince kalır.",
-    "id": "1. Setelah dipasang, menu dan petunjuk mengikuti bahasa Mac. Ada 16 bahasa.\n2. Bahasa lain memakai bahasa Inggris. Harga tetap memakai titik desimal.\n3. Halaman unduhan mencantumkannya dan tetap berbahasa Tionghoa.",
-    "vi": "1. Sau khi cài, menu và lời nhắc theo ngôn ngữ của Mac. Có 16 ngôn ngữ.\n2. Ngôn ngữ khác sẽ dùng tiếng Anh. Giá vẫn dùng dấu chấm.\n3. Trang tải xuống liệt kê chúng và vẫn là tiếng Trung."
+    "en-US": "1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。\n2. 找不到股票时，会提示「未找到匹配的股票」。\n3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。\n4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。",
+    "en-GB": "1. Same-name A-shares no longer hide Hong Kong or US stocks.\n2. No match says no matching stock was found.\n3. Quotes stop after quit, and an unready calendar does not guess the date.\n4. The download page says the file must come from that page.",
+    "zh-Hans": "1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。\n2. 找不到股票时，会提示「未找到匹配的股票」。\n3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。\n4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。",
+    "zh-Hant": "1. 搜尋時，港股和美股不再被同名的 A 股直接換掉，輸入港股或美股代碼也能找到。\n2. 找不到股票時，會提示「未找到匹配的股票」。\n3. 退出程式後行情會停下來。交易日還沒確認時，目標價不會按猜的日期保存。\n4. 下載頁寫清了第一次打開：檔案必須從本頁下載，並說明接下來點哪裡。",
+    "ja": "1. 同じ名前のA株が、香港株や米国株を隠さなくなりました。\n2. 見つからないときは、一致する株式がないと出ます。\n3. 終了後は株価更新が止まります。取引日が未確定なら、目標価格を推測の日付で保存しません。\n4. ダウンロードページに、ファイルは今のページから取ると書いてあります。",
+    "ko": "1. 같은 이름의 A주가 홍콩·미국 주식을 가리지 않습니다.\n2. 없으면 맞는 주식이 없다고 알려 줍니다.\n3. 종료하면 시세 갱신이 멈춥니다. 거래일이 확정되지 않으면 목표가를 짐작한 날짜로 저장하지 않습니다.\n4. 다운로드 페이지에 파일은 그 페이지에서 받아야 한다고 적혀 있습니다.",
+    "es": "1. Una acción A homónima ya no oculta Hong Kong ni EE. UU.\n2. Sin resultado, dice que no encontró la acción.\n3. Al salir, las cotizaciones paran. Sin calendario no adivina la fecha.\n4. La página de descarga exige el archivo de esa página.",
+    "pt-BR": "1. Uma ação A homônima não esconde mais Hong Kong nem os EUA.\n2. Sem resultado, diz que não encontrou a ação.\n3. Ao sair, as cotações param. Sem calendário, a data não é chute.\n4. A página de download exige o arquivo dela mesma.",
+    "pt-PT": "1. Uma ação A homónima deixa de esconder Hong Kong e os EUA.\n2. Sem resultado, diz que não encontrou a ação.\n3. Ao sair, as cotações param. Sem calendário, a data não é um palpite.\n4. A página de transferência exige o ficheiro dela mesma.",
+    "fr": "1. Une action A homonyme ne cache plus Hong Kong ni les USA.\n2. Sans résultat, aucune action ne correspond.\n3. Après fermeture, les cours s’arrêtent. Sans calendrier, pas de date devinée.\n4. La page dit que le fichier doit venir d’elle.",
+    "de": "1. Eine gleichnamige A-Aktie verdeckt Hongkong und die USA nicht mehr.\n2. Ohne Treffer: keine Aktie gefunden.\n3. Nach dem Beenden stoppt der Kurs. Ohne Kalender kein geratenes Datum.\n4. Die Download-Seite verlangt die Datei von dort.",
+    "it": "1. Un’azione A omonima non nasconde più Hong Kong o gli USA.\n2. Senza risultato, dice che non ha trovato l’azione.\n3. Dopo l’uscita i prezzi si fermano. Senza calendario, niente data indovinata.\n4. La pagina di download esige il file da lì.",
+    "ru": "1. Акция A с тем же именем больше не скрывает Гонконг или США.\n2. Если пусто, так и написано: акция не найдена.\n3. После выхода котировки стоп. Без календаря дата не угадывается.\n4. Страница загрузки требует файл оттуда.",
+    "tr": "1. Aynı adlı A hissesi artık Hong Kong veya ABD hissesini gizlemez.\n2. Sonuç yoksa, hisse bulunamadı der.\n3. Çıkınca fiyat durur. Takvim yoksa tarih tahmin edilmez.\n4. İndirme sayfası dosyanın oradan gelmesini ister.",
+    "id": "1. Saham A senama tidak lagi menutupi Hong Kong atau AS.\n2. Jika kosong, tertulis saham tidak ditemukan.\n3. Setelah keluar, harga berhenti. Tanpa kalender, tanggal tidak ditebak.\n4. Halaman unduhan meminta berkas dari halaman itu.",
+    "vi": "1. Cổ phiếu A cùng tên không còn che cổ phiếu Hồng Kông hoặc Mỹ.\n2. Không thấy thì báo là không tìm thấy cổ phiếu khớp.\n3. Thoát xong, giá ngừng cập nhật. Lịch chưa sẵn sàng thì không đoán ngày mục tiêu.\n4. Trang tải xuống nói tệp phải đến từ trang đó."
   },
   "i18n_release": true,
+  "archive": {
+    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.127-macos.zip",
+    "size": 27852942,
+    "sha256": "c13acc4e02c0cc1366dca71570f7e3210e9208b3eccb943c67475a3cd8a3bae6"
+  },
   "signature": {
     "algorithm": "ed25519",
-    "value": "5q0sndStW28AKMCuR11sTdw9GwGAFSyd+V8a0u87D5KZa7aEZ5iCdRRFDHPMNFSJD23pFdJtmEYD3oGcfd8XBQ=="
+    "value": "ydqqSCKVVxifC23zXBWy65M9/vumdGTGIJFyYjbJIaoDLVjKoHx9rHT76lDdRwuVs5frww0KiieZXG7YDoNNAw=="
   }
 }
