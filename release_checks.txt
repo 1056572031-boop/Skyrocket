@@ -20,13 +20,28 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.4.127
+version 1.4.128
+# ---- v1.4.128：搜索到美股或港股后正常显示行情 ----
+check sf_quote::market_today
+check sf_quote::_tencent_quote_code
+check sf_quote::_hong_kong_quote_is_current
+check sf_quote::_us_quote_is_current
+check sf_quote::_sina_us_source_time
+check sf_ui_render::chart_session_profile
+checkfile Contents/Resources/docs/README.md::v1.4.128 Beta**
+checkfile Contents/Resources/docs/INSTALL.md::v1.4.128
+testref tests/test_overseas_quote_display.py::HongKongQuoteTests::test_primary_uses_realtime_prefix_and_passes_session_freshness
+testref tests/test_overseas_quote_display.py::UnitedStatesQuoteTests::test_sina_us_fallback_layout_is_parsed
+testref tests/test_overseas_quote_display.py::OverseasSessionTests::test_us_trading_time_follows_new_york_session
+testref tests/test_overseas_quote_display.py::OverseasChartAxisTests::test_hk_axis_spans_330_minutes_with_lunch_pinned
+
+# version 1.4.127
 # ---- v1.4.127：港股和美股不再被同名 A 股换掉；退出时行情会停 ----
 check sf_quote::_explicit_overseas_query
 check sf_quote::_search_security
 check sf_utils::us_ticker
-checkfile Contents/Resources/docs/README.md::v1.4.127 Beta**
-checkfile Contents/Resources/docs/INSTALL.md::v1.4.127
+# checkfile Contents/Resources/docs/README.md::v1.4.127 Beta**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.4.127
 testref tests/test_editor_search_review_20261029.py::SearchOrchestrationCase::test_a_unique_local_name_does_not_hide_the_overseas_listing
 testref tests/test_quote_runtime.py::TestQuoteRuntime::test_stop_requests_workers_and_waits_for_them
 testref tests/test_targets.py::TestSessionDateBoundary::test_make_alert_rejects_unconfirmed_session_date

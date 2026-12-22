@@ -33,6 +33,20 @@ def fallback_payload(price="10.125", pre_close="10.000", high="11.000", low="9.0
     return 'var hq_str_test="Example,10,%s,%s,%s,%s";' % (pre_close, price, high, low)
 
 
+def us_fallback_payload(price="10.125", pre_close="10.000", high="11.000", low="9.000"):
+    fields = [""] * 38
+    fields[0] = "Example"
+    fields[1] = price
+    fields[2] = "1.25"
+    fields[4] = "0.125"
+    fields[6] = high
+    fields[7] = low
+    fields[25] = "Dec 21 04:00PM EST"
+    fields[26] = pre_close
+    fields[29] = "2026"
+    return 'var hq_str_gb_example="%s";' % ",".join(fields)
+
+
 class QuoteNumericFieldContracts(SFCase):
     def setUp(self):
         super().setUp()
@@ -146,9 +160,13 @@ class QuoteNumericFieldContracts(SFCase):
                                ("hk00700", "10.125"), ("usaapl", "10.12")):
             with self.subTest(code=code):
                 primary = self._fetch(primary_payload(primary_fields()), code=code)
-                fallback_input = (('var hq_str_hk00700="EXAMPLE,Example,10,10,11,9,'
-                                   '10.125,0.125,1.25,0,0,1,1,0,0,11,9,2026/11/13,10:00";')
-                                  if code.startswith("hk") else fallback_payload())
+                if code.startswith("hk"):
+                    fallback_input = ('var hq_str_hk00700="EXAMPLE,Example,10,10,11,9,'
+                                      '10.125,0.125,1.25,0,0,1,1,0,0,11,9,2026/11/13,10:00";')
+                elif code.startswith("us"):
+                    fallback_input = us_fallback_payload()
+                else:
+                    fallback_input = fallback_payload()
                 fallback = self._fetch(fallback_input, code=code, primary=False)
                 self.assertEqual(primary["price"], expected)
                 self.assertEqual(fallback["price"], expected)

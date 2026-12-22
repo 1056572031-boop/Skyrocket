@@ -58,6 +58,13 @@ class DiagnosticSources:
     bundle_id: str
 
 
+def _expired_for_code(expired, alert, now, code):
+    try:
+        return expired(alert, now, code=code)
+    except TypeError:
+        return expired(alert, now)
+
+
 def prepare_diagnostics(window, temp_out, sources: DiagnosticSources, *,
                         feedback_context: dict[str, Any] | None = None):
     from sf_diagnostics import DiagnosticArchive, write_attachments as write_diagnostic_attachments
@@ -225,7 +232,7 @@ def prepare_diagnostics(window, temp_out, sources: DiagnosticSources, *,
         for alert in alerts:
             if not isinstance(alert, dict):
                 target_counts["invalid"] += 1
-            elif sources.expired(alert, now):
+            elif _expired_for_code(sources.expired, alert, now, window.code):
                 target_counts["expired"] += 1
             elif alert.get("state") == STATE_HIT:
                 target_counts["hit"] += 1

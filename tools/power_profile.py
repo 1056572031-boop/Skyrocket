@@ -193,9 +193,9 @@ def measure(mode, seconds, net, profile, native=False, vary=False):
         return (9 * 60 + 30 <= hm <= 11 * 60 + 30) or (13 * 60 <= hm <= 15 * 60)
 
     trading = _in_session(anchor)
-    M.market_status = lambda now=None: (None if trading else ("已收盘", M.FG_DIM))
+    M.market_status = lambda now=None, code="": (None if trading else ("已收盘", M.FG_DIM))
 
-    def _fixed_trading_time(now=None):
+    def _fixed_trading_time(now=None, code=""):
         """计数用替身：结果固定，但**调用次数**与真实实现一致，
         便于量出"每秒判几次现在几点"。单次真实耗时另用 microbench 测。"""
         bump("is_trading_time")

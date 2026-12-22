@@ -525,6 +525,28 @@ class TestRoutesHaveTeeth(RouteCase):
                                                   fixture="light")
         self.assertFalse(ok, "关卡站在安全一侧却不报错，等于没测这一族缺陷：%s" % detail)
 
+    def test_light_fixture_retries_once_when_the_temporary_identity_disappears(self):
+        calls = []
+
+        def fake(_work, tag):
+            calls.append(tag)
+            if len(calls) == 1:
+                raise VIP.NoFixture("公开运行器没有临时签名 identity，轻量夹具未运行")
+            return Path("app"), "ABC"
+
+        with mock.patch.object(VIP, "_light_signed_app", side_effect=fake):
+            app, pin = VIP.light_signed_app(Path("work"), "probe")
+        self.assertEqual(calls, ["probe", "probe-retry"])
+        self.assertEqual((app, pin), (Path("app"), "ABC"))
+
+    def test_light_fixture_does_not_retry_a_different_missing_precondition(self):
+        def fake(_work, _tag):
+            raise VIP.NoFixture("这台机器不能 ad-hoc 签名")
+
+        with mock.patch.object(VIP, "_light_signed_app", side_effect=fake):
+            with self.assertRaises(VIP.NoFixture):
+                VIP.light_signed_app(Path("work"), "probe")
+
 
 if __name__ == "__main__":
     unittest.main()

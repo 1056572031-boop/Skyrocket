@@ -1,0 +1,445 @@
+# -*- coding: utf-8 -*-
+"""美股 / 港股行情链路回归：实时前缀、来源时区、交易时段与分时窗口。"""
+import datetime
+import json
+from types import SimpleNamespace
+from unittest import mock
+
+import sf_quote as q
+from tests._base import SFCase
+
+_TZ = datetime.timezone(datetime.timedelta(hours=8))
+from zoneinfo import ZoneInfo
+_NY = ZoneInfo("America/New_York")
+minute_primary = q._fetch_minute_primary   # discipline-ok(R5): 分时主源解析层本身是被测对象
+
+
+def _hk_payload(ts="2026/12/22 10:21:07", price="350.400", pre_close="349.400"):
+    fields = [""] * 78
+    fields[0] = "100"
+    fields[1] = "腾讯控股"
+    fields[2] = "00700"
+    fields[3] = price
+    fields[4] = pre_close
+    fields[5] = "352.200"
+    fields[6] = "4000000"
+    fields[30] = ts
+    fields[31] = "1.000"
+    fields[32] = "0.29"
+    fields[33] = "352.200"
+    fields[34] = "348.000"
+    fields[36] = "4000000"
+    fields[47] = "1.51"
+    fields[48] = "633.700"
+    return 'v_r_hk00700="%s";' % "~".join(fields)
+
+
+def _us_payload(ts="2026-12-21 16:00:01"):
+    fields = [""] * 73
+    fields[1:5] = ["苹果", "AAPL.OQ", "342.01", "337.76"]
+    fields[30] = ts
+    fields[31:35] = ["4.25", "1.26", "342.59", "336.00"]
+    return 'v_usAAPL="%s";' % "~".join(fields)
+
+
+def _sina_us_payload():
+    fields = [""] * 38
+    fields[0] = "苹果"
+    fields[1] = "342.0100"
+    fields[2] = "1.26"
+    fields[4] = "4.2500"
+    fields[6] = "342.5900"
+    fields[7] = "336.0000"
+    fields[25] = "Dec 21 04:00PM EST"
+    fields[26] = "337.7600"
+    fields[29] = "2026"
+    return 'var hq_str_gb_aapl="%s";' % ",".join(fields)
+
+
+class HongKongQuoteTests(SFCase):
+    def test_primary_uses_realtime_prefix_and_passes_session_freshness(self):
+        now = datetime.datetime(2026, 12, 22, 10, 21, 30, tzinfo=_TZ)
+        with mock.patch.object(q, "http_get", return_value=_hk_payload()) as http:
+            quote = q.fetch_quote("hk00700")
+            self.assertIn("q=r_hk00700", http.call_args.args[0])
+        self.assertEqual(quote["price"], "350.400")
+        self.assertEqual(quote["name"], "腾讯控股")
+        self.assertEqual((quote["limit_up"], quote["limit_down"]), ("", ""))
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-22T10:21:07+08:00")
+        self.assertTrue(q.quote_is_current(quote, now))
+
+    def test_sina_fallback_uses_realtime_prefix_and_keeps_layout(self):
+        raw = ('var hq_str_rt_hk00700="TENCENT,腾讯控股,352.200,349.400,352.200,348.000,'
+               '350.400,1.000,0.286,350.200,350.400,1432451392.380,4087153,12.751,0.000,'
+               '631.641,333.000,2026/12/22,10:21:55,30|3,N|Y|Y,0.000|0.000|0";')
+        now = datetime.datetime(2026, 12, 22, 10, 22, 5, tzinfo=_TZ)
+        with mock.patch.object(q, "http_get", return_value=raw) as http:
+            quote = q.fetch_quote_fallback("hk00700")
+            self.assertIn("list=rt_hk00700", http.call_args.args[0])
+        self.assertEqual(quote["price"], "350.400")
+        self.assertEqual(quote["pre_close"], "349.400")
+        self.assertEqual(quote["high"], "352.200")
+        self.assertEqual(quote["low"], "348.000")
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-22T10:21:55+08:00")
+        self.assertTrue(q.quote_is_current(quote, now))
+
+    def test_friday_close_is_current_on_weekend_and_monday_preopen(self):
+        quote = q.QuoteData({"price": "350.400"}, "2026/12/18 16:08:00", source_code="hk00700")
+        saturday = datetime.datetime(2026, 12, 19, 11, 0, tzinfo=_TZ)
+        monday_preopen = datetime.datetime(2026, 12, 21, 9, 0, tzinfo=_TZ)
+        self.assertTrue(q.quote_is_current(quote, saturday))
+        self.assertTrue(q.quote_is_current(quote, monday_preopen))
+
+    def test_old_close_is_not_current_after_following_sessions_close(self):
+        quote = q.QuoteData({"price": "350.400"}, "2026/12/18 16:08:00", source_code="hk00700")
+        later_evening = datetime.datetime(2026, 12, 24, 17, 0, tzinfo=_TZ)
+        self.assertFalse(q.quote_is_current(quote, later_evening))
+
+    def test_after_close_keeps_same_day_close(self):
+        quote = q.QuoteData({"price": "350.400"}, "2026/12/22 16:08:00", source_code="hk00700")
+        evening = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=_TZ)
+        self.assertTrue(q.quote_is_current(quote, evening))
+
+    def test_transition_into_closing_auction_keeps_recent_quote(self):
+        quote = q.QuoteData({"price": "350.400"}, "2026/12/22 15:59:45", source_code="hk00700")
+        auction_start = datetime.datetime(2026, 12, 22, 16, 1, 30, tzinfo=_TZ)
+        self.assertTrue(q.quote_is_current(quote, auction_start))
+
+
+class UnitedStatesQuoteTests(SFCase):
+    def test_primary_timestamp_is_new_york_time(self):
+        with mock.patch.object(q, "http_get", return_value=_us_payload()):
+            quote = q.fetch_quote("usaapl")
+        self.assertEqual(quote["price"], "342.01")
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-22T05:00:01+08:00")
+        daytime = datetime.datetime(2026, 12, 22, 10, 0, tzinfo=_TZ)
+        self.assertTrue(q.quote_is_current(quote, daytime))
+
+    def test_sina_us_fallback_layout_is_parsed(self):
+        with mock.patch.object(q, "http_get", return_value=_sina_us_payload()) as http:
+            quote = q.fetch_quote_fallback("usaapl")
+            self.assertIn("list=gb_aapl", http.call_args.args[0])
+        self.assertEqual(quote["name"], "苹果")
+        self.assertEqual(quote["price"], "342.01")
+        self.assertEqual(quote["pre_close"], "337.7600")
+        self.assertAlmostEqual(float(quote["pct"]), (342.01 - 337.76) / 337.76 * 100, places=6)
+        self.assertEqual(quote["high"], "342.5900")
+        self.assertEqual(quote["low"], "336.0000")
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-22T05:00:00+08:00")
+
+    def test_regular_session_delayed_quote_is_current_but_expires_later(self):
+        now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)   # 纽约 10:00 EST
+        fresh = q.QuoteData({"price": "342.01"}, "2026-12-22 09:50:00", source_code="usAAPL")
+        expired = q.QuoteData({"price": "342.01"}, "2026-12-22 09:40:00", source_code="usAAPL")
+        self.assertTrue(q.quote_is_current(fresh, now))
+        self.assertFalse(q.quote_is_current(expired, now))
+
+    def test_open_grace_keeps_prior_close_until_delayed_feed_arrives(self):
+        prior_close = q.QuoteData({"price": "342.01"}, "2026-12-21 16:00:00", source_code="usAAPL")
+        early = datetime.datetime(2026, 12, 22, 22, 35, tzinfo=_TZ)   # 纽约 09:35 EST
+        late = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)    # 纽约 10:00 EST
+        self.assertTrue(q.quote_is_current(prior_close, early))
+        self.assertFalse(q.quote_is_current(prior_close, late))
+
+
+class SinaUsFallbackRejectionTests(SFCase):
+    def _payload(self, **overrides):
+        fields = [""] * 38
+        fields[0] = "苹果"
+        fields[1] = "342.01"
+        fields[25] = "Dec 21 04:00PM EST"
+        fields[26] = "337.76"
+        fields[29] = "2026"
+        for key, value in overrides.items():
+            fields[int(key[1:])] = value
+        return 'var hq_str_gb_aapl="%s";' % ",".join(fields)
+
+    def test_incomplete_and_invalid_us_payloads_are_rejected(self):
+        cases = [
+            'var hq_str_gb_aapl="苹果,342.01";',
+            self._payload(f1="nan"),
+            self._payload(f25=""),
+            self._payload(f25="Xxx 21 04:00PM EST"),
+            self._payload(f25="Dec 21 0400PM EST"),
+            self._payload(f25="Feb 30 04:00PM EST"),
+            self._payload(f29="20"),
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw[:40]), mock.patch.object(q, "http_get", return_value=raw):
+                with self.assertRaises(q.QuoteDataError):
+                    q.fetch_quote_fallback("usaapl")
+
+    def test_midnight_and_noon_us_timestamps_convert_from_new_york(self):
+        with mock.patch.object(q, "http_get", return_value=self._payload(f25="Dec 21 12:00AM EST")):
+            midnight = q.fetch_quote_fallback("usaapl")
+        self.assertEqual(midnight.source_time.isoformat(), "2026-12-21T13:00:00+08:00")
+        with mock.patch.object(q, "http_get", return_value=self._payload(f25="Dec 21 12:00PM EST")):
+            noon = q.fetch_quote_fallback("usaapl")
+        self.assertEqual(noon.source_time.isoformat(), "2026-12-22T01:00:00+08:00")
+
+
+class OverseasSessionTests(SFCase):
+    def test_hk_market_status_covers_session_labels(self):
+        def status(hour, minute, day=22):
+            when = datetime.datetime(2026, 12, day, hour, minute, tzinfo=_TZ)
+            return q.market_status(when, "hk00700")
+
+        self.assertEqual(status(9, 0)[0], "未开盘")
+        self.assertIsNone(status(10, 0))
+        self.assertEqual(status(12, 30)[0], "午间休市")
+        self.assertIsNone(status(14, 0))
+        self.assertEqual(status(16, 30)[0], "已收盘")
+        self.assertEqual(status(10, 0, day=26)[0], "休市")
+
+    def test_market_status_renders_market_session_auction_labels(self):
+        hk = datetime.datetime(2026, 12, 22, 16, 5, tzinfo=_TZ)
+        a_end = datetime.datetime(2026, 12, 22, 9, 27, tzinfo=_TZ)
+        self.assertEqual(q.market_status(hk, "hk00700")[0], "收市竞价")
+        self.assertEqual(q.market_status(a_end, "sh600519")[0], "竞价结束")
+
+        when = datetime.datetime(2026, 12, 22, 9, 20, tzinfo=_TZ)
+        with mock.patch.object(q, "auction_status", return_value="集合竞价"):
+            self.assertEqual(q.market_status(when, "sh600519")[0], "集合竞价")
+        with mock.patch.object(q, "auction_status", return_value="竞价结束"):
+            self.assertEqual(q.market_status(when, "sh600519")[0], "竞价结束")
+
+    def test_market_status_a_share_auction_end_label_is_rendered(self):
+        when = datetime.datetime(2026, 12, 22, 9, 27, tzinfo=_TZ)
+        with mock.patch.object(q, "auction_status", return_value="竞价结束"):
+            self.assertEqual(q.market_status(when, "sh600519")[0], "竞价结束")
+
+    def test_us_market_status_before_new_york_open(self):
+        preopen = datetime.datetime(2026, 12, 22, 22, 0, tzinfo=_TZ)   # 纽约 09:00 EST
+        self.assertEqual(q.market_status(preopen, "usAAPL")[0], "未开盘")
+        self.assertFalse(q._is_trading_time(preopen, "usAAPL"))  # discipline-ok(R5): 时段判定本身是被测对象
+
+    def test_market_session_names_a_share_auction_phases(self):
+        auction = datetime.datetime(2026, 12, 22, 9, 20, tzinfo=_TZ)
+        auction_end = datetime.datetime(2026, 12, 22, 9, 27, tzinfo=_TZ)
+        self.assertEqual(q.market_session("sh600519", auction).phase, "auction")
+        self.assertEqual(q.market_session("sh600519", auction_end).phase, "auction_end")
+
+        holiday = datetime.datetime(2026, 12, 25, 10, 0, tzinfo=_TZ)
+        close = q.QuoteData({"price": "350.400"}, "2026/12/24 16:08:00", source_code="hk00700")
+        self.assertFalse(q._is_trading_time(holiday, "hk00700"))  # discipline-ok(R5): 会话判定本身是被测对象
+        self.assertEqual(q.market_status(holiday, "hk00700")[0], "休市")
+        self.assertFalse(q.quote_is_current(close, holiday))
+
+    def test_us_weekday_holiday_is_closed_and_not_current(self):
+        holiday = datetime.datetime(2026, 12, 25, 23, 0, tzinfo=_TZ)  # 纽约 10:00 EST
+        close = q.QuoteData({"price": "342.01"}, "2026-12-24 16:00:00", source_code="usAAPL")
+        self.assertFalse(q._is_trading_time(holiday, "usAAPL"))  # discipline-ok(R5): 会话判定本身是被测对象
+        self.assertEqual(q.market_status(holiday, "usAAPL")[0], "休市")
+        self.assertFalse(q.quote_is_current(close, holiday))
+
+    def test_us_holiday_calendar_covers_2026_2027_weekdays(self):
+        for iso in (
+            "2026-01-19", "2026-02-16", "2026-05-25", "2026-07-03", "2026-09-07", "2026-11-26",
+            "2027-01-18", "2027-02-15", "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06",
+            "2027-11-25", "2027-12-24",
+        ):
+            with self.subTest(iso=iso):
+                day = datetime.date.fromisoformat(iso)
+                self.assertFalse(q.market_trading_day("usAAPL", day))  # discipline-ok(R5): 市场假期辅助逻辑
+                when = datetime.datetime(day.year, day.month, day.day, 10, 0, tzinfo=_NY)
+                self.assertEqual(q.market_session("usAAPL", when).phase, "holiday")
+                self.assertEqual(q.market_status(when, "usAAPL")[0], "休市")
+
+    def test_us_holiday_quote_is_not_current_on_holiday(self):
+        for iso in ("2026-01-19", "2026-05-25", "2026-09-07", "2026-11-26"):
+            day = datetime.date.fromisoformat(iso)
+            when = datetime.datetime(day.year, day.month, day.day, 10, 0, tzinfo=_NY)
+            quote = q.QuoteData({"price": "100.00"}, f"{(day - datetime.timedelta(days=1)).isoformat()} 16:00:00", source_code="usAAPL")
+            with self.subTest(iso=iso):
+                self.assertFalse(q._is_trading_time(when, "usAAPL"))  # discipline-ok(R5): 会话判定本身是被测对象
+                self.assertFalse(q.quote_is_current(quote, when))
+
+    def test_us_early_close_days_stop_at_new_york_1300(self):
+        for iso, pre, post in (
+            ("2026-11-27", (12, 59), (13, 1)),
+            ("2026-12-24", (12, 59), (13, 1)),
+            ("2027-11-26", (12, 59), (13, 1)),
+        ):
+            day = datetime.date.fromisoformat(iso)
+            with self.subTest(iso=iso):
+                before = datetime.datetime(day.year, day.month, day.day, pre[0], pre[1], tzinfo=_NY)
+                after = datetime.datetime(day.year, day.month, day.day, post[0], post[1], tzinfo=_NY)
+                self.assertTrue(q._is_trading_time(before, "usAAPL"))  # discipline-ok(R5): 时段判定本身是被测对象
+                self.assertEqual(q.market_session("usAAPL", before).phase, "regular")
+                self.assertFalse(q._is_trading_time(after, "usAAPL"))  # discipline-ok(R5): 同上
+                self.assertEqual(q.market_session("usAAPL", after).phase, "closed")
+                self.assertEqual(q.market_clear_at("usAAPL", day).astimezone(_NY).strftime("%H:%M:%S"), "13:00:30")
+
+    def test_us_quote_is_not_current_more_than_four_days_old(self):
+        quote = q.QuoteData({"price": "100.00"}, "2026-10-12 16:00:00", source_code="usAAPL")
+        now = datetime.datetime(2026, 10, 18, 10, 0, tzinfo=_TZ)
+        self.assertFalse(q.quote_is_current(quote, now))
+
+    def test_us_quote_is_not_current_when_a_trading_day_separates_it(self):
+        quote = q.QuoteData({"price": "100.00"}, "2026-10-15 16:00:00", source_code="usAAPL")
+        now = datetime.datetime(2026, 10, 18, 10, 0, tzinfo=_TZ)
+        self.assertFalse(q.quote_is_current(quote, now))
+
+    def test_market_session_exposes_clear_time_for_overseas_markets(self):
+        hk = q.market_session("hk00700", datetime.datetime(2026, 12, 22, 15, 30, tzinfo=_TZ))
+        us = q.market_session("usAAPL", datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ))
+        self.assertTrue(hk.is_trading)
+        self.assertEqual(hk.phase, "regular")
+        self.assertEqual(hk.clear_at.isoformat(), "2026-12-22T16:10:30+08:00")
+        self.assertTrue(us.is_trading)
+        self.assertEqual(us.phase, "regular")
+        self.assertEqual(us.clear_at.isoformat(), "2026-12-23T05:00:30+08:00")
+
+    def test_market_session_covers_hk_auction_and_a_share_auction_phases(self):
+        hk_auction = q.market_session("hk00700", datetime.datetime(2026, 12, 22, 16, 5, tzinfo=_TZ))
+        self.assertEqual(hk_auction.phase, "auction")
+        self.assertFalse(hk_auction.is_trading)
+        a_auction_end = q.market_session("sh600519", datetime.datetime(2026, 12, 22, 9, 27, tzinfo=_TZ))
+        self.assertEqual(a_auction_end.phase, "auction_end")
+        a_lunch = q.market_session("sh600519", datetime.datetime(2026, 12, 22, 12, 0, tzinfo=_TZ))
+        self.assertEqual(a_lunch.phase, "lunch")
+
+    def test_unknown_market_holiday_falls_back_to_weekday_rule(self):
+        self.assertFalse(q._market_holiday("unknown", datetime.date(2026, 12, 22)))  # discipline-ok(R5): 市场会话辅助函数是本测试的被测对象。
+
+    def test_market_date_helpers_accept_iso_strings(self):
+        self.assertTrue(q.market_trading_day("hk00700", "2026-12-22"))
+        self.assertEqual(q.market_clear_at("usAAPL", "2026-12-22").isoformat(),
+                         "2026-12-23T05:00:30+08:00")
+
+    def test_hk_afternoon_session_extends_to_1600(self):
+        afternoon = datetime.datetime(2026, 12, 22, 15, 30, tzinfo=_TZ)
+        self.assertTrue(q._is_trading_time(afternoon, "hk00700"))  # discipline-ok(R5): 时段判定本身是被测对象
+        self.assertIsNone(q.market_status(afternoon, "hk00700"))
+        self.assertFalse(q._is_trading_time(afternoon, "sh600519"))  # discipline-ok(R5): 同上，A 股 15:00 已收盘
+
+    def test_us_trading_time_follows_new_york_session(self):
+        session = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)   # 纽约 10:00 EST
+        daytime = datetime.datetime(2026, 12, 22, 10, 0, tzinfo=_TZ)   # 纽约前一日 21:00
+        weekend = datetime.datetime(2026, 12, 19, 23, 0, tzinfo=_TZ)   # 周六
+        self.assertTrue(q._is_trading_time(session, "usAAPL"))  # discipline-ok(R5): 时段判定本身是被测对象
+        self.assertIsNone(q.market_status(session, "usAAPL"))
+        self.assertFalse(q._is_trading_time(daytime, "usAAPL"))  # discipline-ok(R5): 同上
+        self.assertEqual(q.market_status(daytime, "usAAPL")[0], "已收盘")
+        self.assertFalse(q._is_trading_time(weekend, "usAAPL"))  # discipline-ok(R5): 同上
+        self.assertEqual(q.market_status(weekend, "usAAPL")[0], "休市")
+
+    def test_us_session_change_boundary_uses_new_york_clock(self):
+        before = datetime.datetime(2026, 12, 22, 22, 29, 50, tzinfo=_TZ)
+        self.assertAlmostEqual(q.seconds_to_session_change(before, "usAAPL"), 10.0, places=3)
+        mid = datetime.datetime(2026, 12, 22, 23, 0, 30, tzinfo=_TZ)
+        self.assertAlmostEqual(q.seconds_to_session_change(mid, "usAAPL"),
+                               6 * 3600 + 30, places=3)
+
+    def test_us_holiday_skips_to_next_session_boundary(self):
+        holiday = datetime.datetime(2026, 11, 26, 12, 0, tzinfo=_NY)
+        self.assertGreater(q.seconds_to_session_change(holiday, "usAAPL"), 0)
+
+    def test_hk_session_change_boundaries(self):
+        before_open = datetime.datetime(2026, 12, 22, 9, 29, 50, tzinfo=_TZ)
+        lunch_start = datetime.datetime(2026, 12, 22, 12, 0, 30, tzinfo=_TZ)
+        self.assertAlmostEqual(q.seconds_to_session_change(before_open, "hk00700"), 10.0, places=3)
+        self.assertAlmostEqual(q.seconds_to_session_change(lunch_start, "hk00700"), 30.0, places=3)
+
+    def test_window_trading_time_uses_current_stock_market(self):
+        from stock_float_window import FloatWindow
+        afternoon = datetime.datetime(2026, 12, 22, 15, 30, tzinfo=_TZ)
+        self.assertTrue(FloatWindow._is_trading_time(SimpleNamespace(code="hk00700"), afternoon))  # discipline-ok(R5): 主窗绑定层本身是被测对象
+        self.assertFalse(FloatWindow._is_trading_time(SimpleNamespace(code="sh600519"), afternoon))  # discipline-ok(R5): 同上
+
+    def test_market_today_uses_market_local_date(self):
+        # 北京 2026-12-22 10:00 = 纽约 2026-12-21 21:00
+        now = datetime.datetime(2026, 12, 22, 10, 0, tzinfo=_TZ)
+        self.assertEqual(q.market_today("usAAPL", now), "2026-12-21")
+        self.assertEqual(q.market_today("hk00700", now), "2026-12-22")
+        self.assertEqual(q.market_today("sh600519", now), "2026-12-22")
+
+
+class OverseasMinuteWindowTests(SFCase):
+    def test_hk_minute_keeps_points_until_1600(self):
+        rows = ["0930 352.20 1000 352200", "1500 350.00 2000 700000", "1600 351.00 3000 1053000"]
+        raw = json.dumps({"data": {"hk00700": {"data": {"date": "20261222", "data": rows}}}})
+        now = datetime.datetime(2026, 12, 22, 16, 30, tzinfo=_TZ)
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            points = minute_primary("hk00700")
+        self.assertEqual([p[0] for p in points], ["0930", "1500", "1600"])
+        self.assertEqual(points.day, "2026-12-22")
+
+    def test_us_minute_uses_new_york_clock_after_close(self):
+        rows = ["0930 336.00 100", "1600 342.01 39085316"]
+        raw = json.dumps({"data": {"usAAPL": {"data": {"date": "", "data": rows}}}})
+        now = datetime.datetime(2026, 12, 22, 10, 0, tzinfo=_TZ)   # 纽约 12-21 21:00
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            points = minute_primary("usAAPL")
+        self.assertEqual([p[0] for p in points], ["0930", "1600"])
+
+    def test_single_us_close_point_is_marked_degraded(self):
+        points = q.MinutePoints([("1600", 342.01, None)], day="")
+        self.assertTrue(q.minute_points_degraded("usAAPL", points))
+        self.assertFalse(q.minute_points_degraded("hk00700", points))
+        self.assertFalse(q.minute_points_degraded("sh600519", points))
+
+    def test_single_us_intraday_point_is_marked_degraded_during_session(self):
+        points = q.MinutePoints([("1048", 342.79, None)], day="")
+        now = datetime.datetime(2026, 12, 22, 23, 50, tzinfo=_TZ)
+        with mock.patch.object(q, "_beijing_now", return_value=now):
+            self.assertTrue(q.minute_points_degraded("usAAPL", points))
+
+    def test_single_us_point_is_not_marked_degraded_outside_session(self):
+        points = q.MinutePoints([("1048", 342.79, None)], day="")
+        now = datetime.datetime(2026, 12, 23, 5, 10, tzinfo=_TZ)
+        with mock.patch.object(q, "_beijing_now", return_value=now):
+            self.assertFalse(q.minute_points_degraded("usAAPL", points))
+
+    def test_single_us_point_survives_market_session_error(self):
+        points = q.MinutePoints([("1048", 342.79, None)], day="")
+        with mock.patch.object(q, "market_session", side_effect=RuntimeError("clock")):
+            self.assertFalse(q.minute_points_degraded("usAAPL", points))
+
+    def test_us_early_close_fallback_uses_1300_cutoff(self):
+        import json
+        raw = json.dumps({"data": {"trends": [
+            "2026-11-27 12:59,1,341.0,1,1,1,1,341.0",
+            "2026-11-27 13:01,1,342.0,1,1,1,1,342.0",
+        ]}})
+        now = datetime.datetime(2026, 11, 27, 13, 1, tzinfo=_NY)
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            points = q.fetch_minute_fallback("usAAPL")
+        self.assertEqual([p[0] for p in points], ["12:59"])
+
+    def test_us_minute_trims_to_new_york_session_minute(self):
+        rows = ["0930 336.00 100", "1000 340.00 200", "1600 342.01 300"]
+        raw = json.dumps({"data": {"usAAPL": {"data": {"date": "", "data": rows}}}})
+        now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)   # 纽约 10:00 EST 盘中
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            points = minute_primary("usAAPL")
+        self.assertEqual([p[0] for p in points], ["0930", "1000"])
+
+
+class OverseasChartAxisTests(SFCase):
+    def test_hk_axis_spans_330_minutes_with_lunch_pinned(self):
+        from sf_ui_render import _chart_minute_offset, chart_session_profile
+        self.assertEqual(_chart_minute_offset("0930", 0, 10, "hk00700"), 0)
+        self.assertEqual(_chart_minute_offset("1200", 0, 10, "hk00700"), 150)
+        self.assertEqual(_chart_minute_offset("1230", 0, 10, "hk00700"), 150)
+        self.assertEqual(_chart_minute_offset("1300", 0, 10, "hk00700"), 150)
+        self.assertEqual(_chart_minute_offset("1600", 0, 10, "hk00700"), 330)
+        self.assertEqual(chart_session_profile("hk00700")[1], 330)
+
+    def test_us_axis_spans_390_minutes_without_lunch_gap(self):
+        from sf_ui_render import _chart_minute_offset, chart_session_profile
+        self.assertEqual(_chart_minute_offset("0930", 0, 10, "usaapl"), 0)
+        self.assertEqual(_chart_minute_offset("1200", 0, 10, "usaapl"), 150)
+        self.assertEqual(_chart_minute_offset("1600", 0, 10, "usaapl"), 390)
+        self.assertEqual(chart_session_profile("usaapl")[1], 390)
+
+    def test_a_share_axis_is_unchanged(self):
+        from sf_ui_render import _chart_minute_offset
+        self.assertEqual(_chart_minute_offset("0930", 0, 10), 0)
+        self.assertEqual(_chart_minute_offset("1130", 0, 10), 120)
+        self.assertEqual(_chart_minute_offset("1300", 0, 10), 120)
+        self.assertEqual(_chart_minute_offset("1500", 0, 10), 240)

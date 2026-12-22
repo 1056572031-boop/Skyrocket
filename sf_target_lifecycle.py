@@ -11,7 +11,7 @@ class TargetLifecycleCoordinator:
         self._save_alerts = save_alerts
         self._now = now
 
-    def save(self, desired, live):
+    def save(self, desired, live, code=""):
         """合并并清理目标价；仅在内容变化时落盘。
 
         返回 ``(ok, alerts, changed)``。保存失败时 alerts 保持 live，确保内存与磁盘一致。
@@ -20,7 +20,7 @@ class TargetLifecycleCoordinator:
         # 历史配置或外部写入可能混入脏数据。
         live = [a for a in (live or []) if isinstance(a, dict)]
         desired = [a for a in (desired or []) if isinstance(a, dict)]
-        merged = drop_expired(merge_alerts(desired, live, now=self._now()), self._now())
+        merged = drop_expired(merge_alerts(desired, live, now=self._now(), code=code), self._now(), code=code)
         # 早返回：内容没变就不写盘，省掉无谓磁盘 IO，也不依赖配置文件当前可写。
         if merged == live:
             return True, live, False
@@ -40,7 +40,7 @@ class TargetLifecycleCoordinator:
 
 def commit_target_tick(session, price, *, load_alerts, roll_alerts_to_trading_day,
                        drop_expired, evaluate_tick, price_decimals, beijing_now,
-                       log_line):
+                       log_line, code=""):
     """判定并保存一次目标价越线。
 
     返回 "fired" 表示已经保存并需要窗口去画动画、发提醒。
@@ -83,9 +83,15 @@ def commit_target_tick(session, price, *, load_alerts, roll_alerts_to_trading_da
             stored = load_alerts(session.code)
             if sf_config.config_unavailable():
                 return False
-            alerts, rolled = roll_alerts_to_trading_day(stored)
-            evaluation_time = getattr(session, "_target_received_time", None)
-            alerts = drop_expired(alerts, evaluation_time or beijing_now())
+            market_code = code if str(code).lower().startswith(("hk", "us")) else ""
+            if market_code:
+                alerts, rolled = roll_alerts_to_trading_day(stored, code=market_code)
+                evaluation_time = getattr(session, "_target_received_time", None)
+                alerts = drop_expired(alerts, evaluation_time or beijing_now(), code=market_code)
+            else:
+                alerts, rolled = roll_alerts_to_trading_day(stored)
+                evaluation_time = getattr(session, "_target_received_time", None)
+                alerts = drop_expired(alerts, evaluation_time or beijing_now())
             if rolled or alerts != stored:
                 ok = session._persist_alerts(alerts, expected=stored)
                 session._after_save_config(ok)
@@ -100,6 +106,8 @@ def commit_target_tick(session, price, *, load_alerts, roll_alerts_to_trading_da
             try:
                 kwargs = {"now": evaluation_time} if evaluation_time is not None else {}
                 kwargs["context"] = getattr(session, "i18n", None)
+                if market_code:
+                    kwargs["code"] = market_code
                 out, fired = evaluate_tick(
                     alerts, price, decimals=price_decimals(session.code), **kwargs)
             except Exception as exc:

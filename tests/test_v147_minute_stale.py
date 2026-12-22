@@ -182,10 +182,16 @@ class TestStaleHandling(_WinBase):
         self.assertFalse(self.win._minute_stale, "切股后的迟到失败不得污染新股票")
 
     def test_apply_points_marks_today_and_clears_stale(self):
-        self.win._minute_stale = True
+        self.win._minute_degraded = True  # discipline-ok(R5): 注入内部降级状态以验证空回包清理。
+        self.win._minute_stale = True  # discipline-ok(R5): 注入内部滞后状态以验证空回包清理。
+        self.win._apply_minute_points([])
+        self.assertFalse(self.win._minute_degraded)  # discipline-ok(R5): 断言内部状态机的清理结果。
+        self.assertFalse(self.win._minute_stale)  # discipline-ok(R5): 断言内部状态机的清理结果。
+
+        self.win._minute_stale = True  # discipline-ok(R5): 成功回包路径的内部状态注入。
         self.win._apply_minute_points(_mk_pts(n=3))
         self.assertEqual(self.win._minute_day, _today())
-        self.assertFalse(self.win._minute_stale, "成功回包即恢复实时态")
+        self.assertFalse(self.win._minute_stale, "成功回包即恢复实时态")  # discipline-ok(R5): 断言内部状态机的恢复结果。
 
     def test_helper_today_follows_the_injected_clock(self):
         """夹具的前提：_today() 必须读到 setUp 注入的那个时钟，而不是真实墙钟。

@@ -380,14 +380,31 @@ _T_OPEN_AM = 9 * 60 + 30     # 570  09:30 开盘
 _T_CLOSE_AM = 11 * 60 + 30   # 690  11:30 上午收盘
 _T_OPEN_PM = 13 * 60         # 780  13:00 下午开盘
 _T_CLOSE_PM = 15 * 60        # 900  15:00 收盘
-_T_TOTAL_MIN = 240           # 全天连续竞价总分钟数（120 + 120）
+_T_TOTAL_MIN = 240           # A 股全天连续竞价总分钟数（120 + 120）
+
+# 分时横轴按市场：((段起点分钟, 段终点分钟, 该段在轴上的起点), ...), 轴总分钟数
+# 港股 09:30-12:00 + 13:00-16:00（330）；美股 09:30-16:00 连续（390，纽约时间）。
+_CHART_SESSION_A = (((_T_OPEN_AM, _T_CLOSE_AM, 0), (_T_OPEN_PM, _T_CLOSE_PM, 120)), _T_TOTAL_MIN)
+_CHART_SESSION_HK = (((_T_OPEN_AM, 12 * 60, 0), (_T_OPEN_PM, 16 * 60, 150)), 330)
+_CHART_SESSION_US = (((_T_OPEN_AM, 16 * 60, 0),), 390)
 
 
-def _chart_minute_offset(hhmm, i, n):
-    """分时横坐标唯一换算（v1.2.22 抽公共函数）：hhmm（如 "0931"）→ 交易分钟偏移 0~240。
+def chart_session_profile(code=""):
+    """返回该标的市场的 (分时段列表, 横轴总分钟数)。"""
+    c = str(code or "").strip().lower()
+    if c.startswith("hk"):
+        return _CHART_SESSION_HK
+    if c.startswith("us"):
+        return _CHART_SESSION_US
+    return _CHART_SESSION_A
+
+
+def _chart_minute_offset(hhmm, i, n, code=""):
+    """分时横坐标唯一换算（v1.2.22 抽公共函数）：hhmm（如 "0931"）→ 交易分钟偏移。
     v1.2.2 修复按点数均分导致盘中折线拉满全宽；此前换算逻辑在 _chart_x 与
     _chart_pts_cache 各写一份，易改一处漏一处，现收敛为唯一实现。
-    09:30~11:30 → 0~120；13:00~15:00 → 120~240；解析失败回退按序号均分。
+    A 股 09:30~11:30 → 0~120；13:00~15:00 → 120~240；解析失败回退按序号均分。
+    港股 / 美股按各自时段（多头午休 / 无午休）映射，见 chart_session_profile。
 
     v1.2.71 第4轮走查修复：**午休时段被错误映射到图表左侧**。
     原实现只有二分（`t <= 11:30` 走上午段，否则走 `120 + (t - 13:00)`），
@@ -395,26 +412,25 @@ def _chart_minute_offset(hhmm, i, n):
     实测 1131→31、1200→60、1259→119 —— 折线会从上午收盘处**向左回折到图表
     左侧四分之一处**。只要数据源在午休时段带点（东财备源存在该形态），
     盘中走势就会出现一段逆向折返，视觉上像价格"倒流"。
-    现改为四段夹紧：开盘前→0、上午→0~120、午休→夹紧 120、下午→120~240、收盘后→240。
+    现改为逐段夹紧：开盘前→首段起点、段内线性、午休→夹紧到上一段末、收盘后→轴满。
     """
+    segments, total = chart_session_profile(code)
     try:
         # 第1轮走查修复：防御归一 —— 备用源（东财）时间串可能带冒号（"09:30"），
         # 直接 int 切片会招 ValueError 退化为按序号均分（v1.2.2 已修缺陷的复活）。
         hhmm = hhmm.replace(":", "")
         t = int(hhmm[:2]) * 60 + int(hhmm[2:4])
-        if t <= _T_OPEN_AM:
-            trade_min = 0                                    # 开盘前/集合竞价 → 夹紧 0
-        elif t <= _T_CLOSE_AM:
-            trade_min = t - _T_OPEN_AM                       # 09:30~11:30 → 0~120
-        elif t < _T_OPEN_PM:
-            trade_min = _T_CLOSE_AM - _T_OPEN_AM             # 午休 11:31~12:59 → 夹紧 120
-        elif t <= _T_CLOSE_PM:
-            trade_min = 120 + (t - _T_OPEN_PM)               # 13:00~15:00 → 120~240
-        else:
-            trade_min = _T_TOTAL_MIN                         # 收盘后 → 夹紧 240
-        return max(0, min(trade_min, _T_TOTAL_MIN))
+        trade_min = total
+        for start, end, base in segments:
+            if t <= start:
+                trade_min = base
+                break
+            if t <= end:
+                trade_min = base + (t - start)
+                break
+        return max(0, min(trade_min, total))
     except Exception:
-        return i * 240.0 / max(n - 1, 1)
+        return i * float(total) / max(n - 1, 1)
 
 
 FG_NAME = QColor("#ffffff")
@@ -1941,12 +1957,15 @@ class RenderMixin:
             return min(max(f, lo), hi)
 
         def _chart_x(self, rect, m, i):
-            """分时 X 轴按真实交易时间比例映射（09:30~11:30 / 13:00~15:00 共 240 分钟）。
+            """分时 X 轴按真实交易时间比例映射（A 股 9:30~11:30 / 13:00~15:00 共 240 分钟；
+            港股 9:30~12:00 / 13:00~16:00 共 330 分钟；美股 9:30~16:00 共 390 分钟）。
             v1.2.2：修复按数据点数均分导致盘中折线被拉满全宽、进度失真的问题。
             v1.2.22：换算逻辑收敛到模块级 _chart_minute_offset，与缓存路径共用。"""
             pts = self.minute_points
-            trade_min = _chart_minute_offset(pts[i][0], i, m["n"])
-            return rect.left() + trade_min / 240.0 * rect.width()
+            code = getattr(self, "code", "")
+            trade_min = _chart_minute_offset(pts[i][0], i, m["n"], code)
+            total = chart_session_profile(code)[1]
+            return rect.left() + trade_min / float(total) * rect.width()
 
         def _chart_pts_cache(self, rect, m):
             """v1.2.20：分时坐标缓存 —— 返回 (xs, np, na)：
@@ -1955,7 +1974,9 @@ class RenderMixin:
             - na：均价归一化（无均价点为 0，调用侧按 pts[i] 有无过滤）
             拉伸时高度逐帧变化，但归一化 y 不变，仅需 top+norm*height 缩放，
             省去每帧 240 点 hhmm 解析与 _chart_y 双重乘除（拉伸卡顿辅助优化）。"""
-            key = (self._line_ver, m["n"], m["lo"], m["hi"], rect.x(), rect.width())
+            code = getattr(self, "code", "")
+            total = chart_session_profile(code)[1]
+            key = (self._line_ver, m["n"], m["lo"], m["hi"], rect.x(), rect.width(), total)
             if self._chart_cache_key != key:
                 pts = self.minute_points
                 span = m["hi"] - m["lo"]
@@ -1968,8 +1989,8 @@ class RenderMixin:
                 left = rect.left()
                 w = rect.width()
                 for i in range(n):
-                    trade_min = _chart_minute_offset(pts[i][0], i, n)
-                    xs[i] = left + trade_min / 240.0 * w
+                    trade_min = _chart_minute_offset(pts[i][0], i, n, code)
+                    xs[i] = left + trade_min / float(total) * w
                     # v1.2.95 第4轮走查：单点脏值同样会污染归一化结果，
                     # 这里夹取回 [lo, hi] 区间，保证归一化恒为有限数。
                     np_[i] = (m["hi"] - self._clamp_price(pts[i][1], m)) / span

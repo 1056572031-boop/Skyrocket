@@ -1087,7 +1087,7 @@ class TargetPanel(GlassMixin, QWidget):
         self._disarm_clear()
         try:
             # D17：生效日以"真正生效这一刻"计算
-            desired = [make_alert(a.get("direction"), a.get("target"))
+            desired = [make_alert(a.get("direction"), a.get("target"), code=self.code)
                        for a in self._pending]
             ok = self.on_apply(desired)
         except Exception as exc:

@@ -71,10 +71,16 @@ class TestQuoteFreshnessRules(SFCase):
         self.assertFalse(presentation.refresh_quote_staleness(now, quote_is_current))
         self.assertFalse(presentation.state.quote_stale)
 
-    def test_us_quote_expires_during_new_york_regular_session(self):
+    def test_us_quote_stays_current_within_delayed_feed_allowance(self):
         now = datetime(2026, 10, 15, 22, 0, tzinfo=_TZ)
-        quote = self._quote(now - timedelta(seconds=121))
-        quote.source_code = "usAAPL"
+        quote = QuoteData({"code": "AAPL", "price": "101"},
+                          "2026-10-15 09:50:00", source_code="usAAPL")
+        self.assertTrue(quote_is_current(quote, now))
+
+    def test_us_quote_expires_after_delayed_feed_allowance(self):
+        now = datetime(2026, 10, 15, 22, 0, tzinfo=_TZ)
+        quote = QuoteData({"code": "AAPL", "price": "101"},
+                          "2026-10-15 09:40:00", source_code="usAAPL")
         self.assertFalse(quote_is_current(quote, now))
 
     def test_us_quote_keeps_same_day_price_outside_regular_session(self):
@@ -83,11 +89,17 @@ class TestQuoteFreshnessRules(SFCase):
         quote.source_code = "usAAPL"
         self.assertTrue(quote_is_current(quote, now))
 
-    def test_us_quote_keeps_same_day_price_over_new_york_weekend(self):
+    def test_us_quote_keeps_friday_close_over_new_york_weekend(self):
         now = datetime(2026, 10, 18, 22, 0, tzinfo=_TZ)
-        quote = self._quote(now - timedelta(seconds=121))
-        quote.source_code = "usAAPL"
+        quote = QuoteData({"code": "AAPL", "price": "101"},
+                          "2026-10-16 16:00:00", source_code="usAAPL")
         self.assertTrue(quote_is_current(quote, now))
+
+    def test_us_quote_last_close_is_current_before_new_york_open(self):
+        now = datetime(2026, 10, 19, 21, 0, tzinfo=_TZ)   # 周一 09:00 EDT
+        friday = QuoteData({"code": "AAPL", "price": "101"},
+                           "2026-10-16 16:00:00", source_code="usAAPL")
+        self.assertTrue(quote_is_current(friday, now))
 
     def test_quote_refresh_records_clock_skew_without_target_evaluation(self):
         now = datetime(2026, 10, 15, 10, 0, tzinfo=_TZ)
@@ -134,16 +146,29 @@ class TestPreOpenMinuteRules(SFCase):
             self.assertEqual(sf_quote.fetch_minute("sh600519"), [])
         fallback.assert_not_called()
 
-    def test_preopen_non_a_share_empty_primary_uses_fallback(self):
-        now = datetime(2026, 10, 15, 9, 20, tzinfo=_TZ)
-        fallback_points = [("0920", 101.0, 100.0)]
-        for code in ("hk00700", "usAAPL"):
+    def test_empty_primary_during_non_a_share_session_uses_fallback(self):
+        cases = (
+            ("hk00700", datetime(2026, 10, 15, 10, 0, tzinfo=_TZ)),
+            ("usAAPL", datetime(2026, 10, 15, 23, 0, tzinfo=_TZ)),
+        )
+        fallback_points = [("0930", 101.0, 100.0)]
+        for code, now in cases:
             with self.subTest(code=code), \
                     mock.patch.object(sf_quote, "_beijing_now", return_value=now), \
                     mock.patch.object(sf_quote, "_fetch_minute_primary", return_value=[]), \
                     mock.patch.object(sf_quote, "fetch_minute_fallback", return_value=fallback_points) as fallback:
                 self.assertEqual(sf_quote.fetch_minute(code), fallback_points)
             fallback.assert_called_once_with(code)
+
+    def test_empty_primary_outside_non_a_share_session_is_accepted(self):
+        now = datetime(2026, 10, 15, 9, 20, tzinfo=_TZ)
+        for code in ("hk00700", "usAAPL"):
+            with self.subTest(code=code), \
+                    mock.patch.object(sf_quote, "_beijing_now", return_value=now), \
+                    mock.patch.object(sf_quote, "_fetch_minute_primary", return_value=[]), \
+                    mock.patch.object(sf_quote, "fetch_minute_fallback") as fallback:
+                self.assertEqual(sf_quote.fetch_minute(code), [])
+            fallback.assert_not_called()
 
     def test_preopen_waiting_is_false_on_weekend(self):
         weekend = datetime(2026, 10, 17, 9, 20, tzinfo=_TZ)

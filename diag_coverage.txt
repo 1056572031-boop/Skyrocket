@@ -29,6 +29,10 @@
 
 # 本轮 FinderInfo 修复位于候选 DMG 的构建与验证工具；客户端运行时没有新增独立运行态。
 # 其余本轮产品模块改动分别按现有诊断通路申报，避免把已发布 v1.4.121 的登记拿来覆盖新候选。
+version 1.4.128
+# 本轮修复美股/港股行情显示与交易时段：行情来源、来源时间与降级计数仍由 runtime.json 的 quote 分组和 debug.log 输出；
+# 分时窗口、图表横轴与主窗时段状态由既有 minute 与 runtime 诊断通路带出；sf_constants 仅版本号与发布序号变化。
+skip sf_target_lifecycle 目标价生命周期协调器只执行保存、清理和越线判定，不持有独立运行态；目标价状态、过期统计和提醒队列已由 targets.json、runtime.json 的 controllers.targets 以及 debug.log 导出。
 version 1.4.127
 skip sf_quote_runtime 行情和分时线程只持有线程句柄、停止事件和退出标记；是否还在跑由主窗 runtime.json 的 quote 与 minute 写出，停不干净时记在 debug.log，不另建诊断文件。
 skip sf_feedback_notifications 只给本机反馈管理员发通知。已通知的报告版本和失败标识写在反馈目录的 notifications.json，不进入用户诊断包；本轮只改了通知句子。

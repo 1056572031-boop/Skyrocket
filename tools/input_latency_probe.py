@@ -127,8 +127,8 @@ def run(scenarios, mode, native):
 
     # ---- 时钟注入：盘中（点阵时钟常驻 60Hz 重绘）/ 盘后（几乎不重绘）----
     trading = ANCHOR[mode].hour in (10, 14)
-    M.market_status = lambda now=None: (None if trading else ("已收盘", M.FG_DIM))
-    M._is_trading_time = lambda now=None: trading
+    M.market_status = lambda now=None, code="": (None if trading else ("已收盘", M.FG_DIM))  # pragma: no cover - 人工探针入口
+    M._is_trading_time = lambda now=None, code="": trading  # pragma: no cover - 人工探针入口
 
     samples = {}      # key -> [自耗时 ns]（按场景用 mark 切片）
     mark = {}         # key -> 上一场景结束时的长度

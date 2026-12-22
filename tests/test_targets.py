@@ -2,6 +2,7 @@
 """「目标价」targets.py 纯逻辑单测（脱 Qt，时区经注入 now 验证）。"""
 import datetime
 import unittest
+from unittest import mock
 
 import targets
 from sf_constants import TARGET_DIR_ABOVE, TARGET_DIR_BELOW
@@ -177,6 +178,70 @@ class TestEffectWindow(unittest.TestCase):
         a = [self._a(TARGET_DIR_ABOVE, 10.0, "2026-09-07")]
         _, fired = targets.evaluate_tick(a, 11.0, now=_bj(2026, 9, 7, 14, 59))
         self.assertEqual(len(fired), 1)
+
+    def test_hong_kong_window_uses_hong_kong_close_time(self):
+        alert = self._a(TARGET_DIR_ABOVE, 10.0, "2026-09-07")
+        active = _bj(2026, 9, 7, 15, 30)
+        self.assertTrue(targets.in_effect_window(alert, active, code="hk00700"))
+        self.assertEqual(targets.drop_expired([alert], active, code="hk00700"), [alert])
+
+    def test_us_window_uses_new_york_close_time(self):
+        alert = self._a(TARGET_DIR_ABOVE, 10.0, "2026-12-22")
+        active = _bj(2026, 12, 22, 23, 0)
+        self.assertTrue(targets.in_effect_window(alert, active, code="usAAPL"))
+        self.assertEqual(targets.drop_expired([alert], active, code="usAAPL"), [alert])
+
+    def test_us_holiday_never_opens_effect_window_even_with_current_date(self):
+        alert = self._a(TARGET_DIR_ABOVE, 10.0, "2026-05-25")
+        active = _bj(2026, 5, 25, 23, 0)
+        self.assertFalse(targets.in_effect_window(alert, active, code="usAAPL"))
+        _, fired = targets.evaluate_tick([alert], 11.0, now=active, code="usAAPL")
+        self.assertEqual([], fired)
+
+    def test_us_holiday_session_date_rolls_forward(self):
+        for iso, expected in (
+            ("2026-01-19", "2026-01-20"),
+            ("2026-05-25", "2026-05-26"),
+            ("2026-07-03", "2026-07-06"),
+            ("2026-11-26", "2026-11-27"),
+            ("2027-01-18", "2027-01-19"),
+            ("2027-06-18", "2027-06-21"),
+            ("2027-12-24", "2027-12-27"),
+        ):
+            with self.subTest(iso=iso):
+                self.assertEqual(targets.roll_to_trading_day(iso, code="usAAPL"), expected)
+
+    def test_us_early_close_uses_new_york_1300_clear_time(self):
+        alert = self._a(TARGET_DIR_ABOVE, 10.0, "2026-11-27")
+        before = _bj(2026, 11, 28, 1, 59)
+        after = _bj(2026, 11, 28, 2, 1)
+        self.assertTrue(targets.in_effect_window(alert, before, code="usAAPL"))
+        self.assertFalse(targets.in_effect_window(alert, after, code="usAAPL"))
+
+    def test_a_share_window_keeps_original_clear_time(self):
+        alert = self._a(TARGET_DIR_ABOVE, 10.0, "2026-09-07")
+        after_clear = _bj(2026, 9, 7, 15, 1)
+        self.assertFalse(targets.in_effect_window(alert, after_clear, code="sh600519"))
+        self.assertEqual(targets.drop_expired([alert], after_clear, code="sh600519"), [])
+
+    def test_bad_session_date_is_expired_without_raising(self):
+        self.assertTrue(targets.expired({"session_date": "2026-02-30", "target": 10}, NOW))  # discipline-ok(R5): 覆盖损坏日期必须过期
+
+    def test_market_day_confirmed_uses_market_specific_calendar(self):
+        self.assertTrue(targets._market_day_confirmed("hk00700", datetime.date(2026, 12, 22)))  # discipline-ok(R5): 直接验证市场日历适配层。
+        with mock.patch.object(targets, "is_trading_day_confirmed", return_value=None):
+            self.assertIsNone(targets._market_day_confirmed("sh600519", datetime.date(2026, 12, 22)))  # discipline-ok(R5): 注入未确认 A 股日历。
+
+    def test_overseas_session_date_keeps_current_trading_day(self):
+        self.assertEqual(targets._session_date_for(_bj(2026, 12, 22, 10, 0), code="hk00700"), "2026-12-22")  # discipline-ok(R5): 直接验证市场会话日期 helper。
+
+    def test_overseas_session_date_stops_after_scan_limit(self):
+        with mock.patch.object(targets, "market_trading_day", return_value=False):
+            self.assertEqual(targets._session_date_for(_bj(2026, 12, 22, 16, 0), code="hk00700"), "")  # discipline-ok(R5): 直接验证市场会话扫描耗尽分支。
+
+        now = _bj(2026, 12, 25, 23, 0)
+        self.assertEqual(targets._session_date_for(now, code="hk00700"), "2026-12-28")
+        self.assertEqual(targets.roll_to_trading_day("2026-12-26", code="usAAPL"), "2026-12-28")
 
     def test_same_day_at_150030_does_not_fire(self):
         a = [self._a(TARGET_DIR_ABOVE, 10.0, "2026-09-07")]

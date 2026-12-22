@@ -355,6 +355,7 @@ def _light_signed_app(work: Path, tag: str) -> tuple[Path, str]:
             except ValueError:
                 pass
 
+
 def zip_from(src_app: Path, out: Path) -> Path:
     """--keepParent 是必须的：不带它，zip 顶层就是 Contents/，
     助手的"顶层必须是一个 .app"检查会红 —— 那是夹具的错，不是被测对象的错。"""

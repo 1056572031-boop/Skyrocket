@@ -105,8 +105,8 @@ def audit(scenario, seconds, native):
                 "dpr": float(s.devicePixelRatio())} for s in QGuiApplication.screens()]
 
     # ---- 时钟注入成盘中：price 场景需要行情线程持续拉取 ----
-    M._is_trading_time = lambda now=None: True
-    M.market_status = lambda now=None: None
+    M._is_trading_time = lambda now=None, code="": True  # pragma: no cover - 人工探针入口
+    M.market_status = lambda now=None, code="": None  # pragma: no cover - 人工探针入口
 
     # ---- 打桩回包：代码必须回显请求里的代码，否则会被"旧股票迟到回包"
     #      校验在动画分支之前静默丢弃（power_profile 曾因此漏测整个动画）。----

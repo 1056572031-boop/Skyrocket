@@ -70,8 +70,8 @@ def measure(keys, use_panel, mode):
     anchor = datetime.datetime(2026, 9, 22, 10, 30 if mode == "trading" else 16, 30,
                                tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
     trading = anchor.hour in (10, 14)
-    M.market_status = lambda now=None: (None if trading else ("已收盘", M.FG_DIM))
-    M._is_trading_time = lambda now=None: trading
+    M.market_status = lambda now=None, code="": (None if trading else ("已收盘", M.FG_DIM))  # pragma: no cover - 人工探针入口
+    M._is_trading_time = lambda now=None, code="": trading  # pragma: no cover - 人工探针入口
 
     ft = {"n": 0, "ns": 0, "max": 0}
     orig_ft = M.FloatWindow._force_top

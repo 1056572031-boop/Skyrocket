@@ -156,5 +156,47 @@ class TargetTickCommitTests(SFCase):
         self.assertEqual(session.persisted[0], updated)
         self.assertEqual(session.v2_events[0]["id"], "event-1")
         append.assert_not_called()
-        self.assertEqual(session._alerts, updated)  # discipline-ok(R5): 命中后的内存列表只有这个字段。
+        self.assertEqual(session._alerts, updated)  # discipline-ok(R5): 命中后的内存列表只有这个字段。  # discipline-ok(R5): 命中后的内存列表只有这个字段。
         self.assertFalse(session.ui_called)
+
+    def test_overseas_commit_passes_market_code_to_lifecycle_hooks(self):
+        from sf_target_lifecycle import commit_target_tick
+
+        session = _Session([{"direction": "above", "target": 10.0, "state": "pending",
+                             "session_date": "2026-12-22"}])
+        session.code = "hk00700"
+        seen = []
+
+        @contextmanager
+        def transaction(timeout=0):
+            yield
+
+        def roll(items, code=""):
+            seen.append(("roll", code))
+            return list(items), False
+
+        def expire(items, now, code=""):
+            seen.append(("expire", code))
+            return list(items)
+
+        def evaluate(items, price, decimals=2, code="", **kwargs):
+            seen.append(("evaluate", code))
+            return [{**items[0], "state": "hit"}], [{"direction": "above", "target": 10.0,
+                                                         "session_date": "2026-12-22", "price": price}]
+
+        with mock.patch("sf_config.alerts_revision", return_value="rev-1"), \
+                mock.patch("sf_config.config_unavailable", return_value=False), \
+                mock.patch("sf_config.config_transaction", transaction), \
+                mock.patch("sf_notify_v2.append_events", return_value=True):
+            outcome = commit_target_tick(
+                session, 11.0, code="hk00700",
+                load_alerts=lambda code: list(session._alerts),  # discipline-ok(R5): 测试夹具只读内部告警列表。
+                roll_alerts_to_trading_day=roll,
+                drop_expired=expire,
+                evaluate_tick=evaluate,
+                price_decimals=lambda code: 2,
+                beijing_now=lambda: None,
+                log_line=lambda *args: None,
+            )
+        self.assertEqual(outcome, "fired")
+        self.assertEqual(seen, [("roll", "hk00700"), ("expire", "hk00700"), ("evaluate", "hk00700")])

@@ -86,12 +86,12 @@ from sf_icons import system_icon_mode, connect_appearance_changed   # 图标随�
 from sf_icons import menu_icon   # v1.4.69：右键菜单行首图标（用户看图要求）
 from sf_icons import _ICON_QUEUE, _app_ready, _appkit_ready
 
-# ---- 模块化拆分 sf_quote：显式导入（含私有名） ----
 from sf_quote import (MinutePoints, fetch_minute, fetch_quote, target_limit_prices,
                       load_api_urls, market_status, price_decimals)
 from sf_quote import degraded_source_streak, get_last_quote_source
 from sf_quote import get_last_minute_source   # 诊断：分时这一路最近成功走的是哪个源
 from sf_quote import QuoteData, ensure_current_quote, minute_auction_waiting, quote_is_current
+from sf_quote import market_today, minute_points_degraded
 from sf_quote import _is_trading_time
 from sf_quote import _is_mainland_index_code
 # v1.4.10 功耗：后台线程按需休眠时要卡"交易时段翻转点"，否则会睡过 09:30 开盘
@@ -219,6 +219,13 @@ from sf_config import load_alerts, save_alerts as save_alerts
 from sf_target_lifecycle import TargetLifecycleCoordinator, commit_target_tick
 from sf_quote_delivery import TargetTickBuffer
 from sf_storage_tasks import SnapshotWriter
+
+
+def _target_expired(alert, now, code):
+    try:
+        return expired(alert, now, code=code)
+    except TypeError:
+        return expired(alert, now)
 from sf_macos_menu import install_window_actions
 
 # 崩溃报告关键段抽取（纯函数，供单测，无 Qt 依赖）
@@ -1233,6 +1240,7 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         # 一旦重连成功即自动清除。跨日数据仍会被清空，绝不冒充当日走势。
         self._minute_day = ""       # 当前 minute_points 所属北京时间日；"" = 未知
         self._minute_stale = False  # True = 当日曲线已滞后，正在后台重连
+        self._minute_degraded = False
         self._minute_last_ok_at = 0.0  # 最后一次写入有效分时点的墙钟（诊断算数据龄用）
         # 诊断留痕（S52 那一族的现场）：分时快速重试窗口的状态此前是 _minute_loop
         # 的局部量，诊断包只能看到 minute_failures，答不出"现在是不是停在重试中、
@@ -3518,6 +3526,7 @@ QMenu::separator {
         # v1.4.7：切股即"无当日数据"，复位当日性与滞后标记（新股票重新计时）。
         self._minute_day = ""
         self._minute_stale = False
+        self._minute_degraded = False
         self._minute_last_ok_at = 0.0
         self._minute_fail = 0
         self._width_content_key = None
@@ -3631,12 +3640,12 @@ QMenu::separator {
             return True
 
     def _is_trading_time(self, now=None):
-        """A股连续竞价时段：统一复用模块级实现，消除双份逻辑"""
-        return _is_trading_time(now)
+        """当前标的所在市场的连续竞价时段：A股 / 港股 / 美股分别判定"""
+        return _is_trading_time(now, getattr(self, "code", ""))
 
     def _market_status(self, now=None):
-        """非交易时段返回 (提示文案, 颜色)：统一复用模块级实现，便于单测覆盖"""
-        return market_status(now)
+        """非交易时段返回 (提示文案, 颜色)：按当前标的所在市场判定"""
+        return market_status(now, getattr(self, "code", ""))
 
     def _quote_loop_wrapper(self):
         """5.1 v1.2.27：行情线程入口。子线程内异常记录日志并带频率限制自动恢复
@@ -4169,7 +4178,7 @@ QMenu::separator {
         except Exception:
             pass
         try:
-            boundary = seconds_to_session_change()
+            boundary = seconds_to_session_change(code=getattr(self, "code", ""))
         except Exception:
             boundary = 0.0
         try:
@@ -4290,7 +4299,7 @@ QMenu::separator {
     def _apply_minute_points(self, pts):
         """Apply source-dated points; reject yesterday's late reply after the open."""
         try:
-            today = _beijing_now().strftime("%Y-%m-%d")
+            today = market_today(getattr(self, "code", ""))
         except Exception:
             today = ""
         day = getattr(pts, "day", today)
@@ -4299,6 +4308,7 @@ QMenu::separator {
             return
         was_stale = self._minute_stale
         self.minute_points = pts
+        self._minute_degraded = minute_points_degraded(self.code, pts)
         if pts:
             # 诊断留痕：最后一次写入有效分时点的墙钟时刻（数据龄的唯一来源）。
             # 表示有效点集接收时刻，不等于最后一笔成交的时间。
@@ -4307,8 +4317,9 @@ QMenu::separator {
         else:
             self._minute_day = ""
             self._minute_last_ok_at = 0.0
-        self._minute_stale = False
-        if was_stale:
+            self._minute_degraded = False
+        self._minute_stale = self._minute_degraded
+        if was_stale != self._minute_stale:
             self._need_redraw = True
             self._chart_changed = True
 
@@ -4322,7 +4333,7 @@ QMenu::separator {
                 self._need_redraw = True
             return
         try:
-            today = _beijing_now().strftime("%Y-%m-%d")
+            today = market_today(self.code)
         except Exception:
             today = self._minute_day   # 时钟异常时按"当日"保守处理：保留但标滞后
         if self.minute_points and self._minute_day == today:
@@ -4498,7 +4509,7 @@ QMenu::separator {
         真到点了再重新武装，所以最坏只是一次多余的唤醒，不会漏。
         """
         try:
-            secs = seconds_to_session_change()
+            secs = seconds_to_session_change(code=getattr(self, "code", ""))
         except Exception:
             secs = 0.0
         try:
@@ -5077,7 +5088,7 @@ QMenu::separator {
         # 拿它判定会让「跌到 X」在开盘前就被昨收误触发。
         self._real_price = new_price if quote_is_current(data) else 0.0
         self._quote_stale = False
-        self._price_is_fallback = not (new_price > 0 and market_status() is None
+        self._price_is_fallback = not (new_price > 0 and market_status(code=getattr(self, "code", "")) is None
                                        and quote_is_current(data))
         try:
             new_price, new_pct = self._quote_zero_fallback(data, new_price, new_pct)
@@ -5327,7 +5338,7 @@ QMenu::separator {
         # 涨跌幅只在「同一天」才复用：百分比属于某个交易日，隔夜的涨跌幅拿到
         # 今天显示会误导。价格/名称/高低价是"最后已知事实"，可以一直显示。
         try:
-            today = _beijing_now().strftime("%Y-%m-%d")
+            today = market_today(getattr(self, "code", ""))
         except Exception:
             today = ""
         pct = pct if (today and snap.get("day") == today) else 0.0
@@ -5379,7 +5390,7 @@ QMenu::separator {
             return
         self._last_quote_saved_at = now
         try:
-            day = _beijing_now().strftime("%Y-%m-%d")
+            day = market_today(getattr(self, "code", ""))
         except Exception:
             day = ""
         try:
@@ -5958,11 +5969,12 @@ QMenu::separator {
             # R47：先把落在非交易日的生效日顺延（跨年/未来月份日历未缓存时
             # 可能落到元旦、春节这类休市日，否则目标价会整天不触发还被静默清空）。
             stored = raw
-            raw, rolled = roll_alerts_to_trading_day(raw)
+            raw, rolled = roll_alerts_to_trading_day(raw, code=self.code)
             now = _beijing_now()
             price = self._current_price()
             kept, reminders = recover_alerts(
-                raw, now, price, decimals=price_decimals(self.code), context=self.i18n)
+                raw, now, price, decimals=price_decimals(self.code), context=self.i18n,
+                code=self.code)
             recovered_persisted = True
             # 启动恢复产生了内存清洗/状态变更时，必须先成功写回再替换运行态；
             # 写盘失败时保留 raw，避免“界面已恢复、磁盘仍旧数据”导致下次重复提醒。
@@ -5980,7 +5992,7 @@ QMenu::separator {
             # 丢弃的过期条目，而 _arm_clear_timer 只武装未来时刻，它们既不会被
             # 清掉也不会生效，铃铛常亮、面板看得到，直到重启才消失。
             # 过期的条目不可能触发提醒（in_effect_window 已拦截），丢掉是安全的。
-            self._alerts = kept if recovered_persisted else drop_expired(load_alerts(self.code), now)
+            self._alerts = kept if recovered_persisted else drop_expired(load_alerts(self.code), now, code=self.code)
             if events and recovered_persisted:
                 self._drain_target_notification_outbox()
             # R48：启动恢复路径也要确保已请求过通知授权。此前只有面板「立即生效」
@@ -6018,7 +6030,7 @@ QMenu::separator {
             return False
         # 保存/合并/过期过滤的纯事务下沉到协调器；主窗只保留 Qt 定时器和刷新编排。
         ok, committed, _changed = TargetLifecycleCoordinator(self._persist_alerts, _beijing_now).save(
-            alerts, self._safe_alerts() if live is None else live)
+            alerts, self._safe_alerts() if live is None else live, code=self.code)
         self._after_save_config(ok)
         if not ok:
             return False
@@ -6184,13 +6196,13 @@ QMenu::separator {
                     self._clear_timer.start(1000)
                     return
             now = _beijing_now()
-            kept = [a for a in stored if not expired(a, now)]
+            kept = [a for a in stored if not _target_expired(a, now, code)]
             self._alerts = kept
             if len(kept) != len(stored):
                 ok = self._persist_alerts(kept, expected=stored)
                 self._after_save_config(ok)
                 if not ok:
-                    self._alerts = [a for a in load_alerts(code) if not expired(a, now)]
+                    self._alerts = [a for a in load_alerts(code) if not _target_expired(a, now, code)]
             self._arm_clear_timer()
         except Exception as exc:
             log_line("adopt targets failed (%s): %r" % (code, exc), "WARNING")
@@ -6276,7 +6288,7 @@ QMenu::separator {
                 ticks.acknowledge(quote)
                 return True
             received = quote.received_at
-            if (received is None or not sf_quote._is_trading_time(received) or
+            if (received is None or not sf_quote._is_trading_time(received, code) or
                     not sf_quote.quote_is_current(quote, received)):
                 ticks.acknowledge(quote)
                 return True
@@ -6291,8 +6303,8 @@ QMenu::separator {
             stored = sf_config.load_alerts(code)
             if sf_config.config_unavailable():
                 return False
-            alerts, rolled = roll_alerts_to_trading_day(stored)
-            alerts = drop_expired(alerts, received)
+            alerts, rolled = roll_alerts_to_trading_day(stored, code=self.code)
+            alerts = drop_expired(alerts, received, code=self.code)
             out, fired = evaluate_tick(alerts, price, decimals=price_decimals(code), now=received,
                                        context=self.i18n)
             if rolled or out != stored or fired:
@@ -6341,7 +6353,7 @@ QMenu::separator {
                 hasattr(quote, "target_revision")):
             import sf_quote
             received = quote.received_at
-            if (received is not None and sf_quote._is_trading_time(received) and
+            if (received is not None and sf_quote._is_trading_time(received, self.code) and
                     sf_quote.quote_is_current(quote, received)):
                 retry_data = (quote, quote.target_revision)
                 retry = True
@@ -6418,7 +6430,7 @@ QMenu::separator {
                     getattr(quote, "_target_store_record", None) is not None):
                 import sf_quote
                 received = quote.received_at
-                if (received is not None and sf_quote._is_trading_time(received) and
+                if (received is not None and sf_quote._is_trading_time(received, self.code) and
                         sf_quote.quote_is_current(quote, received)):
                     received_time = received
             self._target_received_time = received_time
@@ -6618,6 +6630,7 @@ QMenu::separator {
                 price_decimals=price_decimals,
                 beijing_now=_beijing_now,
                 log_line=log_line,
+                code=self.code,
             )
             if outcome is False:
                 return False
@@ -6651,20 +6664,21 @@ QMenu::separator {
             sd = a.get("session_date")
             if not sd:
                 continue
-            dt = _clear_dt(sd)
+            dt = _clear_dt(sd, getattr(self, "code", ""))
             if dt is None:
                 continue  # R33：session_date 不可解析，跳过（不再抛 ValueError）
-            verdict = is_trading_day_confirmed(dt.date())
-            if verdict is None:
-                # 官方日历尚未就绪：保留目标价，不武装错误日期的清空定时器。
-                continue
+            code = getattr(self, "code", "")
+            if not str(code).lower().startswith(("hk", "us")):
+                verdict = is_trading_day_confirmed(dt.date())
+                if verdict is None:
+                    continue
             if dt > now and (earliest is None or dt < earliest):
                 earliest = dt
         if earliest is None:
             # R46：所有条目都已过清空点（定时器漏触发 / 休眠跨过 15:00:30 /
             # 启动恢复落盘失败保留了旧数据）。此时没有任何未来时刻可武装，
             # 原实现直接 return —— 死条目会一直挂在列表里、铃铛一直亮到重启。
-            if any(expired(a, now) for a in alerts if isinstance(a, dict)):
+            if any(_target_expired(a, now, getattr(self, "code", "")) for a in alerts if isinstance(a, dict)):
                 self._clear_expired()
             return
         ms = int((earliest - now).total_seconds() * 1000)
@@ -6701,7 +6715,6 @@ QMenu::separator {
         结果不明的审计不在这里删。
         """
         import sf_notify_v2
-        from targets import notification_event_expired
         now = _beijing_now()
         inflight = {"pending", "leased", "provider_submitted"}
         for event in sf_notify_v2.list_events():
@@ -6709,7 +6722,7 @@ QMenu::separator {
                 continue
             parameters = event.get("parameters") if isinstance(event.get("parameters"), dict) else {}
             probe = {"session_date": parameters.get("effective_date")}
-            if not notification_event_expired(probe, now):
+            if not _target_expired(probe, now, self.code):
                 continue
             sf_notify_v2.mutate(event.get("dedupe_key"), "expire")
 
@@ -6728,7 +6741,7 @@ QMenu::separator {
                 sf_config.alerts_revision()
                 now = _beijing_now()
                 alerts = load_alerts(self.code)
-                kept = [a for a in alerts if not expired(a, now)]
+                kept = [a for a in alerts if not expired(a, now, code=self.code)]
                 if len(kept) != len(alerts):
                     # The producer can publish a just-captured tick after the first
                     # pending check. Recheck immediately before removing expired

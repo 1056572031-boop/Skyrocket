@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-21",
+  "updated": "2026-12-22",
   "notes": {
     "口径": "台账只登记【已进入已发布产物】的缺陷。发版前人工复核与关卡当场抓到、没上线的问题不在这里，它们留在 DELIVERY_CHECKLIST.md 的版本记录里 —— 有意不留分母，避免把两类数字混成一个比率。",
     "channel": "online_user=线上用户实机反馈 / second_machine=双机(外机)验收 / installed_field=装机现场复现 / shipped_unnoticed=已上线但用户看不见或没人报 / gate_liar=关卡与度量自己说假话",
@@ -5437,6 +5437,34 @@
       "found_by": "maintainer_found",
       "rootcause_origin": "now",
       "missed_shape": "real_environment"
+    },
+    {
+      "id": "N38",
+      "symptom": "搜索到美股或港股后不显示行情",
+      "component": "行情新鲜度",
+      "channel": "online_user",
+      "introduced_version": "1.4.84",
+      "introduced_note": null,
+      "found_version": "1.4.127",
+      "fixed_version": "1.4.128",
+      "failed_lines": [
+        "verify"
+      ],
+      "why_missed": "行情新鲜度规则只用自造回包测试：港股用了延时15分钟的 hk 前缀（实时档应为 r_hk），美股把腾讯回的纽约当地时间当北京时间解析；两市场真实回包在 ensure_current_quote 一律判过期，主界面永远收不到行情，而测试桩沿用了同一假设所以全绿",
+      "defense_added": [
+        "新增 tests/test_overseas_quote_display.py：覆盖真实回包形状（r_hk/rt_hk 实时档、新浪美股 gb_ 布局、纽约时区来源时间）与周末/收盘后新鲜度",
+        "quote_is_current 按市场分派：港股周末休市与收市后接受最近交易日收盘，美股按纽约时区与延时窗口判定",
+        "窗口交易时段、分时裁剪和图表横轴按 A股/港股/美股分别判定"
+      ],
+      "observed_at": "2026-12-22 10:38:16+08:00",
+      "observed_origin": "now",
+      "rootcause_at": "2026-12-22 10:38:21+08:00",
+      "locate_unknown_reason": null,
+      "source": "用户 2026-12-22 反馈：能搜索到美股、港股但不显示行情；实测 ensure_current_quote 对两市场恒判过期",
+      "evidence": "verified",
+      "found_by": "user_report",
+      "rootcause_origin": "now",
+      "missed_shape": "real_environment"
     }
   ],
   "rounds": [
@@ -6404,6 +6432,17 @@
         "交易日历未确认时不猜测目标价日期"
       ],
       "zero_reason": "本轮没有新的已发布缺陷记录。搜索、退出和目标价日期都有对应测试；完整回归由发版关卡执行，不能把这条声明当成测试已经通过。"
+    },
+    {
+      "version": "1.4.128",
+      "date": "2026-12-22",
+      "reviewed": true,
+      "escapes_this_round": 1,
+      "defense_added": [
+        "新增 tests/test_overseas_quote_display.py 覆盖真实回包形状与市场时段边界",
+        "行情、交易时段、分时与图表横轴按市场分派并保留 A 股既有口径"
+      ],
+      "zero_reason": null
     }
   ],
   "comparison_policy": {

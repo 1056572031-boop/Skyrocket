@@ -33,6 +33,8 @@
 
 import collections
 import datetime
+import datetime as _datetime_module
+from dataclasses import dataclass
 from datetime import date
 import json
 import math
@@ -62,6 +64,127 @@ import sf_universe as universe
 from sf_universe import code_shape, fold_name
 
 _LAST_QUOTE_SOURCE = None     # 最近一次成功行情来源："tencent"/"sina"
+_BEIJING_TZ = datetime.timezone(datetime.timedelta(hours=8))
+_NEW_YORK_TZ = ZoneInfo("America/New_York")
+# 腾讯美股免费行情是延时档：盘中最新一笔约落后 15 分钟，另留 2 分钟对齐余量。
+US_DELAYED_FRESHNESS_SEC = 15 * 60 + 120
+HK_LUNCH_FRESHNESS_SEC = 65 * 60
+
+
+def _to_beijing(now=None):
+    """把调用方给的时刻统一成北京时间；naive 入参按北京时间理解。"""
+    if now is None:
+        now = _beijing_now()
+    if now.tzinfo is None:
+        return now.replace(tzinfo=_BEIJING_TZ)
+    return now.astimezone(_BEIJING_TZ)
+
+
+def _market_of(code):
+    """标的所属市场："hk" / "us" / "a"（默认）。"""
+    c = str(code or "").strip().lower()
+    if c.startswith("hk"):
+        return "hk"
+    if c.startswith("us"):
+        return "us"
+    return "a"
+
+
+@dataclass(frozen=True)
+class MarketSession:
+    market: str
+    local_date: date
+    phase: str
+    is_trading: bool
+    clear_at: datetime.datetime
+    next_boundary: datetime.datetime | None
+    holiday: bool = False
+
+
+_US_HOLIDAYS = {
+    "2026-01-01", "2026-01-19", "2026-02-16", "2026-05-25", "2026-06-19",
+    "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-05-31", "2027-06-18",
+    "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+}
+_US_EARLY_CLOSE = {"2026-11-27", "2026-12-24", "2027-11-26"}
+
+
+def _us_close_minute(local_date):
+    return 13 * 60 if local_date is not None and local_date.isoformat() in _US_EARLY_CLOSE else 16 * 60
+
+
+def _us_clear_clock(local_date):
+    return datetime.time(13, 0, 30) if local_date is not None and local_date.isoformat() in _US_EARLY_CLOSE else datetime.time(16, 0, 30)
+
+
+def _market_holiday(market, local_date):
+    if market == "a":
+        return is_holiday(local_date)
+    if local_date.weekday() >= 5:
+        return True
+    if market == "hk":
+        return local_date.strftime("%m-%d") in {
+            "01-01", "04-03", "04-04", "04-05", "05-01", "07-01", "10-01", "12-25", "12-26"
+        }
+    if market == "us":
+        return local_date.isoformat() in _US_HOLIDAYS
+    return False
+
+
+def market_session(code="", now=None):
+    now = _to_beijing(now)
+    market = _market_of(code)
+    local_now = now.astimezone(_NEW_YORK_TZ) if market == "us" else now
+    local_date = local_now.date()
+    holiday = _market_holiday(market, local_date)
+    minute = local_now.hour * 60 + local_now.minute
+    if holiday:
+        phase, trading = "holiday", False
+    elif market == "hk":
+        if 9 * 60 + 30 <= minute <= 12 * 60:
+            phase, trading = "regular", True
+        elif 12 * 60 < minute < 13 * 60:
+            phase, trading = "lunch", False
+        elif 13 * 60 <= minute <= 16 * 60:
+            phase, trading = "regular", True
+        elif 16 * 60 < minute <= 16 * 60 + 10:
+            phase, trading = "auction", False
+        else:
+            phase, trading = ("preopen", False) if minute < 9 * 60 + 30 else ("closed", False)
+    elif market == "us":
+        if 9 * 60 + 30 <= minute <= _us_close_minute(local_date):
+            phase, trading = "regular", True
+        else:
+            phase, trading = ("preopen", False) if minute < 9 * 60 + 30 else ("closed", False)
+    else:
+        hm = local_now.hour * 60 + local_now.minute
+        holiday = holiday or local_date.weekday() >= 5
+        trading = (not holiday and
+                   ((9 * 60 + 15 <= hm <= 11 * 60 + 30) or (13 * 60 <= hm <= 15 * 60)))
+        if holiday:
+            phase = "holiday"
+        elif hm < 9 * 60 + 15:
+            phase = "preopen"
+        elif 9 * 60 + 15 <= hm < 9 * 60 + 25 or 14 * 60 + 57 <= hm < 15 * 60:
+            phase = "auction"
+        elif 9 * 60 + 25 <= hm < 9 * 60 + 30:
+            phase = "auction_end"
+        elif 11 * 60 + 30 < hm < 13 * 60:
+            phase = "lunch"
+        elif hm > 15 * 60:
+            phase = "closed"
+        else:
+            phase = "regular"
+    clear_local = _datetime_module.datetime.combine(local_date, _datetime_module.time(16, 10, 30) if market == "hk"
+                                                    else _datetime_module.time(16, 0, 30) if market == "us"
+                                                    else _datetime_module.time(15, 0, 30), tzinfo=local_now.tzinfo)
+    if market == "us":
+        clear_at = clear_local.astimezone(_BEIJING_TZ)
+    else:
+        clear_at = clear_local
+    return MarketSession(market, local_date, phase, trading, clear_at, None, holiday)
+
 
 
 class QuoteData(dict):
@@ -77,18 +200,26 @@ class QuoteData(dict):
         self.source_code = source_code
         self.source_time: datetime.datetime | None = None
         self.received_at = _beijing_now()
+        us_source = _market_of(source_code) == "us"
         for pattern in ("%Y%m%d%H%M%S", "%Y-%m-%d %H:%M:%S",
                         "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M"):
             try:
-                self.source_time = datetime.datetime.strptime(str(timestamp), pattern).replace(
-                    tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
-                break
+                parsed = datetime.datetime.strptime(str(timestamp), pattern)
             except ValueError:
                 continue
+            # 腾讯美股回包的来源时间是纽约当地时间（收盘 16:00 这一类），
+            # 其余市场的来源时间都是北京时间；统一成北京时间再做新鲜度比较。
+            if us_source:
+                self.source_time = parsed.replace(tzinfo=_NEW_YORK_TZ).astimezone(_BEIJING_TZ)
+            else:
+                self.source_time = parsed.replace(tzinfo=_BEIJING_TZ)
+            break
 
 
 def _hong_kong_market_session(now):
-    """返回港股连续交易/午休/收市竞价的当前阶段。"""
+    """返回港股连续交易/午休/收市竞价的当前阶段；周末一律休市。"""
+    if now.weekday() >= 5:
+        return None
     minute = now.hour * 60 + now.minute
     if 9 * 60 + 30 <= minute <= 12 * 60:
         return "continuous"
@@ -102,12 +233,62 @@ def _hong_kong_market_session(now):
 
 
 def _us_market_is_open(now):
-    """Return whether New York regular trading is open at the given Beijing time."""
-    eastern = now.astimezone(ZoneInfo("America/New_York"))
-    if eastern.weekday() >= 5:
+    """Return whether New York regular trading is open at the given moment."""
+    eastern = _to_beijing(now).astimezone(_NEW_YORK_TZ)
+    if eastern.weekday() >= 5 or _market_holiday("us", eastern.date()):
         return False
     minute = eastern.hour * 60 + eastern.minute
-    return 9 * 60 + 30 <= minute <= 16 * 60
+    return 9 * 60 + 30 <= minute <= _us_close_minute(eastern.date())
+
+
+def _us_last_close_is_current(stamp, now):
+    """美股休市时段：接受最近一个美股交易日（纽约日期）的收盘行情。"""
+    stamp_et = stamp.astimezone(_NEW_YORK_TZ)
+    now_et = now.astimezone(_NEW_YORK_TZ)
+    days = (now_et.date() - stamp_et.date()).days
+    if days < 0 or days > 4:
+        return False
+    if stamp_et.weekday() >= 5 or _market_holiday("us", stamp_et.date()):
+        return False
+    # 当日为假日时，上一交易日的收盘行情可以展示，但不得视为当日现价来源。
+    # 实际休市日（非周末）不作为当日有效行情；周末仍接受最近交易日收盘价。
+    if now_et.weekday() < 5 and _market_holiday("us", now_et.date()):
+        return False
+    if days == 0:
+        return True
+    for offset in range(1, days):
+        day = now_et.date() - datetime.timedelta(days=offset)
+        if day.weekday() < 5 and not _market_holiday("us", day):
+            return False
+    return True
+
+
+def _us_quote_is_current(stamp, now, age):
+    stamp_et = stamp.astimezone(_NEW_YORK_TZ)
+    now_et = now.astimezone(_NEW_YORK_TZ)
+    if _us_market_is_open(now):
+        if stamp_et.date() == now_et.date() and 0 <= age <= US_DELAYED_FRESHNESS_SEC:
+            return True
+        # 延时源在开盘后的头一个延时窗口里还停在上一交易日收盘价。
+        minute = now_et.hour * 60 + now_et.minute
+        return (minute < 9 * 60 + 30 + 17 and _us_last_close_is_current(stamp, now))
+    return _us_last_close_is_current(stamp, now)
+
+
+def _hong_kong_quote_is_current(stamp, now, age):
+    session = _hong_kong_market_session(now)
+    same_day = stamp.date() == now.date()
+    if session == "auction":
+        source_minute = stamp.hour * 60 + stamp.minute
+        # 收市竞价 16:00~16:08 没有成交，最新价停在 15:59/16:00 附近仍属当日有效价。
+        return same_day and age >= 0 and (source_minute >= 16 * 60 - 1 or age <= 120)
+    if session == "lunch":
+        return same_day and 0 <= age <= HK_LUNCH_FRESHNESS_SEC
+    if session == "continuous":
+        return same_day and 0 <= age <= 120
+    # 开盘前 / 收盘后 / 周末：接受最近一个工作日（含节假日容错）的收市行情。
+    days = (now.date() - stamp.date()).days
+    return 0 <= days <= 4 and stamp.weekday() < 5
 
 
 def quote_is_current(quote, now=None):
@@ -117,33 +298,18 @@ def quote_is_current(quote, now=None):
     stamp = quote.source_time
     if stamp is None:
         return False
-    now = now or _beijing_now()
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+    now = _to_beijing(now)
     age = (now - stamp).total_seconds()
     source_code = str(getattr(quote, "source_code", "")).lower()
-    is_hong_kong = source_code.startswith("hk")
-    is_a_share = source_code.startswith(("sh", "sz", "bj"))
+    market = _market_of(source_code)
     # Only A-share source clocks can lead the local clock by a few seconds.
     # Hong Kong and US quotes retain their strict future-time rejection.
-    if age < (-5 if is_a_share else -0.000001):
+    if age < (-5 if market == "a" else -0.000001):
         return False
-    # 港股午休和收市竞价仍属于当日有效交易阶段；连续竞价沿用两分钟新鲜度。
-    if is_hong_kong:
-        session = _hong_kong_market_session(now)
-        if session == "auction":
-            source_minute = stamp.hour * 60 + stamp.minute
-            return (stamp.date() == now.date() and source_minute > 16 * 60
-                    and age >= 0)
-        if session == "lunch":
-            return stamp.date() == now.date() and 0 <= age <= 3600
-        if session == "continuous":
-            return stamp.date() == now.date() and 0 <= age <= 120
-        return stamp.date() == now.date() and 0 <= age <= 120
-    if source_code.startswith("us"):
-        if _us_market_is_open(now):
-            return stamp.date() == now.date() and 0 <= age <= 120
-        return stamp.date() == now.date()
+    if market == "hk":
+        return _hong_kong_quote_is_current(stamp, now, age)
+    if market == "us":
+        return _us_quote_is_current(stamp, now, age)
     if minute_auction_waiting(now, quote.source_code):
         day = now.date() - datetime.timedelta(days=1)
         for _ in range(32):
@@ -421,6 +587,18 @@ def _tencent_code(code):
     # 返回补零后的代码（8307 → bj830700），否则只改了判定、没改结果。
     return (pfx or "sz") + pfx_raw
 
+def _tencent_quote_code(code):
+    """腾讯主行情请求代码：港股用 r_hk 前缀取实时档。
+
+    hk 前缀走的是港交所基础报价，实测滞后约 15 分钟；r_hk 前缀实测与墙钟同秒。
+    分时接口仍用 _tencent_code 的 hk 前缀（它本身就是实时的），所以单独拆这一层。
+    """
+    c = _tencent_code(code)
+    if c.startswith("hk"):
+        return "r_" + c
+    return c
+
+
 def price_decimals(code):
     """价格展示小数位（主备源归一用）。
 
@@ -507,13 +685,14 @@ def is_no_daily_limit_market(code):
 
 
 def _sina_list_symbol(code):
-    """新浪行情列表代码映射：A 股直接用 sh/sz/bj 前缀；港股 hk00700；美股 gb_代码(小写)。
+    """新浪行情列表代码映射：A 股直接用 sh/sz/bj 前缀；港股 rt_hk00700（实时档）；
+    美股 gb_代码(小写)。
     v1.2.69 修复：旧实现把归一化代码直接拼进新浪 URL，且用 code[-6:] 截取，
     对港股 hk00700(7 字符)截成 k00700、对美股 usaapl 拼成裸串，新浪无法识别 →
     主源故障时美股/港股回退必失败、整条行情丢失。此处按市场正确转换。"""
     c = (code or "").lower()
     if c.startswith("hk"):
-        return c                      # hk00700
+        return "rt_" + c           # rt_hk00700：新浪港股实时档（hk 前缀是延时档）
     if c.startswith("us"):
         ticker = us_ticker(c)
         return "gb_" + (ticker or c[2:]).replace(".", "")   # usaapl -> gb_aapl，usbrk.b -> gb_brkb
@@ -531,6 +710,39 @@ def _require_payload_terminator(data, which):
                              % (which, data.rstrip()[-40:]))
 
 
+_US_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+              "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+
+
+def _sina_us_source_time(fields):
+    """新浪美股 gb_ 回包：25 位是收盘/最新成交时间 "Dec 21 04:00PM EST"，29 位是年份。
+    调用方已确认回包至少有 30 段；返回纽约当地 wall-clock 文本，由 QuoteData 按美股时区解析。"""
+    raw = str(fields[25] or "").strip()
+    year_text = str(fields[29] or "").strip()
+    parts = raw.split()
+    if len(parts) < 3 or not (len(year_text) == 4 and year_text.isdigit()):
+        return ""
+    month = _US_MONTHS.get(parts[0][:3].lower())
+    day_text = parts[1].rstrip(",")
+    clock = parts[2].upper()
+    if not month or not day_text.isdigit() or clock[-2:] not in ("AM", "PM"):
+        return ""
+    try:
+        hour_text, minute_text = clock[:-2].split(":")
+        hour, minute = int(hour_text), int(minute_text)
+    except ValueError:
+        return ""
+    if hour == 12:
+        hour = 0
+    if clock.endswith("PM"):
+        hour += 12
+    try:
+        stamp = datetime.datetime(int(year_text), month, int(day_text), hour, minute)
+    except ValueError:
+        return ""
+    return stamp.strftime("%Y-%m-%d %H:%M:%S")
+
+
 def fetch_quote_fallback(code):
     """备用行情源（新浪 hq.sinajs.cn）：主源异常/网络失败时降级。
     返回与 _fetch_quote_primary 同构 dict；解析失败抛 QuoteDataError。
@@ -542,6 +754,29 @@ def fetch_quote_fallback(code):
     _require_payload_terminator(data, "fallback")
     payload = data.split('="', 1)[1].rstrip('";\n')
     fields = payload.split(",")
+    if str(code).lower().strip().startswith("us"):
+        # 新浪美股（gb_ 前缀）布局：0名称 1现价 2涨跌幅 4涨跌额 6最高 7最低 26昨收
+        if (len(fields) < 30 or not fields[0].strip() or not fields[1].strip()
+                or not fields[26].strip()):
+            raise QuoteDataError("fallback US payload is incomplete")
+        try:
+            price, pre_close = float(fields[1]), float(fields[26])
+            if not math.isfinite(price) or not math.isfinite(pre_close):
+                raise ValueError("non-finite")
+        except ValueError as exc:
+            raise QuoteDataError("fallback US prices invalid") from exc
+        stamp = _sina_us_source_time(fields)
+        if not stamp:
+            raise QuoteDataError("fallback US source time invalid")
+        change = price - pre_close if pre_close > 0 else None
+        pct = change / pre_close * 100 if change is not None else None
+        return QuoteData({
+            "name": fields[0], "code": code, "price": _norm_price(code, fields[1]),
+            "pre_close": fields[26],
+            "change": str(change) if change is not None else "",
+            "pct": str(pct) if pct is not None else "",
+            "high": _optional_quote_field(fields, 6), "low": _optional_quote_field(fields, 7),
+        }, timestamp=stamp, source_code=code)
     if str(code).lower().startswith("hk"):
         # Sina's Hong Kong payload uses different indexes than its A-share data.
         if len(fields) < 19 or not fields[1].strip():
@@ -672,7 +907,7 @@ def _fetch_quote_primary(code):
     （模块 docstring 的字段契约），尾部扩展字段经 _optional_quote_field 容错读取。
     抛 QuoteDataError 表示"不是网络问题、是内容不像行情"，由上层计入格式错误连击。
     """
-    data = http_get(QUOTE_URL % _tencent_code(code))
+    data = http_get(QUOTE_URL % _tencent_quote_code(code))
     if '="' not in data:
         raise QuoteDataError("malformed payload: %r" % data[:80])
     _require_payload_terminator(data, "primary")
@@ -724,16 +959,8 @@ def _beijing_now():
     return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
 
 
-def _is_trading_time(now=None):
-    """是否处于 A 股行情活跃时段，含开盘竞价及开盘前等待阶段。"""
-    if now is None:
-        now = _beijing_now()
-    if is_holiday(now.date()):
-        return False
-    if now.weekday() >= 5:
-        return False
-    hm = now.hour * 60 + now.minute
-    return (9 * 60 + 15 <= hm <= 11 * 60 + 30) or (13 * 60 <= hm <= 15 * 60)
+def _is_trading_time(now=None, code=""):
+    return market_session(code, now).is_trading
 
 
 def minute_auction_waiting(now=None, code=""):
@@ -775,9 +1002,44 @@ def auction_status(now=None):
 #   901  15:01 收盘（15:00 整仍算盘中）
 _MIDNIGHT_FLIP = 0                # 午夜回退档：跨日后 hm 从大数跳回 0，状态机靠它翻转
 _INTRADAY_FLIPS = (555, 565, 570, 691, 780, 897, 900, 901)
+# 港股（北京/香港时间）：09:30 连续、12:01 午休、13:00 连续、16:01 收市竞价、16:11 收盘
+_HK_INTRADAY_FLIPS = (570, 721, 780, 961, 971)
+# 美股（纽约时间）：09:30 开盘、16:01 收盘
+_US_INTRADAY_FLIPS = (570, 961)
 
 
-def seconds_to_session_change(now=None):
+def _next_flip_seconds(now_local, flips, trading_day):
+    best = None
+    for day_off in (0, 1):
+        d = (now_local + datetime.timedelta(days=day_off)).date()
+        day_flips = [_MIDNIGHT_FLIP]
+        if trading_day(d):
+            day_flips += list(flips)
+        day_start = datetime.datetime.combine(d, datetime.time(0, 0),
+                                              tzinfo=now_local.tzinfo)
+        for m in day_flips:
+            delta = (day_start + datetime.timedelta(minutes=m)).timestamp() - now_local.timestamp()
+            if delta > 0 and (best is None or delta < best):
+                best = delta
+    return 0.0 if best is None else best
+
+
+def _next_flip_seconds_for_us(now_local):
+    best = None
+    for day_off in (0, 1):
+        d = (now_local + datetime.timedelta(days=day_off)).date()
+        if d.weekday() >= 5 or _market_holiday("us", d):
+            continue
+        flips = [_MIDNIGHT_FLIP, 570, _us_close_minute(d) + 1]
+        day_start = datetime.datetime.combine(d, datetime.time(0, 0), tzinfo=now_local.tzinfo)
+        for m in flips:
+            delta = (day_start + datetime.timedelta(minutes=m)).timestamp() - now_local.timestamp()
+            if delta > 0 and (best is None or delta < best):
+                best = delta
+    return 0.0 if best is None else best
+
+
+def seconds_to_session_change(now=None, code=""):
     """距下一个"交易时段状态可能改变"的时刻还有多少秒。
 
     供后台线程按需休眠使用：单次睡眠不得超过它，否则 09:30 开盘时线程还在睡，
@@ -788,8 +1050,13 @@ def seconds_to_session_change(now=None):
     也绝不因为算不出边界而漏掉开盘。
     """
     try:
-        if now is None:
-            now = _beijing_now()
+        now = _to_beijing(now)
+        market = _market_of(code)
+        if market == "hk":
+            return _next_flip_seconds(now, _HK_INTRADAY_FLIPS, lambda d: d.weekday() < 5)
+        if market == "us":
+            now_et = now.astimezone(_NEW_YORK_TZ)
+            return _next_flip_seconds_for_us(now_et)
         best = None
         # 只需看今天和明天：明天的 00:00 必然 > now，候选一定找得到。
         for day_off in (0, 1):
@@ -808,29 +1075,51 @@ def seconds_to_session_change(now=None):
         return 0.0
 
 
-def market_status(now=None):
-    """返回休市或竞价阶段的 (提示文案, 颜色)；连续竞价中返回 None。
-    模块级单一实现，FloatWindow._market_status 复用本函数，避免双份逻辑漂移。
-    v1.2.69：改用北京时间，并识别法定节假日（非周末休市日）。"""
-    if now is None:
-        now = _beijing_now()
-    if is_holiday(now.date()):
+def market_status(now=None, code=""):
+    session = market_session(code, now)
+    if session.phase == "holiday":
         return "休市", FG_DIM
-    if now.weekday() >= 5:
-        return "休市", FG_DIM
-    hm = now.hour * 60 + now.minute
-    auction = auction_status(now)
-    if auction:
-        return auction, FG_DIM
-    if hm < 9 * 60 + 30:
+    if session.phase == "preopen":
         return "未开盘", FG_DIM
-    if 9 * 60 + 30 <= hm <= 11 * 60 + 30:
-        return None
-    if hm < 13 * 60:
+    if session.phase == "lunch":
         return "午间休市", FG_DIM
-    if hm <= 15 * 60:
-        return None
-    return "已收盘", FG_DIM
+    if session.market == "a":
+        auction = auction_status(now)
+        if auction:
+            return auction, FG_DIM
+    if session.phase == "auction":
+        return "收市竞价", FG_DIM
+    if session.phase == "closed":
+        return "已收盘", FG_DIM
+    return None
+
+
+def market_today(code="", now=None):
+    """当前标的所在市场的当地日期（YYYY-MM-DD）：A股/港股用北京时间，美股用纽约时间。"""
+    now = _to_beijing(now)
+    if _market_of(code) == "us":
+        return now.astimezone(_NEW_YORK_TZ).date().isoformat()
+    return now.date().isoformat()
+
+
+def market_clear_at(code, local_date):
+    market = _market_of(code)
+    if not isinstance(local_date, date):
+        local_date = date.fromisoformat(str(local_date))
+    clock = (datetime.time(16, 10, 30) if market == "hk" else
+             _us_clear_clock(local_date) if market == "us" else
+             datetime.time(15, 0, 30))
+    tz = _NEW_YORK_TZ if market == "us" else _BEIJING_TZ
+    value = datetime.datetime.combine(local_date, clock, tzinfo=tz)
+    return value.astimezone(_BEIJING_TZ) if market == "us" else value
+
+
+def market_trading_day(code, local_date):
+    market = _market_of(code)
+    if not isinstance(local_date, date):
+        local_date = date.fromisoformat(str(local_date))
+    return not _market_holiday(market, local_date)
+
 
 def _is_mainland_index_code(code):
     """按腾讯真实请求身份识别沪深指数；裸 000001 不推断为上证指数。"""
@@ -972,7 +1261,9 @@ def quote_status(q, now=None):
     limit_down_raw = _f(q.get("limit_down"))
     volume = _f(q.get("volume"))
     # 停牌判定仅在交易时段生效（非交易时段 price=0 属正常收盘态，不误报停牌）
-    if _is_trading_time(now) and not auction_status(now):
+    code = getattr(q, "source_code", "") or q.get("code") or ""
+    in_auction = _market_of(code) == "a" and bool(auction_status(now))
+    if _is_trading_time(now, code) and not in_auction:
         if price <= 0 or pre_close <= 0 or volume <= 0:
             # 有任一涨跌停价/成交量字段"有效且>0"时才算停牌候选；字段为 0（腾讯
             # 非交易时段/刚开盘回 0 占位）或缺失（备用源无字段）均跳过，避免 0 值
@@ -1007,6 +1298,20 @@ def _minute_source_day(value):
         return ""
 
 
+def minute_points_degraded(code, points):
+    if _market_of(code) != "us" or not isinstance(points, MinutePoints) or len(points) != 1:
+        return False
+    point = points[0]
+    point_time = point[0].replace(":", "") if point else ""
+    if point_time == "1600":
+        return True
+    # 腾讯美股盘中偶尔只回一个当前分钟点（如 1048），不是完整走势；
+    # 只在本土交易时段这样标记，避免把盘前/休市的合法单点误报成降级。
+    try:
+        return bool(market_session(code).is_trading and point_time.isdigit() and len(point_time) == 4)
+    except Exception:
+        return False
+
 def _ordered_minute_points(points):
     # Duplicate minutes use the last observation; connected lines require time order.
     unique = {point[0].replace(":", ""): point for point in points}
@@ -1026,12 +1331,14 @@ def fetch_minute_fallback(code):
     # v1.2.72 第6轮走查：备用源也必须以北京时间裁剪。此前主源已改为
     # _beijing_now()，备用源却仍读本机时间；系统时区不在 UTC+8 时，北京盘中会
     # 错判为休市/前一日，分时图可能保留昨日全量或被错误裁短。
-    now = _beijing_now()
-    cur_only = _is_trading_time(now)
-    today_strs = {now.date().strftime("%Y-%m-%d")}
+    now = _to_beijing()
+    market = _market_of(code)
+    now_local = now.astimezone(_NEW_YORK_TZ) if market == "us" else now
+    cur_only = _is_trading_time(now, code)
+    today_strs = {now_local.date().isoformat()}
     open_min = 9 * 60 + 30
-    cur_min = now.hour * 60 + now.minute
-    close_min = 15 * 60
+    cur_min = now_local.hour * 60 + now_local.minute
+    close_min = _us_close_minute(now_local.date()) if market == "us" else (16 * 60 if market == "hk" else 15 * 60)
     points = MinutePoints()
     for row in trends:
         parts = row.split(",")
@@ -1041,7 +1348,7 @@ def fetch_minute_fallback(code):
         # 东财时间形如 "2026-08-21 09:30"，取 HH:MM 与主源格式对齐
         hm_part = t_part.split()[-1] if " " in t_part else t_part
         source_day = _minute_source_day(t_part.split()[0]) if " " in t_part else ""
-        if " " in t_part and (not source_day or source_day > now.date().isoformat()):
+        if " " in t_part and (not source_day or source_day > now_local.date().isoformat()):
             continue
         # 交易时段严格校验日期为当日，防 fallback 返回昨日/缓存数据画错进度
         if cur_only and " " in t_part:
@@ -1154,7 +1461,7 @@ def fetch_minute(code):
     primary_empty = False
     try:
         pts = _fetch_minute_primary(code)
-        if pts or not _is_trading_time() or minute_auction_waiting(code=code):
+        if pts or not _is_trading_time(code=code) or minute_auction_waiting(code=code):
             _reset_format_error("minute")
             if pts:
                 _LAST_MINUTE_SOURCE = "primary"
@@ -1198,7 +1505,8 @@ def get_last_minute_source():
 def _fetch_minute_primary(code):
     """分时数据：交易时段仅保留当日开盘(9:30)~当前时刻的当日数据；
     非交易时段（休市/盘前/午休/盘后/周末）接受接口返回的最近交易日完整分时
-    （9:30~15:00），使休市时悬浮窗中央仍能展示最新一日的走势图。"""
+    （A 股 9:30~15:00，港股 9:30~16:00，美股按纽约时间 9:30~16:00），
+    使休市时悬浮窗中央仍能展示最新一日的走势图。"""
     url = MINUTE_URL % _tencent_code(code)
     j = json.loads(http_get(url, gbk=False, timeout=MINUTE_HTTP_TIMEOUT,
                             retries=MINUTE_HTTP_RETRIES))
@@ -1210,8 +1518,10 @@ def _fetch_minute_primary(code):
     # 原用本地 date.today()/datetime.now()，与按北京时刻解释的 _is_trading_time
     # 混用两套时基：非 UTC+8 用户盘中会走到 `return []`（交易时段却拿到"非当日"
     # 数据）或把 cur_min 算成前一天的时刻，分时窗口被裁得七零八落。
-    now = _beijing_now()
-    today = now.date()
+    now = _to_beijing()
+    market = _market_of(code)
+    now_local = now.astimezone(_NEW_YORK_TZ) if market == "us" else now
+    today = now_local.date()
     source_day = _minute_source_day(date_str)
     if date_str and (not source_day or source_day > today.isoformat()):
         return []
@@ -1219,16 +1529,16 @@ def _fetch_minute_primary(code):
     if date_str:
         if date_str in today_strs:
             cur_only = True            # 当日数据：仅保留 9:30~当前时刻
-        elif _is_trading_time(now):
+        elif _is_trading_time(now, code):
             return []                  # 交易时段却拿到非当日数据 → 丢弃（防昨日拼接）
         else:
             cur_only = False           # 非交易时段：接受最近交易日完整分时
     else:
         # 无日期标注时按当前时段推测：交易时段只留当日裁剪，非交易时段全量
-        cur_only = _is_trading_time(now)
+        cur_only = _is_trading_time(now, code)
     open_min = 9 * 60 + 30              # 开盘 9:30
-    cur_min = now.hour * 60 + now.minute
-    close_min = 15 * 60                 # 收盘 15:00
+    cur_min = now_local.hour * 60 + now_local.minute
+    close_min = _us_close_minute(now_local.date()) if market == "us" else (16 * 60 if market == "hk" else 15 * 60)
     # 标定成交量单位：第3列累计成交量、第4列累计成交额(元)。不同品种的接口单位
     # 可能是股、十股或手；从所有有效累计行拟合 1/10/100，不能只看首行。
     unit_factor = None

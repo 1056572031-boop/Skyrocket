@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from sf_constants import TARGET_DIR_ABOVE, TARGET_DIR_BELOW
 from sf_calendar import next_trading_day, is_trading_day_confirmed
-from sf_quote import _beijing_now
+from sf_quote import _beijing_now, _market_of, market_clear_at, market_today, market_trading_day
 
 STATE_PENDING = "pending"
 STATE_HIT = "hit"
@@ -48,13 +48,13 @@ def _parse_session_date(sd):
     return y, m, d
 
 
-def _clear_dt(session_date):
-    """session_date 当天的 15:00:30 北京时刻（tz-aware）；非法返回 None。"""
+def _clear_dt(session_date, code=""):
+    """session_date 对应市场的清空时刻（tz-aware）；非法返回 None。"""
     parsed = _parse_session_date(session_date)
     if parsed is None:
         return None
     y, m, d = parsed
-    return datetime(y, m, d, CLEAR_HOUR, CLEAR_MINUTE, CLEAR_SECOND, tzinfo=_beijing_tz())
+    return market_clear_at(code, date(y, m, d))
 
 
 def _finite_number(value):
@@ -112,81 +112,85 @@ def _day_clear_dt(d):
                     CLEAR_HOUR, CLEAR_MINUTE, CLEAR_SECOND, tzinfo=_beijing_tz())
 
 
-def in_effect_window(alert, now):
-    """alert 此刻是否处于"可判定触发"窗口（纯函数，可单测）。
+def _market_day_confirmed(code, day):
+    if _market_of(code) == "a":
+        return is_trading_day_confirmed(day)
+    return True if market_trading_day(code, day) else False
 
-    窗口 = 生效日当天 00:00 至 15:00:30（不含）。三种情况一律不判定：
-      - 未来生效日：盘后/周末/节假日创建的次交易日目标，未生效不能提前触发；
-      - 过去生效日：清空定时器漏触发或休眠跨过 15:00:30，此时行情是收盘后的
-        缓存价，按它判定会"补发"一条本该随收盘一起作废的提醒；
-      - session_date 缺失/不可解析：无效数据，安全方向是丢弃。
-    """
-    dt = _clear_dt(alert.get("session_date") if isinstance(alert, dict) else None)
+
+def in_effect_window(alert, now, code=""):
+    """alert 此刻是否处于该市场的可判定窗口。"""
+    session_date = alert.get("session_date") if isinstance(alert, dict) else None
+    session_day = _parse_session_date(session_date)
+    if session_day is None:
+        return False
+    dt = _clear_dt(session_date, code)
     if dt is None:
         return False
     now = _as_beijing(now)
     if now is None:
         return False
-    # 未来月份官方日历未到时，不以“按周末猜测”的日期触发提醒。
-    # 等日历确认后再生效，可避免法定假日用收盘缓存价误触发。
-    if is_trading_day_confirmed(dt.date()) is not True:
+    if _market_of(code) == "a":
+        if is_trading_day_confirmed(date(*session_day)) is not True:
+            return False
+    elif not market_trading_day(code, date(*session_day)):
         return False
-    return now.date() == dt.date() and now < dt
+    return market_today(code, now) == str(session_date) and now < dt
 
 
-def _session_date_for(now):
-    """给定北京时刻，返回目标价"生效日"（YYYY-MM-DD）。
-
-    未来交易日历尚未确认时返回空串，调用方必须提示用户稍后重试，
-    不能把工作日降级猜测当成目标价生效日。
-    """
+def _session_date_for(now, code=""):
+    """给定时刻，返回目标价所属市场的下一个已确认交易日。"""
     now = _as_beijing(now)
     if now is None:
         return ""
-    d = now.date()
-    confirmed = is_trading_day_confirmed(d)
-    if confirmed is None:
-        return ""
-    if confirmed and now < _day_clear_dt(d):
-        return d.strftime("%Y-%m-%d")
-
-    for _ in range(366):
-        d += timedelta(days=1)
+    if _market_of(code) == "a":
+        d = now.date()
         confirmed = is_trading_day_confirmed(d)
         if confirmed is None:
             return ""
-        if confirmed:
+        if confirmed and now < _day_clear_dt(d):
             return d.strftime("%Y-%m-%d")
+        for _ in range(366):
+            d += timedelta(days=1)
+            confirmed = is_trading_day_confirmed(d)
+            if confirmed is None:
+                return ""
+            if confirmed:
+                return d.strftime("%Y-%m-%d")
+        return ""
+    local_today = date.fromisoformat(market_today(code, now))
+    if market_trading_day(code, local_today) and now < market_clear_at(code, local_today):
+        return local_today.strftime("%Y-%m-%d")
+    d = local_today + timedelta(days=1)
+    for _ in range(366):
+        if market_trading_day(code, d):
+            return d.strftime("%Y-%m-%d")
+        d += timedelta(days=1)
     return ""
 
 
-def roll_to_trading_day(session_date, max_roll=30):
-    """生效日若不是交易日，顺延到下一个交易日（纯函数，可单测）。
-
-    R47：跨年或未来月份的交易日历尚未缓存时，`is_holiday` 会降级成"非休市"，
-    `_session_date_for` 于是可能返回一个实际休市的日期（例如 2026-12-31 晚上
-    设的目标价落到 2027-01-01 元旦）。后果是当天全天无行情、15:00:30 被静默
-    清空，用户一次提醒都收不到，且界面上看不出任何异常。
-
-    这里做惰性纠正：只要生效日不是交易日就往后顺延，日历补齐后自动生效。
-    上限 max_roll 次，避免日历数据异常时无限递推。
-    """
+def roll_to_trading_day(session_date, max_roll=30, code=""):
+    """生效日若不是当前市场交易日，顺延到下一个交易日。"""
     parsed = _parse_session_date(session_date)
     if parsed is None:
         return session_date
     d = date(*parsed)
     for _ in range(max(1, int(max_roll))):
-        verdict = is_trading_day_confirmed(d)
-        if verdict is True:
+        if _market_of(code) == "a":
+            verdict = is_trading_day_confirmed(d)
+            if verdict is None:
+                return session_date
+            if verdict is True:
+                return d.strftime("%Y-%m-%d")
+            d = next_trading_day(d)
+        elif market_trading_day(code, d):
             return d.strftime("%Y-%m-%d")
-        if verdict is None:
-            # 日历未确认时保留原生效日并触发后台预取，不擅自顺延或清空。
-            return session_date
-        d = next_trading_day(d)
+        else:
+            d += timedelta(days=1)
     return session_date
 
 
-def roll_alerts_to_trading_day(alerts):
+def roll_alerts_to_trading_day(alerts, code=""):
     """批量顺延非交易日生效日，返回 (alerts, changed)。"""
     out, changed = [], False
     for a in alerts or []:
@@ -194,7 +198,7 @@ def roll_alerts_to_trading_day(alerts):
             out.append(a)
             continue
         sd = a.get("session_date")
-        new_sd = roll_to_trading_day(sd)
+        new_sd = roll_to_trading_day(sd, code=code)
         if new_sd != sd:
             a = dict(a)
             a["session_date"] = new_sd
@@ -247,10 +251,10 @@ def validate_alert(direction, target):
     return True, ""
 
 
-def make_alert(direction, target, now=None):
+def make_alert(direction, target, now=None, code=""):
     """构造一条 alert dict（含 session_date / state / last_side）。"""
     now = now or _beijing_now()
-    session_date = _session_date_for(now)
+    session_date = _session_date_for(now, code)
     if not session_date:
         raise ValueError("交易日历尚未确认，暂不能确定目标价生效日")
     return {
@@ -262,7 +266,7 @@ def make_alert(direction, target, now=None):
     }
 
 
-def recover_alerts(alerts, now, price, decimals=2, context=None):
+def recover_alerts(alerts, now, price, decimals=2, context=None, code=""):
     """启动恢复：过期丢弃 / 未过期保留 / 已越线补提醒。
 
     返回 (kept_alerts, reminders)；reminders 为需补发"已越过"通知的 dict 列表
@@ -283,7 +287,7 @@ def recover_alerts(alerts, now, price, decimals=2, context=None):
     for a in alerts:
         if not _valid_alert(a):
             continue
-        dt = _clear_dt(a.get("session_date"))
+        dt = _clear_dt(a.get("session_date"), code)
         if dt is None or now >= dt:
             continue  # 过期 / 不可解析：静默丢弃
         a = dict(a)
@@ -291,7 +295,7 @@ def recover_alerts(alerts, now, price, decimals=2, context=None):
         # 只有 pending 条目才需要用当前价做一次恢复判定。
         if a.get("state") == STATE_HIT:
             a["state"] = STATE_HIT
-        elif (know_price and in_effect_window(a, now)
+        elif (know_price and in_effect_window(a, now, code)
               and is_crossed(price, a["target"], a["direction"])):
             a["state"] = STATE_HIT
             op = i18n_text(context, 'target_price.rises_to') if a["direction"] == TARGET_DIR_ABOVE else i18n_text(context, 'target_price.falls_to')
@@ -306,7 +310,7 @@ def recover_alerts(alerts, now, price, decimals=2, context=None):
     return kept, reminders
 
 
-def evaluate_tick(alerts, price, now=None, decimals=2, context=None):
+def evaluate_tick(alerts, price, now=None, decimals=2, context=None, code=""):
     """行情 tick：对每条 pending alert 判定是否越过目标。
 
     返回 (updated_alerts, fired)；fired 为触发列表（含 direction/target/price/text）。
@@ -328,7 +332,7 @@ def evaluate_tick(alerts, price, now=None, decimals=2, context=None):
             continue
         a = dict(a)
         if (a.get("state") == STATE_HIT or not _valid_alert(a)
-                or not in_effect_window(a, now)):
+                or not in_effect_window(a, now, code)):
             out.append(a)
             continue
         if is_crossed(price, a["target"], a["direction"]):
@@ -357,18 +361,13 @@ def _same_slot(a, b):
         return False
 
 
-def drop_expired(alerts, now):
-    """剔除已过清空时刻的条目（纯函数，可单测）。
-
-    R39-1：合并会保留「实时」条目的旧 session_date。若那条其实已经过期
-    （15:00:30 的定时器迟到/漏触发、或休眠跨过了该时刻），它既不会再被
-    定时器清掉、也不会被重新武装，会一直挂在列表里、铃铛一直亮到重启。
-    """
+def drop_expired(alerts, now, code=""):
+    """剔除已过当前市场清空时刻的条目（纯函数，可单测）。"""
     return [a for a in (alerts or [])
-            if isinstance(a, dict) and not expired(a, now)]
+            if isinstance(a, dict) and not expired(a, now, code)]
 
 
-def merge_alerts(desired, live, now=None):
+def merge_alerts(desired, live, now=None, code=""):
     """合并"期望目标价"与"实时目标价"（面板保存专用，纯函数可单测）。
 
     规则：同方向 + 同价位 → 保留实时条目（含 state/session_date/last_side）；
@@ -403,7 +402,7 @@ def merge_alerts(desired, live, now=None):
                 # 界面提示成功，目标价却没了。
                 # 正确语义：live 里没有可用的同槽位条目时，就该用期望条目本身
                 # （带着"生效那一刻"新算出的 session_date），而不是拖一条死条目回来。
-                match = next((c for c in candidates if not expired(c, now)), None)
+                match = next((c for c in candidates if not expired(c, now, code)), None)
         item = dict(match) if match is not None else dict(d)
         if any(_same_slot(item, kept) for kept in out):
             continue
@@ -411,31 +410,33 @@ def merge_alerts(desired, live, now=None):
     return out
 
 
-def notification_event_expired(event, now=None):
+def notification_event_expired(event, now=None, code=""):
     """Return whether a durable notification must never be delivered again."""
     if not isinstance(event, dict):
         return True
     session_date = event.get("session_date")
     if not isinstance(session_date, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", session_date):
         return True
-    clear_at = _clear_dt(session_date)
+    clear_at = _clear_dt(session_date, code)
     if clear_at is None:
         return True
     current = _as_beijing(now) or _beijing_now()
     return current >= clear_at
 
 
-def expired(alert, now):
-    """单条 alert 是否已过清空时刻（用于启动恢复/定时器武装判定）。
-
-    session_date 缺失或不可解析一律视为已过期 —— 安全方向是丢弃，
-    而不是让一条坏数据永久滞留并反复武装定时器。
-    """
-    dt = _clear_dt(alert.get("session_date") if isinstance(alert, dict) else None)
+def expired(alert, now, code=""):
+    """单条 alert 是否已过当前市场清空时刻。"""
+    session_date = alert.get("session_date") if isinstance(alert, dict) else None
+    session_day = _parse_session_date(session_date)
+    if session_day is None:
+        return True
+    dt = _clear_dt(session_date, code)
     if dt is None:
         return True
-    # 未来月份日历未确认时，绝不按本地时钟清空；等待后台同步完成后再决定。
-    if is_trading_day_confirmed(dt.date()) is None:
+    if _market_of(code) == "a":
+        if is_trading_day_confirmed(date(*session_day)) is None:
+            return False
+    elif not market_trading_day(code, date(*session_day)):
         return False
     now = _as_beijing(now) or _beijing_now()
     return now >= dt

@@ -20,7 +20,7 @@ class TestSinaListSymbol(unittest.TestCase):
         self.assertEqual(_sina_list_symbol("sh600519"), "sh600519")
         self.assertEqual(_sina_list_symbol("sz000001"), "sz000001")
         self.assertEqual(_sina_list_symbol("bj830700"), "bj830700")
-        self.assertEqual(_sina_list_symbol("hk00700"), "hk00700")
+        self.assertEqual(_sina_list_symbol("hk00700"), "rt_hk00700")
         self.assertEqual(_sina_list_symbol("usaapl"), "gb_aapl")
         self.assertEqual(_sina_list_symbol("USGOOG"), "gb_goog")
 

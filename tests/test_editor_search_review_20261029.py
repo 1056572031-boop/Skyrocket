@@ -216,7 +216,7 @@ class SearchOrchestrationCase(SFCase):
         self.assertIn("q=brk.b", http.call_args.args[0])
 
     def test_us_quote_request_uses_the_uppercase_ticker(self):
-        """发给腾讯的地址必须是 usAAPL / usBRK.B / hk00700，不能是小写或搜索后缀。"""
+        """发给腾讯的地址必须是 usAAPL / usBRK.B / r_hk00700，不能是小写或搜索后缀。"""
         http = self.stub_http('v_usAAPL="1~苹果~AAPL~10.0~9.0~";')
         quote = sf_quote.fetch_quote("usaapl")
         self.assertEqual(quote["name"], "苹果")
@@ -224,9 +224,9 @@ class SearchOrchestrationCase(SFCase):
         http = self.stub_http('v_usBRK.B="1~伯克希尔B~BRK.B~20.0~19.0~";')
         sf_quote.fetch_quote("usbrk.b")
         self.assertIn("q=usBRK.B", http.call_args.args[0])
-        http = self.stub_http('v_hk00700="1~腾讯控股~00700~30.0~29.0~";')
+        http = self.stub_http('v_r_hk00700="1~腾讯控股~00700~30.0~29.0~";')
         sf_quote.fetch_quote("hk700")
-        self.assertIn("q=hk00700", http.call_args.args[0])
+        self.assertIn("q=r_hk00700", http.call_args.args[0])
         http = self.stub_http("not-a-quote")
         with self.assertRaises(sf_quote.QuoteDataError):
             sf_quote.fetch_quote_fallback("usbrk.b")

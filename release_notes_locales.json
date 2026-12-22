@@ -1,4 +1,22 @@
 {
+  "1.4.128": {
+    "en-US": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
+    "en-GB": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
+    "zh-Hans": "1. 修复搜索到美股或港股后不显示价格和涨跌的问题，选中后就能看到行情。\n2. 港股行情改为实时更新，盘中价格会跟随市场变化。\n3. 美股休市时继续显示最近一次收盘价；盘中免费行情可能有约 15 分钟延迟。",
+    "zh-Hant": "1. 修復搜尋到美股或港股後不顯示價格和漲跌的問題，選中後就能看到行情。\n2. 港股行情改為即時更新，盤中價格會跟隨市場變化。\n3. 美股休市時繼續顯示最近一次收盤價；盤中免費行情可能有約 15 分鐘延遲。",
+    "ja": "1. 米国株や香港株を検索して選んでも価格や騰落率が表示されない問題を修正しました。選ぶと相場が表示されます。\n2. 香港株は取引時間中にリアルタイムで更新されるようになりました。\n3. 米国株は休場中も直近の終値が残ります。取引時間中の無料相場は約15分遅れることがあります。",
+    "ko": "1. 미국·홍콩 주식을 검색해 선택해도 가격과 등락이 표시되지 않던 문제를 수정했습니다. 이제 선택하면 시세가 보입니다.\n2. 홍콩 주식 시세는 거래 시간 중 실시간으로 갱신됩니다.\n3. 미국 주식은 휴장 중에도 최근 종가를 계속 보여 주며, 거래 시간 중 무료 시세는 약 15분 늦을 수 있습니다.",
+    "es": "1. Las acciones de EE. UU. y Hong Kong ya muestran su cotización.\n2. Hong Kong se actualiza en tiempo real en sesión.\n3. EE. UU. muestra el último cierre al cerrar; en sesión puede retrasarse 15 minutos.",
+    "pt-BR": "1. Ações dos EUA e Hong Kong agora mostram a cotação ao serem escolhidas.\n2. Hong Kong atualiza em tempo real no pregão.\n3. EUA mostra o último fechamento ao fechar; no pregão pode atrasar uns 15 minutos.",
+    "pt-PT": "1. As ações dos EUA e Hong Kong já mostram a cotação ao serem escolhidas.\n2. Hong Kong atualiza-se em tempo real em sessão.\n3. Os EUA mostram o último fecho ao fechar; em sessão pode atrasar cerca de 15 minutos.",
+    "fr": "1. Les actions US et Hong Kong affichent leur cotation après sélection.\n2. Hong Kong se met à jour en temps réel en séance.\n3. Les États-Unis affichent la dernière clôture ; en séance, retard possible d'environ 15 min.",
+    "de": "1. US- und Hongkong-Aktien zeigen nach Auswahl wieder Kurs und Veränderung.\n2. Hongkong-Kurse aktualisieren in Echtzeit in der Handelszeit.\n3. US-Kurse zeigen den letzten Schluss; in der Handelszeit etwa 15 Minuten Verzögerung.",
+    "it": "1. Le azioni USA e Hong Kong mostrano la quotazione dopo la selezione.\n2. Hong Kong si aggiorna in tempo reale in sessione.\n3. Gli USA mostrano l'ultima chiusura a mercato chiuso; in sessione può ritardare di circa 15 minuti.",
+    "ru": "1. Акции США и Гонконга теперь показывают котировку после выбора.\n2. Гонконг обновляется в реальном времени в часы торгов.\n3. США показывают последнее закрытие вне торгов; в часы торгов задержка около 15 минут.",
+    "tr": "1. ABD ve Hong Kong hisseleri seçilince fiyat ve değişim görünüyor.\n2. Hong Kong işlem saatlerinde gerçek zamanlı güncelleniyor.\n3. ABD piyasa kapalıyken son kapanışı gösterir; işlem saatlerinde yaklaşık 15 dakika gecikebilir.",
+    "id": "1. Saham AS dan Hong Kong kini menampilkan harga dan perubahan setelah dipilih.\n2. Hong Kong diperbarui real time saat jam perdagangan.\n3. AS menampilkan penutupan terakhir; saat perdagangan bisa tertunda sekitar 15 menit.",
+    "vi": "1. Cổ phiếu Mỹ và Hồng Kông nay hiển thị giá và mức thay đổi sau khi chọn.\n2. Báo giá Hồng Kông cập nhật theo thời gian thực trong giờ giao dịch.\n3. Báo giá Mỹ hiển thị giá đóng cửa gần nhất khi đóng cửa; trong giờ giao dịch có thể trễ khoảng 15 phút."
+  },
   "1.4.127": {
     "en-US": "1. Same-name A-shares no longer hide Hong Kong or US stocks.\n2. No match says no matching stock was found.\n3. Quotes stop after quit, and an unready calendar does not guess the date.\n4. The download page says the file must come from that page.",
     "en-GB": "1. Same-name A-shares no longer hide Hong Kong or US stocks.\n2. No match says no matching stock was found.\n3. Quotes stop after quit, and an unready calendar does not guess the date.\n4. The download page says the file must come from that page.",
