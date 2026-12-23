@@ -2,38 +2,38 @@
   "schema": 1,
   "channel": "stable",
   "stage": "beta",
-  "version": "1.4.127",
-  "release_sequence": 8,
-  "published_at": "2026-12-21T12:34:46Z",
+  "version": "1.4.128",
+  "release_sequence": 9,
+  "published_at": "2026-12-22T23:37:19Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。\n2. 找不到股票时，会提示「未找到匹配的股票」。\n3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。\n4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。",
+  "notes": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
   "notes_by_locale": {
-    "en-US": "1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。\n2. 找不到股票时，会提示「未找到匹配的股票」。\n3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。\n4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。",
-    "en-GB": "1. Same-name A-shares no longer hide Hong Kong or US stocks.\n2. No match says no matching stock was found.\n3. Quotes stop after quit, and an unready calendar does not guess the date.\n4. The download page says the file must come from that page.",
-    "zh-Hans": "1. 搜索时，港股和美股不再被同名的 A 股直接换掉，输入港股或美股代码也能找到。\n2. 找不到股票时，会提示「未找到匹配的股票」。\n3. 退出程序后行情会停下来。交易日还没确认时，目标价不会按猜的日期保存。\n4. 下载页写清了第一次打开：文件必须从本页下载，并说明接下来点哪里。",
-    "zh-Hant": "1. 搜尋時，港股和美股不再被同名的 A 股直接換掉，輸入港股或美股代碼也能找到。\n2. 找不到股票時，會提示「未找到匹配的股票」。\n3. 退出程式後行情會停下來。交易日還沒確認時，目標價不會按猜的日期保存。\n4. 下載頁寫清了第一次打開：檔案必須從本頁下載，並說明接下來點哪裡。",
-    "ja": "1. 同じ名前のA株が、香港株や米国株を隠さなくなりました。\n2. 見つからないときは、一致する株式がないと出ます。\n3. 終了後は株価更新が止まります。取引日が未確定なら、目標価格を推測の日付で保存しません。\n4. ダウンロードページに、ファイルは今のページから取ると書いてあります。",
-    "ko": "1. 같은 이름의 A주가 홍콩·미국 주식을 가리지 않습니다.\n2. 없으면 맞는 주식이 없다고 알려 줍니다.\n3. 종료하면 시세 갱신이 멈춥니다. 거래일이 확정되지 않으면 목표가를 짐작한 날짜로 저장하지 않습니다.\n4. 다운로드 페이지에 파일은 그 페이지에서 받아야 한다고 적혀 있습니다.",
-    "es": "1. Una acción A homónima ya no oculta Hong Kong ni EE. UU.\n2. Sin resultado, dice que no encontró la acción.\n3. Al salir, las cotizaciones paran. Sin calendario no adivina la fecha.\n4. La página de descarga exige el archivo de esa página.",
-    "pt-BR": "1. Uma ação A homônima não esconde mais Hong Kong nem os EUA.\n2. Sem resultado, diz que não encontrou a ação.\n3. Ao sair, as cotações param. Sem calendário, a data não é chute.\n4. A página de download exige o arquivo dela mesma.",
-    "pt-PT": "1. Uma ação A homónima deixa de esconder Hong Kong e os EUA.\n2. Sem resultado, diz que não encontrou a ação.\n3. Ao sair, as cotações param. Sem calendário, a data não é um palpite.\n4. A página de transferência exige o ficheiro dela mesma.",
-    "fr": "1. Une action A homonyme ne cache plus Hong Kong ni les USA.\n2. Sans résultat, aucune action ne correspond.\n3. Après fermeture, les cours s’arrêtent. Sans calendrier, pas de date devinée.\n4. La page dit que le fichier doit venir d’elle.",
-    "de": "1. Eine gleichnamige A-Aktie verdeckt Hongkong und die USA nicht mehr.\n2. Ohne Treffer: keine Aktie gefunden.\n3. Nach dem Beenden stoppt der Kurs. Ohne Kalender kein geratenes Datum.\n4. Die Download-Seite verlangt die Datei von dort.",
-    "it": "1. Un’azione A omonima non nasconde più Hong Kong o gli USA.\n2. Senza risultato, dice che non ha trovato l’azione.\n3. Dopo l’uscita i prezzi si fermano. Senza calendario, niente data indovinata.\n4. La pagina di download esige il file da lì.",
-    "ru": "1. Акция A с тем же именем больше не скрывает Гонконг или США.\n2. Если пусто, так и написано: акция не найдена.\n3. После выхода котировки стоп. Без календаря дата не угадывается.\n4. Страница загрузки требует файл оттуда.",
-    "tr": "1. Aynı adlı A hissesi artık Hong Kong veya ABD hissesini gizlemez.\n2. Sonuç yoksa, hisse bulunamadı der.\n3. Çıkınca fiyat durur. Takvim yoksa tarih tahmin edilmez.\n4. İndirme sayfası dosyanın oradan gelmesini ister.",
-    "id": "1. Saham A senama tidak lagi menutupi Hong Kong atau AS.\n2. Jika kosong, tertulis saham tidak ditemukan.\n3. Setelah keluar, harga berhenti. Tanpa kalender, tanggal tidak ditebak.\n4. Halaman unduhan meminta berkas dari halaman itu.",
-    "vi": "1. Cổ phiếu A cùng tên không còn che cổ phiếu Hồng Kông hoặc Mỹ.\n2. Không thấy thì báo là không tìm thấy cổ phiếu khớp.\n3. Thoát xong, giá ngừng cập nhật. Lịch chưa sẵn sàng thì không đoán ngày mục tiêu.\n4. Trang tải xuống nói tệp phải đến từ trang đó."
+    "en-US": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
+    "en-GB": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
+    "zh-Hans": "1. 修复搜索到美股或港股后不显示价格和涨跌的问题，选中后就能看到行情。\n2. 港股行情改为实时更新，盘中价格会跟随市场变化。\n3. 美股休市时继续显示最近一次收盘价；盘中免费行情可能有约 15 分钟延迟。",
+    "zh-Hant": "1. 修復搜尋到美股或港股後不顯示價格和漲跌的問題，選中後就能看到行情。\n2. 港股行情改為即時更新，盤中價格會跟隨市場變化。\n3. 美股休市時繼續顯示最近一次收盤價；盤中免費行情可能有約 15 分鐘延遲。",
+    "ja": "1. 米国株や香港株を検索して選んでも価格や騰落率が表示されない問題を修正しました。選ぶと相場が表示されます。\n2. 香港株は取引時間中にリアルタイムで更新されるようになりました。\n3. 米国株は休場中も直近の終値が残ります。取引時間中の無料相場は約15分遅れることがあります。",
+    "ko": "1. 미국·홍콩 주식을 검색해 선택해도 가격과 등락이 표시되지 않던 문제를 수정했습니다. 이제 선택하면 시세가 보입니다.\n2. 홍콩 주식 시세는 거래 시간 중 실시간으로 갱신됩니다.\n3. 미국 주식은 휴장 중에도 최근 종가를 계속 보여 주며, 거래 시간 중 무료 시세는 약 15분 늦을 수 있습니다.",
+    "es": "1. Las acciones de EE. UU. y Hong Kong ya muestran su cotización.\n2. Hong Kong se actualiza en tiempo real en sesión.\n3. EE. UU. muestra el último cierre al cerrar; en sesión puede retrasarse 15 minutos.",
+    "pt-BR": "1. Ações dos EUA e Hong Kong agora mostram a cotação ao serem escolhidas.\n2. Hong Kong atualiza em tempo real no pregão.\n3. EUA mostra o último fechamento ao fechar; no pregão pode atrasar uns 15 minutos.",
+    "pt-PT": "1. As ações dos EUA e Hong Kong já mostram a cotação ao serem escolhidas.\n2. Hong Kong atualiza-se em tempo real em sessão.\n3. Os EUA mostram o último fecho ao fechar; em sessão pode atrasar cerca de 15 minutos.",
+    "fr": "1. Les actions US et Hong Kong affichent leur cotation après sélection.\n2. Hong Kong se met à jour en temps réel en séance.\n3. Les États-Unis affichent la dernière clôture ; en séance, retard possible d'environ 15 min.",
+    "de": "1. US- und Hongkong-Aktien zeigen nach Auswahl wieder Kurs und Veränderung.\n2. Hongkong-Kurse aktualisieren in Echtzeit in der Handelszeit.\n3. US-Kurse zeigen den letzten Schluss; in der Handelszeit etwa 15 Minuten Verzögerung.",
+    "it": "1. Le azioni USA e Hong Kong mostrano la quotazione dopo la selezione.\n2. Hong Kong si aggiorna in tempo reale in sessione.\n3. Gli USA mostrano l'ultima chiusura a mercato chiuso; in sessione può ritardare di circa 15 minuti.",
+    "ru": "1. Акции США и Гонконга теперь показывают котировку после выбора.\n2. Гонконг обновляется в реальном времени в часы торгов.\n3. США показывают последнее закрытие вне торгов; в часы торгов задержка около 15 минут.",
+    "tr": "1. ABD ve Hong Kong hisseleri seçilince fiyat ve değişim görünüyor.\n2. Hong Kong işlem saatlerinde gerçek zamanlı güncelleniyor.\n3. ABD piyasa kapalıyken son kapanışı gösterir; işlem saatlerinde yaklaşık 15 dakika gecikebilir.",
+    "id": "1. Saham AS dan Hong Kong kini menampilkan harga dan perubahan setelah dipilih.\n2. Hong Kong diperbarui real time saat jam perdagangan.\n3. AS menampilkan penutupan terakhir; saat perdagangan bisa tertunda sekitar 15 menit.",
+    "vi": "1. Cổ phiếu Mỹ và Hồng Kông nay hiển thị giá và mức thay đổi sau khi chọn.\n2. Báo giá Hồng Kông cập nhật theo thời gian thực trong giờ giao dịch.\n3. Báo giá Mỹ hiển thị giá đóng cửa gần nhất khi đóng cửa; trong giờ giao dịch có thể trễ khoảng 15 phút."
   },
   "i18n_release": true,
   "archive": {
-    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.127-macos.zip",
-    "size": 27852942,
-    "sha256": "c13acc4e02c0cc1366dca71570f7e3210e9208b3eccb943c67475a3cd8a3bae6"
+    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.128-macos.zip",
+    "size": 27865513,
+    "sha256": "6281c1b2310350c97024f6724d936b9e448f41c4314fcdf565810ec0f8aff68a"
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "ydqqSCKVVxifC23zXBWy65M9/vumdGTGIJFyYjbJIaoDLVjKoHx9rHT76lDdRwuVs5frww0KiieZXG7YDoNNAw=="
+    "value": "H5TBWmr3EAV9irlOPoUvi4DK2rWV48yLUmi5JJevI+WhRT5ISrnHMl133vEj3qc4Pmapaelprj4lPFtqCBAsCw=="
   }
 }
