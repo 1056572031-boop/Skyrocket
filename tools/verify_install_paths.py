@@ -496,9 +496,8 @@ def build_user_dmg(work: Path, tag: str, stamp_script: bool = False,
         if not inner.is_file():
             raise NoFixture("真产物里没有 %s，这条判据的前提没了" % inner)
         stamp_quarantine(inner)
-        if inner_tag == "immutable":
-            make_immutable(inner)
-        elif inner_tag != "removable":
+        # uchg 等镜像挂上再打。macOS 15 的 hdiutil 复制还带着 uchg 的文件会 EPERM。
+        if inner_tag not in ("immutable", "removable"):
             raise NoFixture("不认识的 inner_tag：%s" % inner_tag)
     (payload / "Applications").symlink_to("/Applications")
     for name in ("README.md", "SECURITY.md", "LICENSE", "NOTICE.md"):
@@ -525,6 +524,11 @@ def build_user_dmg(work: Path, tag: str, stamp_script: bool = False,
         if rc != 0:
             raise NoFixture("挂载可写 DMG 失败: " + msg[-300:])
         mounted = True
+        if inner_tag == "immutable":
+            mounted_inner = mnt / CURRENT_APP_NAME / "Contents" / "Info.plist"
+            if not mounted_inner.is_file():
+                raise NoFixture("可写卷里没有 %s，uchg 打不上去" % mounted_inner)
+            make_immutable(mounted_inner)
         target = mnt / launcher.name
         if with_icon:
             AIC.apply_icon(target)
@@ -887,8 +891,8 @@ def check_untaggable_scope_route(work: Path, script_text: str | None = None,
     为什么用 uchg：`xattr -dr` 对它是 EPERM（实测），于是"清"这一步真的会失败一半。
     而**只看包根的核验根本看不见内层残留**，会照样说一句「来历标签已清」——
     这正是变异 S9 种的那一处（核验从 `xattr -rl` 退回 `xattr -l`）必须被抓到的理由。
-    实测两件事一起成立，这个现场才做得出来：quarantine 与 uchg 都能活着穿过
-    ditto 与 HFS+/UDZO 卷，所以种在造卷之前就够了。
+    实测 quarantine 能穿过 ditto 与 HFS+/UDZO。uchg 也留在卷里，但要等镜像挂上
+    再打：macOS 15 的 hdiutil 复制还带着 uchg 的文件会直接 EPERM。
     """
     lang = user_lang()
     if not lang:
