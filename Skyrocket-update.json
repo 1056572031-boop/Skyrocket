@@ -2,38 +2,38 @@
   "schema": 1,
   "channel": "stable",
   "stage": "beta",
-  "version": "1.4.128",
-  "release_sequence": 9,
-  "published_at": "2026-12-22T23:37:19Z",
+  "version": "1.4.129",
+  "release_sequence": 10,
+  "published_at": "2026-12-24T17:59:48Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
+  "notes": "1. Quitting from the menu or Dock counts as a normal exit, not a crash.\n2. Offline or old quotes dim the price so it matches the title.\n3. A stopped update check says which step it stopped on.",
   "notes_by_locale": {
-    "en-US": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
-    "en-GB": "1. US and Hong Kong stocks now show quotes after you pick them.\n2. Hong Kong quotes update in real time during trading hours.\n3. US quotes show the last close when closed; live quotes may lag about 15 minutes.",
-    "zh-Hans": "1. 修复搜索到美股或港股后不显示价格和涨跌的问题，选中后就能看到行情。\n2. 港股行情改为实时更新，盘中价格会跟随市场变化。\n3. 美股休市时继续显示最近一次收盘价；盘中免费行情可能有约 15 分钟延迟。",
-    "zh-Hant": "1. 修復搜尋到美股或港股後不顯示價格和漲跌的問題，選中後就能看到行情。\n2. 港股行情改為即時更新，盤中價格會跟隨市場變化。\n3. 美股休市時繼續顯示最近一次收盤價；盤中免費行情可能有約 15 分鐘延遲。",
-    "ja": "1. 米国株や香港株を検索して選んでも価格や騰落率が表示されない問題を修正しました。選ぶと相場が表示されます。\n2. 香港株は取引時間中にリアルタイムで更新されるようになりました。\n3. 米国株は休場中も直近の終値が残ります。取引時間中の無料相場は約15分遅れることがあります。",
-    "ko": "1. 미국·홍콩 주식을 검색해 선택해도 가격과 등락이 표시되지 않던 문제를 수정했습니다. 이제 선택하면 시세가 보입니다.\n2. 홍콩 주식 시세는 거래 시간 중 실시간으로 갱신됩니다.\n3. 미국 주식은 휴장 중에도 최근 종가를 계속 보여 주며, 거래 시간 중 무료 시세는 약 15분 늦을 수 있습니다.",
-    "es": "1. Las acciones de EE. UU. y Hong Kong ya muestran su cotización.\n2. Hong Kong se actualiza en tiempo real en sesión.\n3. EE. UU. muestra el último cierre al cerrar; en sesión puede retrasarse 15 minutos.",
-    "pt-BR": "1. Ações dos EUA e Hong Kong agora mostram a cotação ao serem escolhidas.\n2. Hong Kong atualiza em tempo real no pregão.\n3. EUA mostra o último fechamento ao fechar; no pregão pode atrasar uns 15 minutos.",
-    "pt-PT": "1. As ações dos EUA e Hong Kong já mostram a cotação ao serem escolhidas.\n2. Hong Kong atualiza-se em tempo real em sessão.\n3. Os EUA mostram o último fecho ao fechar; em sessão pode atrasar cerca de 15 minutos.",
-    "fr": "1. Les actions US et Hong Kong affichent leur cotation après sélection.\n2. Hong Kong se met à jour en temps réel en séance.\n3. Les États-Unis affichent la dernière clôture ; en séance, retard possible d'environ 15 min.",
-    "de": "1. US- und Hongkong-Aktien zeigen nach Auswahl wieder Kurs und Veränderung.\n2. Hongkong-Kurse aktualisieren in Echtzeit in der Handelszeit.\n3. US-Kurse zeigen den letzten Schluss; in der Handelszeit etwa 15 Minuten Verzögerung.",
-    "it": "1. Le azioni USA e Hong Kong mostrano la quotazione dopo la selezione.\n2. Hong Kong si aggiorna in tempo reale in sessione.\n3. Gli USA mostrano l'ultima chiusura a mercato chiuso; in sessione può ritardare di circa 15 minuti.",
-    "ru": "1. Акции США и Гонконга теперь показывают котировку после выбора.\n2. Гонконг обновляется в реальном времени в часы торгов.\n3. США показывают последнее закрытие вне торгов; в часы торгов задержка около 15 минут.",
-    "tr": "1. ABD ve Hong Kong hisseleri seçilince fiyat ve değişim görünüyor.\n2. Hong Kong işlem saatlerinde gerçek zamanlı güncelleniyor.\n3. ABD piyasa kapalıyken son kapanışı gösterir; işlem saatlerinde yaklaşık 15 dakika gecikebilir.",
-    "id": "1. Saham AS dan Hong Kong kini menampilkan harga dan perubahan setelah dipilih.\n2. Hong Kong diperbarui real time saat jam perdagangan.\n3. AS menampilkan penutupan terakhir; saat perdagangan bisa tertunda sekitar 15 menit.",
-    "vi": "1. Cổ phiếu Mỹ và Hồng Kông nay hiển thị giá và mức thay đổi sau khi chọn.\n2. Báo giá Hồng Kông cập nhật theo thời gian thực trong giờ giao dịch.\n3. Báo giá Mỹ hiển thị giá đóng cửa gần nhất khi đóng cửa; trong giờ giao dịch có thể trễ khoảng 15 phút."
+    "en-US": "1. Quitting from the menu or Dock counts as a normal exit, not a crash.\n2. Offline or old quotes dim the price so it matches the title.\n3. A stopped update check says which step it stopped on.",
+    "en-GB": "1. Quitting from the menu or Dock counts as a normal exit, not a crash.\n2. Offline or old quotes dim the price so it matches the title.\n3. A stopped update check says which step it stopped on.",
+    "zh-Hans": "1. 从菜单或程序坞退出后，重新打开不会再被当成程序崩溃。\n2. 断网或行情过时时，价格会变暗，不再和标题显示不一致。\n3. 检查更新如果没完成，会说明停在哪一步。",
+    "zh-Hant": "1. 從選單或程式塢退出後，重新打開不會再被當成程式崩潰。\n2. 斷網或行情過時時，價格會變暗，不再和標題顯示不一致。\n3. 檢查更新如果沒完成，會說明停在哪一步。",
+    "ja": "1. メニューか Dock から終了すると正常終了になり、次に開いてもクラッシュ扱いしません。\n2. 通信切れや古い相場では価格が暗くなり、見出しと一致します。\n3. 更新確認が止まったときは、止まった段階を示します。",
+    "ko": "1. 메뉴나 Dock에서 종료하면 정상 종료이며, 다시 열 때 충돌로 보지 않습니다.\n2. 네트워크가 끊기거나 시세가 오래되면 가격이 어두워지고 제목과 같아집니다.\n3. 업데이트 확인이 멈추면 어느 단계에서 멈췄는지 알려 줍니다.",
+    "es": "1. Salir por el menú o el Dock es una salida normal, no un fallo.\n2. Sin red o con una cotización vieja, el precio se atenúa y coincide con el título.\n3. Si la búsqueda de actualización se detiene, dice en qué paso.",
+    "pt-BR": "1. Sair pelo menu ou pelo Dock é uma saída normal, não uma falha.\n2. Sem rede ou com cotação antiga, o preço escurece e fica igual ao título.\n3. Se a busca de atualização parar, ela diz em qual etapa.",
+    "pt-PT": "1. Sair pelo menu ou pela Dock é uma saída normal, não uma falha.\n2. Sem rede ou com cotação antiga, o preço escurece e fica igual ao título.\n3. Se a procura de atualização parar, indica em que passo.",
+    "fr": "1. Quitter par le menu ou le Dock est une sortie normale, pas un plantage.\n2. Hors ligne ou si le cours est ancien, le prix s'assombrit et rejoint le titre.\n3. Si la recherche de mise à jour s'arrête, elle dit à quelle étape.",
+    "de": "1. Beenden über Menü oder Dock ist ein normales Beenden, kein Absturz.\n2. Ohne Netz oder bei altem Kurs wird der Preis dunkler und passt zur Überschrift.\n3. Wenn die Update-Prüfung stoppt, nennt sie den Schritt.",
+    "it": "1. Uscire dal menu o dal Dock è un'uscita normale, non un arresto anomalo.\n2. Senza rete o con un prezzo vecchio, il prezzo si scurisce e coincide col titolo.\n3. Se il controllo aggiornamenti si ferma, dice a quale passaggio.",
+    "ru": "1. Выход из меню или Dock — обычное завершение, не сбой.\n2. Без сети или при старой цене цена тускнеет и совпадает с заголовком.\n3. Если проверка обновления остановилась, показано, на каком шаге.",
+    "tr": "1. Menüden veya Dock'tan çıkmak normal kapanıştır, çökme değildir.\n2. Ağ yokken veya fiyat eskiyse fiyat solar ve başlıkla aynı olur.\n3. Güncelleme denetimi durursa hangi adımda kaldığını söyler.",
+    "id": "1. Keluar dari menu atau Dock dihitung keluar normal, bukan mogok.\n2. Saat jaringan putus atau harga lama, harga meredup dan sama dengan judul.\n3. Jika pemeriksaan pembaruan berhenti, ditunjukkan langkahnya.",
+    "vi": "1. Thoát từ menu hoặc Dock là thoát bình thường, không phải sự cố.\n2. Mất mạng hoặc giá cũ thì giá mờ đi và khớp với tiêu đề.\n3. Nếu kiểm tra bản cập nhật dừng, ứng dụng cho biết dừng ở bước nào."
   },
   "i18n_release": true,
   "archive": {
-    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.128-macos.zip",
-    "size": 27865513,
-    "sha256": "6281c1b2310350c97024f6724d936b9e448f41c4314fcdf565810ec0f8aff68a"
+    "url": "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/版本更新/Skyrocket-1.4.129-macos.zip",
+    "size": 27894440,
+    "sha256": "f14fa45f30fa2169f02b5ac8cd96d85315ae02949c3275d8c218906f67f8155d"
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "H5TBWmr3EAV9irlOPoUvi4DK2rWV48yLUmi5JJevI+WhRT5ISrnHMl133vEj3qc4Pmapaelprj4lPFtqCBAsCw=="
+    "value": "IgpIcmelOMU5IhZxBiYjPO7ardECJEkhfGO3+I6bf5aBFs6XuD/uA96HSFVcoV97fxApLbNqwbpU+WDDgvnMDA=="
   }
 }
