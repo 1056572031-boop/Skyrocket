@@ -908,6 +908,8 @@ def check_untaggable_scope_route(work: Path, script_text: str | None = None,
         if rc == 0:
             return False, ("清不掉的标签被当成清干净了（脚本报了成功，而包内仍带着标签）：\n"
                            + msg[-320:])
+        if rc != 0 and "ditto:" in msg and "Operation not permitted" in msg:
+            raise NoFixture("ditto 复制不了带 uchg 的文件，清不掉标签的现场做不出来")
         if "标签" not in msg:
             return False, "停下来是对的，但那句话没说清是标签的问题：\n" + msg[-320:]
         if installed_version(target_dir / CURRENT_APP_NAME) != "0.0.1":
