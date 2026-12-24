@@ -40,7 +40,7 @@ jobs:
   test-offscreen:
     # 固定镜像，避免 macos-latest 漂移到不同 runner 池造成排队/取消行为变化。
     needs: dependency-audit
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +110,7 @@ jobs:
     # 固定镜像，与离屏 job 使用同一 macOS runner 基线。
     # 清单和锁不一致时不启动：以前这个 job 不跑审计，锁坏了它照样绿。
     needs: dependency-audit
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
