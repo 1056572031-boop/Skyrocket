@@ -708,17 +708,25 @@ class NativeAlert:
         默认不补：更新说明的编号列表一直是贴左画的，用户要求保持（2026-10-23），
         所以这一步必须是明确要求才做的事，不是共用路径上的默认行为。
         """
-        view.setAlignment_(AppKit.NSTextAlignmentCenter)
+        alignment = (AppKit.NSTextAlignmentCenter if paragraph
+                     else AppKit.NSTextAlignmentLeft)
+        view.setAlignment_(alignment)
         cell = view.cell()
         if cell is not None:
-            cell.setAlignment_(AppKit.NSTextAlignmentCenter)
-        if paragraph:
-            NativeAlert._center_paragraph(view)
+            cell.setAlignment_(alignment)
+        # macOS 15 上控件对齐会压过「自然对齐」的段落样式，更新说明会被画成居中。
+        # 明确写进段落样式：反馈框居中，更新说明贴左。
+        NativeAlert._set_paragraph_alignment(view, alignment)
 
     @staticmethod
     def _center_paragraph(view):
-        """把文案自带的段落样式改成居中，其余属性（字体、颜色、换行方式）原样保留。
-        取不到带属性的字符串（空文案）时什么都不做；改失败只留痕，控件上的居中仍然有效。"""
+        """把文案自带的段落样式改成居中。保留给只要求居中的调用。"""
+        NativeAlert._set_paragraph_alignment(view, AppKit.NSTextAlignmentCenter)
+
+    @staticmethod
+    def _set_paragraph_alignment(view, alignment):
+        """改段落样式的对齐，其余属性（字体、颜色、换行方式）原样保留。
+        取不到带属性的字符串（空文案）时什么都不做；改失败只留痕。"""
         try:
             text = view.attributedStringValue()
             if text is None or text.length() == 0:
@@ -728,7 +736,7 @@ class NativeAlert:
             current = current[0] if isinstance(current, tuple) else current
             style = (current.mutableCopy() if current is not None
                      else AppKit.NSMutableParagraphStyle.alloc().init())
-            style.setAlignment_(AppKit.NSTextAlignmentCenter)
+            style.setAlignment_(alignment)
             centered = AppKit.NSMutableAttributedString.alloc().initWithAttributedString_(text)
             centered.addAttribute_value_range_(
                 AppKit.NSParagraphStyleAttributeName, style, (0, centered.length()))
