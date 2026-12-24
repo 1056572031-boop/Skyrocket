@@ -86,6 +86,7 @@ import verify_dmg_pyz as VD              # noqa: E402  bundle_executable
 
 # ---- 取值与阈值：每条都标来源（AGENTS §6：数字必须能回答"这从哪来"）----
 LAUNCH_TIMEOUT_SEC = 30.0        # 与第 8 步 smoke_frozen_app --timeout 30 同档
+MENU_APPEAR_SEC = 4.0            # 菜单通常 1 秒内出现；认不出就收掉，不许干等半分钟
 POLL_SEC = 0.05                  # 轮询窗口列表的节拍，比 §5.9 实测落地时刻 0.27s 细一个量级
 POPUP_SETTLE_SEC = 1.5          # 弹层落地+画上 的等待上限（实测落地 0.27s，动画 0.2s）
 SETTLE_TICK_SEC = 0.1          # "连续三拍一致"的取样节拍：比动画 0.2s 细，又不至于把过渡帧当稳定
@@ -129,6 +130,21 @@ HOME_PREFIX = "sf_click_home_"   # 子进程家目录放在短临时路径：soc
 EXPECTED_MENU_PICK = "refresh"    # 菜单第一项「刷新行情」在产品侧的固定行名（tag=refresh）
 LOG_MENU_OPEN = "ctx menu opened"
 LOG_MENU_CLOSE = "ctx menu closed"
+EDITOR_BUTTON_GAP = 6              # QHBoxLayout 未改 spacing 时的默认间距
+EDITOR_RETURN_CODE = "000002"      # 回车换股用的另一只：不能是当前这只（种子是 600519），也不能和「点确定」的 000001 重复
+BELOW_PRICE_OFFLINE = "1"          # 无行情时跌到方向的绝对价：正数即可，不依赖现价
+BELOW_PRICE_ONLINE = "-1%"         # 有行情时走产品原生的相对跌幅，避免绝对价跌破跌停
+UPDATE_WAIT_SEC = 25.0             # 手动检查更新：网络被拒时很快，旧包真联网时清单最多约 24 秒
+DOCK_NAME = "Skyrocket"
+# 这些 picked 是真功能。版本行是禁用项，Esc / 点到菜单外必须停在 none，不许冒充点中了它们。
+MENU_COMMAND_PICKS = ("refresh", "update", "diagnostics", "feedback", "face_guard")
+# 版本号是灰色禁用字，亮度刚好低于普通文字阈值（装机截图里最高 149，阈值 150），
+# 所以亮文字行里没有它。亮文字行从上到下是：
+#   有人脸开关：刷新、自动隐藏、检查更新、导出诊断包、反馈
+#   没有：刷新、检查更新、导出诊断包、反馈
+MENU_ROWS_WITH_FACE = ("refresh", "face_guard", "update", "diagnostics", "feedback")
+MENU_ROWS_NO_FACE = ("refresh", "update", "diagnostics", "feedback")
+MENU_VERSION_LUMINANCE = 110     # 只用于把灰色版本行从背景里量出来，不拿去判别的弹层
 
 # 退出码三档（AGENTS §3.1 的口径：0=被执行的都过｜1=判红/隔离被破坏/一条没跑成｜
 # 2=前提不成立）。写具名常量而不是裸数字：main() 与 overall_exit 各返回一次，
@@ -140,7 +156,8 @@ EXIT_PRECONDITION = 2
 # Carbon 虚拟键码：数字、Return、Esc。来源为 Carbon HIToolkey 常量表（非本仓推导）
 KVK = {"0": 0x1D, "1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15, "5": 0x17,
        "6": 0x16, "7": 0x1A, "8": 0x1C, "9": 0x19,
-       "return": 0x24, "escape": 0x35, "down": 0x7D, "a": 0x00}
+       "return": 0x24, "escape": 0x35, "down": 0x7D, "a": 0x00,
+       "q": 0x0C, "w": 0x0D, "p": 0x23, "n": 0x2D, "g": 0x05}
 
 
 # ============================ 纯函数：认窗与取点 ============================
@@ -185,6 +202,46 @@ def pick_fresh_window(rows: list[dict], known: set[tuple[int, int, int, int]],
     if not fresh:
         return None
     return max(fresh, key=lambda r: int(r["Width"]) * int(r["Height"]))
+
+
+def menu_row_names(band_count: int) -> tuple[str, ...] | None:
+    """亮文字行数决定菜单里有没有「自动隐藏窗口」。对不上就返回 None，不许猜。"""
+    if band_count == len(MENU_ROWS_WITH_FACE):
+        return MENU_ROWS_WITH_FACE
+    if band_count == len(MENU_ROWS_NO_FACE):
+        return MENU_ROWS_NO_FACE
+    return None
+
+
+def pick_menu_window(rows: list[dict], known: set[tuple[int, int, int, int]],
+                     anchor: dict, main_width: int, main: dict | None = None) -> dict | None:
+    """右键之后，挑离落点最近、尺寸像菜单的那一只。
+
+    不按「以前没见过」排除：菜单每次都弹在同一位置，窗口签名会和上一只重合，
+    按签名排除就会把刚打开的菜单当成旧窗口，干等到超时。
+    `known` 保留是为了调用处不用改；主窗和贴在同一原点的玻璃层靠位置排除。
+    """
+    del known
+    ranked = []
+    for row in rows:
+        if main is not None and abs(int(row["X"]) - int(main["X"])) <= 8 \
+                and abs(int(row["Y"]) - int(main["Y"])) <= 8:
+            continue
+        width, height = int(row["Width"]), int(row["Height"])
+        if width == main_width and main is None:
+            continue
+        # 失败文案会把「自动隐藏窗口」拉长，菜单可以比普通五行宽一截，但仍得离右键不远。
+        if not (100 <= width <= 900 and 80 <= height <= 700):
+            continue
+        center_x = int(row["X"]) + width / 2.0
+        center_y = int(row["Y"]) + height / 2.0
+        distance = abs(center_x - anchor["x"]) + abs(center_y - anchor["y"])
+        if distance > 700:
+            continue
+        ranked.append((distance, row))
+    if not ranked:
+        return None
+    return min(ranked, key=lambda item: item[0])[1]
 
 
 def _sig(row: dict) -> tuple[int, int, int, int]:
@@ -347,6 +404,36 @@ def judge_code_written(config: dict, digits: str) -> dict:
     return {"ok": code.endswith(digits), "code": code, "typed": digits}
 
 
+def judge_code_unchanged(config: dict, original: str) -> dict:
+    """负向对照：这一下不许把正在看的股票换掉。"""
+    code = str(config.get("code", ""))
+    return {"ok": code == str(original), "code": code, "original": str(original)}
+
+
+def judge_alert_direction(config: dict, code: str, direction: str) -> dict:
+    """目标价落盘判据的方向版：当前股票下有一条指定方向的正数目标价。"""
+    alerts = [a for a in (config.get("alerts") or []) if isinstance(a, dict)]
+    hit = []
+    for alert in alerts:
+        try:
+            valid_target = float(alert.get("target", 0)) > 0
+        except (TypeError, ValueError):
+            valid_target = False
+        if (alert.get("direction") == direction and valid_target
+                and alert.get("code", code) == code):
+            hit.append(alert)
+    return {"ok": bool(hit), "direction": direction, "stored_total": len(alerts),
+            "targets": [a.get("target") for a in alerts],
+            "directions": [a.get("direction") for a in alerts]}
+
+
+def judge_log_contains(log_text: str, needle: str) -> dict:
+    """日志里出现过这句产品自己写的话。空针不许判通过。"""
+    if not needle:
+        return {"ok": False, "reason": "empty_needle", "needle": needle}
+    return {"ok": needle in (log_text or ""), "needle": needle}
+
+
 def judge_menu_pick(log_text: str, expected: str = EXPECTED_MENU_PICK) -> dict:
     """菜单点击判据：开过、收起过、而且点中的就是期望那一行。
 
@@ -361,18 +448,26 @@ def judge_menu_pick(log_text: str, expected: str = EXPECTED_MENU_PICK) -> dict:
     return verdict
 
 
+def _menu_close_fields(line: str) -> tuple[str, str]:
+    """从一行收起留痕里取出 picked 与 reason。逗号粘在词尾时剥掉，避免 `picked=refresh,`。"""
+    picked = ""
+    reason = ""
+    for token in line.replace(",", " ").split():
+        if token.startswith("picked="):
+            picked = token.split("=", 1)[1]
+        elif token.startswith("reason="):
+            reason = token.split("=", 1)[1]
+    return picked, reason
+
+
 def judge_menu_log(log_text: str) -> dict:
-    """右键与菜单的日志判据：出现过 ctx menu opened，且收起了（picked 留在证据里）。"""
+    """右键与菜单的日志判据：出现过 ctx menu opened，且收起了（picked / reason 留在证据里）。"""
     lines = log_text.splitlines()
     opens = [l for l in lines if LOG_MENU_OPEN in l]
     closes = [l for l in lines if LOG_MENU_CLOSE in l]
-    picked = ""
-    for line in reversed(closes):
-        for token in line.split():
-            if token.startswith("picked="):
-                picked = token.split("=", 1)[1].rstrip(",")
+    picked, reason = _menu_close_fields(closes[-1]) if closes else ("", "")
     return {"ok": bool(opens) and bool(closes), "opens": len(opens), "closes": len(closes),
-            "picked": picked}
+            "picked": picked, "reason": reason}
 
 
 def judge_pixel_is_menu(rgb: Any) -> dict:
@@ -531,6 +626,54 @@ def capture_region(rect: dict, out: pathlib.Path) -> Any:
     return out
 
 
+def text_band_centers(image_path: Any, rect: dict,
+                      luminance: int = MENU_TEXT_LUMINANCE,
+                      min_pixels: int = MENU_TEXT_MIN_PIXELS,
+                      run_rows: int = MENU_TEXT_RUN_ROWS) -> list[float]:
+    """按从上到下的顺序，返回截图里每一行文字的垂直中心（相对 bounds 顶边的 pt）。
+
+    与 `first_text_band_center` 是同一把尺子：一行亮像素不少于 min_pixels，且连续
+    run_rows 行都成立才算一行字。两行之间只要出现不够亮的间隙，就拆成下一行。
+    菜单行数会随人脸开关增减，所以点「检查更新」这类行不能写死第几行，只能先把
+    所有文字行量出来，再从末行倒着数（版本号永远在最后，它上面依次是反馈、诊断、更新）。
+    量不到就返回空列表，调用方判红，绝不按行数盲点。
+    """
+    if image_path is None:
+        return []
+    try:
+        from PyQt6.QtGui import QImage
+        image = QImage(str(image_path))
+        if image.isNull():
+            return []
+        image = image.convertToFormat(QImage.Format.Format_RGB32)
+        scale = image.width() / float(rect["Width"]) if rect.get("Width") else 0.0
+        if scale <= 0:
+            return []
+        left, right = int(image.width() * 0.08), int(image.width() * 0.92)
+        counts = []
+        for y in range(image.height()):
+            hit = 0
+            for x in range(left, right, max(1, int(scale))):     # 按 DPR 抽样，1x/2x 同一口径
+                color = image.pixelColor(x, y)
+                if (color.red() + color.green() + color.blue()) / 3.0 > luminance:
+                    hit += 1
+            counts.append(hit)
+        centers: list[float] = []
+        y = 0
+        while y <= len(counts) - run_rows:
+            if all(counts[y + i] >= min_pixels for i in range(run_rows)):
+                end = y
+                while end + 1 < len(counts) and counts[end + 1] >= min_pixels:
+                    end += 1
+                centers.append((y + end) / 2.0 / scale)
+                y = end + 1
+            else:
+                y += 1
+        return centers
+    except Exception:
+        return []
+
+
 def first_text_band_center(image_path: Any, rect: dict,
                           luminance: int = MENU_TEXT_LUMINANCE,
                           min_pixels: int = MENU_TEXT_MIN_PIXELS,
@@ -545,43 +688,11 @@ def first_text_band_center(image_path: Any, rect: dict,
     当成内容顶边（2026-10-24 试运行实测 content_top=0）。行高、字号、阴影宽度都会随
     系统外观与 Qt 版本漂，"第一行文字的墨迹中心"不会：它就是要点的那一点。
 
-    判据：一行里亮像素（亮度 > luminance）不少于 min_pixels，且连续 run_rows 行都成立
-    —— 阴影/桌面区要么暗、要么只有零星几个亮点（实测桌面那一行最多 9 个且逐行衰减）。
-    找不到就返回 None，由调用方判红，绝不盲点。
+    判据与 `text_band_centers` 相同。找不到就返回 None，由调用方判红，绝不盲点。
     """
-    if image_path is None:
-        return None
-    try:
-        from PyQt6.QtGui import QImage
-        image = QImage(str(image_path))
-        if image.isNull():
-            return None
-        image = image.convertToFormat(QImage.Format.Format_RGB32)
-        scale = image.width() / float(rect["Width"]) if rect.get("Width") else 0.0
-        if scale <= 0:
-            return None
-        left, right = int(image.width() * 0.08), int(image.width() * 0.92)
-        counts = []
-        for y in range(image.height()):
-            hit = 0
-            for x in range(left, right, max(1, int(scale))):     # 按 DPR 抽样，1x/2x 同一口径
-                color = image.pixelColor(x, y)
-                if (color.red() + color.green() + color.blue()) / 3.0 > luminance:
-                    hit += 1
-            counts.append(hit)
-        start = None
-        for y in range(len(counts) - run_rows + 1):
-            if all(counts[y + i] >= min_pixels for i in range(run_rows)):
-                start = y
-                break
-        if start is None:
-            return None
-        end = start
-        while end + 1 < len(counts) and counts[end + 1] >= min_pixels:
-            end += 1
-        return (start + end) / 2.0 / scale
-    except Exception:
-        return None
+    bands = text_band_centers(image_path, rect, luminance=luminance,
+                              min_pixels=min_pixels, run_rows=run_rows)
+    return bands[0] if bands else None
 
 
 def capture_pixel(point: dict, out: pathlib.Path) -> Any:  # pragma: no cover - 真调 screencapture
@@ -676,8 +787,8 @@ def pick_target_price(guard_present: bool | None) -> str:
 
 
 def hid_type(text: str, pid: int) -> None:  # pragma: no cover - 真发 HID
-    """定向输入走查样本：六码数字、目标价相对写法 `+1%` 或离线整数价。"""
-    for ch in text:
+    """定向输入走查样本：数字、目标价符号，以及候选搜索用的几个字母。"""
+    for ch in text.lower():
         code = KVK.get(ch)
         if code is not None:
             hid_key(code, pid)
@@ -685,6 +796,8 @@ def hid_type(text: str, pid: int) -> None:  # pragma: no cover - 真发 HID
             hid_key(0x18, pid, shift=True)       # Carbon kVK_ANSI_Equal + Shift
         elif ch == "%":
             hid_key(KVK["5"], pid, shift=True)   # Shift+5
+        elif ch == "-":
+            hid_key(0x1B, pid)                    # Carbon kVK_ANSI_Minus
         else:
             raise ValueError("走查样本不支持字符 %r" % ch)
 
@@ -706,11 +819,11 @@ def launch_frozen(app: pathlib.Path, home: pathlib.Path, seed: dict) -> subproce
     exe = VD.bundle_executable(app)
     home.mkdir(parents=True, exist_ok=True)
     (home / "config.json").write_text(json.dumps(seed), encoding="utf-8")
+    seed_universe(home)
     env = SMOKE.isolation_env(app, home)
     env.update({
         "HOME": str(home),
         "QT_QPA_PLATFORM": "cocoa",
-        "SF_UNIVERSE_DISABLE": "1",
         NETWORK_GUARD_ENV: "1",
         "http_proxy": NETWORK_BLOCK_PROXY,
         "https_proxy": NETWORK_BLOCK_PROXY,
@@ -756,6 +869,20 @@ def seed_config() -> dict:
     """起点写死：与 sf_config 的落盘契约同键名，alerts 从空开始，高度给默认档。"""
     return {"code": "sh600519", "x": SEED_X, "y": SEED_Y, "h": LAYOUT.MIN_H,
             "version": 1, "alerts": []}
+
+
+def seed_universe(home: pathlib.Path) -> None:
+    """给换股票候选准备一份本地名单。
+
+    真实全市场名单要超过 1000 条才会被产品采用。这里只放三只同名股票：
+    搜「平安」会列出多条，走查才能点到其中一行，而不是被唯一结果直接换掉。
+    """
+    # 名称里带同一串数字。中文输入法会把字母当成拼音，所以只能搜数字。
+    names = ("sh600519", "Moutai"), ("sz000001", "code000bank"), ("sh601318", "code000insure")
+    extra = [("sz%06d" % i, "样本%04d" % i) for i in range(2, 1002)]
+    rows = [list(item) for item in names] + [list(item) for item in extra]
+    (home / "securities.json").write_text(
+        json.dumps({"rows": rows}, ensure_ascii=False), encoding="utf-8")
 
 
 def read_json(path: pathlib.Path) -> dict:
@@ -866,12 +993,15 @@ class Ctx:
     """一轮走查的现场：进程、临时目录、主窗当前位置、证据落点。"""
 
     def __init__(self, pid: int, home: pathlib.Path, shot: pathlib.Path, main: dict,
-                 target_price: str = TARGET_PRICE):
+                 target_price: str = TARGET_PRICE, app: pathlib.Path | None = None,
+                 proc: subprocess.Popen | None = None):
         self.pid = pid
         self.home = home
         self.shot = shot
         self.main = dict(main)
         self.target_price = target_price
+        self.app = app or DEFAULT_APP
+        self.proc = proc
 
     def windows(self) -> list[dict]:
         return list_windows(self.pid)
@@ -967,7 +1097,7 @@ def action_menu(ctx: Ctx) -> dict:
     rect = ctx.main
     point = {"x": rect["X"] + rect["Width"] // 2, "y": rect["Y"] + rect["Height"] - 30}
     hid_click(point["x"], point["y"], right=True)
-    menu = wait_rows(ctx.pid, lambda rows: pick_fresh_window(rows, known, LAYOUT.W),
+    menu = wait_rows(ctx.pid, lambda rows: pick_menu_window(rows, known, point, LAYOUT.W, ctx.main),
                      LAUNCH_TIMEOUT_SEC)
     if menu is None:
         return {"status": "fail",
@@ -1000,7 +1130,7 @@ def action_menu(ctx: Ctx) -> dict:
     still_open = bool(pick_fresh_window(ctx.windows(), known, LAYOUT.W))
     if still_open:
         hid_key(KVK["escape"], ctx.pid)          # 只补给自己走查的进程，别把 Esc 送给用户的前台程序
-        wait_rows(ctx.pid, lambda rows: {} if not pick_fresh_window(rows, known, LAYOUT.W)
+        wait_rows(ctx.pid, lambda rows: {"gone": True} if not pick_fresh_window(rows, known, LAYOUT.W)
                   else None, ACTION_WAIT_SEC)
     return {"status": "pass" if colour["ok"] and trace["ok"] else "fail",
             "evidence": {"menu_bounds": menu, "pixel": colour, "first_row_center": center_pt,
@@ -1209,16 +1339,1174 @@ def action_target(ctx: Ctx) -> dict:
                          "saved": saved, "cleared": cleared}}
 
 
+def pid_alive(pid: int) -> bool:
+    """进程还在不在。信号 0 只探测，不发送。
+
+    已经退出、父进程还没 wait 的僵尸，kill 仍然成功。关闭按钮的成功标准是进程结束，
+    不能把僵尸算成还活着。
+    """
+    import os
+    try:
+        os.kill(int(pid), 0)
+    except OSError:
+        return False
+    try:
+        stat = subprocess.check_output(
+            ["ps", "-p", str(int(pid)), "-o", "stat="], text=True, timeout=2).strip()
+    except Exception:
+        return True
+    return not stat.startswith("Z")
+
+
+def main_is_on_screen(ctx: Ctx) -> bool:
+    return pick_main(ctx.windows(), ctx.main) is not None
+
+
+def below_sample(target_price: str) -> str:
+    """跌到方向的输入样本：有行情用相对跌幅，否则用一个不依赖现价的正整数。"""
+    return BELOW_PRICE_ONLINE if str(target_price).endswith("%") else BELOW_PRICE_OFFLINE
+
+
+def editor_cancel_point(rect: dict) -> dict:
+    """「取消」在「确定」左边，间距是布局默认值。点完仍以窗口消失且代码没变来反证。"""
+    confirm = editor_confirm_point(rect)
+    shift = EDITOR_CONFIRM_W + EDITOR_BUTTON_GAP
+    return {"x": confirm["x"] - shift, "y": confirm["y"]}
+
+
+def editor_close_point(rect: dict) -> dict:
+    """编辑窗右上角 ✕。20px 按钮贴着 14px 右边距、12px 上边距。"""
+    return {"x": int(rect["X"]) + int(rect["Width"]) - EDITOR_MARGIN_X - 10,
+            "y": int(rect["Y"]) + 12 + 10}
+
+
+def panel_close_point(rect: dict) -> dict:
+    """目标价面板右上角 ✕，与 Esc 同一条「丢掉未生效修改」的接线。"""
+    return {"x": int(rect["X"]) + int(rect["Width"]) - TP.MARGIN_X - 10,
+            "y": int(rect["Y"]) + TP.MARGIN_Y + 10}
+
+
+def panel_down_points(rect: dict) -> dict:
+    """「跌到」那一行。它在「涨到」正下方，行距是输入行高加 INPUT_ROW_GAP。"""
+    up = panel_points(rect)
+    dy = TP.TARGET_INPUT_H + TP.INPUT_ROW_GAP
+    return {"input": {"x": up["input"]["x"], "y": up["input"]["y"] + dy},
+            "plus": {"x": up["plus"]["x"], "y": up["plus"]["y"] + dy}}
+
+
+def panel_row_delete_point(rect: dict) -> dict:
+    """第一条目标价右侧的 ✕。加进去之后才有这一行；点偏了会把条目留下来，动作判红。
+
+    `panel_points` 给出的已经是屏幕坐标，这里不能再加一次窗口原点。
+    """
+    up = panel_points(rect)["input"]
+    return {"x": int(rect["X"]) + int(rect["Width"]) - TP.MARGIN_X - TP.ROW_DEL_W / 2.0,
+            "y": up["y"] + (TP.TARGET_INPUT_H + TP.INPUT_ROW_GAP) + TP.TARGET_INPUT_H / 2.0
+                + 12 + TP.ROW_MAIN_H / 2.0}
+
+
+def feedback_close_point(rect: dict) -> dict:
+    """反馈窗右上角 ✕。标题行内边距 20，按钮 20px，不点左边的「历史」。"""
+    return {"x": int(rect["X"]) + int(rect["Width"]) - 30,
+            "y": int(rect["Y"]) + 30}
+
+
+def _menu_anchor(rect: dict) -> dict:
+    return {"x": int(rect["X"]) + int(rect["Width"]) // 2,
+            "y": int(rect["Y"]) + int(rect["Height"]) - 30}
+
+
+def _release_menu(ctx: Ctx, known: set) -> None:
+    """菜单还挂着就只给自己的进程发 Esc，避免后面的点击打在菜单上。"""
+    if pick_fresh_window(ctx.windows(), known, LAYOUT.W):
+        hid_key(KVK["escape"], ctx.pid)
+        wait_rows(ctx.pid, lambda rows: {"gone": True} if not pick_fresh_window(rows, known, LAYOUT.W)
+                  else None, ACTION_WAIT_SEC)
+
+
+def _begin_menu(ctx: Ctx) -> tuple[dict | None, dict | None]:
+    """右键打开菜单并量出全部文字行。失败时第二项是可以直接返回的结果。"""
+    ctx.refresh_main()
+    known = {_sig(r) for r in ctx.windows()}
+    point = _menu_anchor(ctx.main)
+    hid_click(point["x"], point["y"], right=True)
+    # 右键松开有时会把刚弹出的菜单立刻收掉（日志里 3 毫秒、reason=unknown）。
+    # 先等一小会儿；没留在屏幕上就再右键一次。仍然没有才判红。
+    menu = wait_rows(ctx.pid, lambda rows: pick_menu_window(
+        rows, known, point, LAYOUT.W, ctx.main), 0.8)
+    retried = False
+    if menu is None:
+        retried = True
+        _CLOCK.sleep(0.2)
+        hid_click(point["x"], point["y"], right=True)
+        menu = wait_rows(ctx.pid, lambda rows: pick_menu_window(
+            rows, known, point, LAYOUT.W, ctx.main), MENU_APPEAR_SEC)
+    if menu is None:
+        hid_key(KVK["escape"], ctx.pid)
+        return None, {"status": "fail",
+                      "evidence": {"reason": "menu_window_not_on_screen", "click": point,
+                                   "retried": retried, "windows": ctx.windows()}}
+    # 收起次数必须在菜单还开着时记。否则刚才那下 3 毫秒的收起会被当成这一次的结果。
+    before = judge_menu_log(ctx.log())
+    colour = judge_pixel_is_menu(capture_pixel(
+        {"x": menu["X"] + menu["Width"] // 2, "y": menu["Y"] + menu["Height"] // 2}, ctx.shot))
+    strip = capture_region(menu, ctx.shot.with_name("menu-rows.png"))
+    bands = text_band_centers(strip, menu)
+    return {"menu": menu, "colour": colour, "bands": bands, "strip": strip, "known": known,
+            "point": point, "closes_before": before["closes"]}, None
+
+
+def _click_menu_band(menu: dict, center: float) -> dict:
+    row = menu_first_row_point(menu, center)
+    hid_click(row["x"], row["y"], settle_sec=MENU_CLICK_SETTLE_SEC,
+              hold_sec=MENU_CLICK_HOLD_SEC)
+    return row
+
+
+def wait_menu_closed_after(ctx: Ctx, closes_before: int,
+                           timeout: float = ACTION_WAIT_SEC) -> dict:
+    """只认这一次新写下的收起行，不把上一条菜单的 picked 当成这一次的结果。"""
+    deadline = _CLOCK.monotonic() + timeout
+    trace = judge_menu_log(ctx.log())
+    while trace["closes"] <= closes_before and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)  # pragma: no cover
+        trace = judge_menu_log(ctx.log())  # pragma: no cover
+    trace["new_close"] = trace["closes"] > closes_before
+    return trace
+
+
+def _open_editor(ctx: Ctx) -> tuple[dict | None, dict | None]:
+    ctx.refresh_main()
+    point = top_button_point(ctx.main, "edit")
+    hid_click(point["x"], point["y"])
+    editor, painted = settle_popup(ctx, LAYOUT.W, ctx.shot.with_name("editor-open.png"))
+    if editor is None:
+        return None, {"status": "fail", "evidence": {"reason": "editor_window_not_on_screen",  # pragma: no cover
+                                                     "click": point}}
+    if not painted:
+        hid_key(KVK["escape"], ctx.pid)
+        return None, {"status": "fail", "evidence": {"reason": "editor_not_painted",
+                                                     "editor_bounds": editor}}
+    return editor, None
+
+
+def _open_panel(ctx: Ctx) -> tuple[dict | None, dict | None, dict]:
+    ctx.refresh_main()
+    bell = top_button_point(ctx.main, "bell")
+    hid_click(bell["x"], bell["y"])
+    panel, painted = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-open.png"))
+    if panel is None:
+        return None, {"status": "fail", "evidence": {"reason": "target_panel_not_on_screen",
+                                                     "click": bell}}, bell
+    if not painted:
+        hid_key(KVK["escape"], ctx.pid)
+        return None, {"status": "fail", "evidence": {"reason": "target_panel_not_painted",
+                                                     "panel_bounds": panel}}, bell
+    return panel, None, bell
+
+
+def _code_now(ctx: Ctx) -> str:
+    return str(ctx.config().get("code", ""))
+
+
+def action_menu_escape(ctx: Ctx) -> dict:
+    """右键后按 Esc：菜单必须收起，且不能当成点中了某一行功能。"""
+    opened, failed = _begin_menu(ctx)
+    if failed:
+        return failed  # pragma: no cover
+    assert opened is not None
+    hid_key(KVK["escape"], ctx.pid)
+    trace = wait_menu_closed_after(ctx, opened["closes_before"])
+    _release_menu(ctx, opened["known"])
+    ok = (opened["colour"]["ok"] and trace["new_close"] and trace["picked"] not in MENU_COMMAND_PICKS
+          and trace["reason"] == "escape")
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"pixel": opened["colour"], "trace": trace}}
+
+
+def action_menu_outside(ctx: Ctx) -> dict:
+    """右键后点菜单外面：菜单收起，picked 必须是 none，不能误触功能行。"""
+    opened, failed = _begin_menu(ctx)
+    if failed:
+        return failed  # pragma: no cover
+    assert opened is not None
+    if not opened["colour"]["ok"]:
+        _release_menu(ctx, opened["known"])
+        return {"status": "fail", "evidence": {"reason": "menu_not_painted",
+                                               "pixel": opened["colour"],
+                                               "menu_bounds": opened["menu"]}}
+    menu = opened["menu"]
+    # 点主窗顶部空白，不点屏幕边缘。菜单在窗口下半部，这一下在菜单外面。
+    outside = idle_point(ctx.main)
+    hid_click(outside["x"], outside["y"])
+    trace = wait_menu_closed_after(ctx, opened["closes_before"])
+    _release_menu(ctx, opened["known"])
+    ok = (opened["colour"]["ok"] and trace["new_close"] and trace["picked"] == "none")
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"pixel": opened["colour"], "outside": outside, "trace": trace}}
+
+
+def version_row_center(menu: dict, bright: list[float], strip: Any) -> float | None:
+    """灰色版本行在最后一条亮文字下面。亮度不够进不了普通文字行，单独用更低的阈值量。"""
+    if not bright or strip is None:
+        return None
+    dim = text_band_centers(strip, menu, luminance=MENU_VERSION_LUMINANCE)
+    below = [band for band in dim if band > bright[-1] + 8]
+    return below[-1] if below else None
+
+
+def _click_menu_command(ctx: Ctx, key: str) -> tuple[dict | None, dict | None]:
+    """按亮文字行从上到下的顺序点功能行。版本行不在这些亮行里。"""
+    opened, failed = _begin_menu(ctx)
+    if failed:
+        return None, failed  # pragma: no cover
+    assert opened is not None
+    if not opened["colour"]["ok"]:
+        _release_menu(ctx, opened["known"])  # pragma: no cover
+        return None, {"status": "fail", "evidence": {"reason": "menu_not_painted",  # pragma: no cover
+                                                     "pixel": opened["colour"],
+                                                     "menu_bounds": opened["menu"]}}
+    names = menu_row_names(len(opened["bands"]))
+    if names is None or key not in names:
+        _release_menu(ctx, opened["known"])
+        return None, {"status": "fail", "evidence": {"reason": "menu_rows_unrecognized",
+                                                     "have": len(opened["bands"]), "key": key}}
+    row = _click_menu_band(opened["menu"], opened["bands"][names.index(key)])
+    opened["clicked_row"] = row
+    return opened, None
+
+
+def action_menu_version(ctx: Ctx) -> dict:
+    """点禁用的版本行：不许触发任何功能项。菜单还在就用 Esc 收掉。"""
+    opened, failed = _begin_menu(ctx)
+    if failed:
+        return failed
+    assert opened is not None
+    if not opened["colour"]["ok"]:
+        _release_menu(ctx, opened["known"])
+        return {"status": "fail", "evidence": {"reason": "menu_not_painted",
+                                               "pixel": opened["colour"],
+                                               "menu_bounds": opened["menu"]}}
+    center = version_row_center(opened["menu"], opened["bands"], opened["strip"])
+    if center is None:
+        _release_menu(ctx, opened["known"])
+        return {"status": "fail", "evidence": {"reason": "version_row_not_found",
+                                               "rows": len(opened["bands"])}}
+    row = _click_menu_band(opened["menu"], center)
+    _CLOCK.sleep(0.3)
+    still = bool(pick_menu_window(ctx.windows(), opened["known"], opened["point"], LAYOUT.W,
+                                 ctx.main))
+    if still:
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+    trace = wait_menu_closed_after(ctx, opened["closes_before"])
+    _release_menu(ctx, opened["known"])
+    ok = trace["new_close"] and trace["picked"] not in MENU_COMMAND_PICKS
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"clicked_row": row, "still_open_before_esc": still,
+                         "trace": trace, "rows": len(opened["bands"])}}
+
+
+def _close_camera_settings_if_we_opened_it(log_text: str) -> dict:
+    """只有日志写明是我们打开了系统摄像头设置，才去关那个窗口。不关用户本来就开着的。"""
+    if "已打开系统摄像头设置页" not in (log_text or ""):
+        return {"ok": True, "opened": False}
+    script = (
+        'tell application "System Events"\n'
+        '  repeat with procName in {"System Settings", "系统设置"}\n'
+        '    if exists process procName then\n'
+        '      tell process procName to if exists window 1 then close window 1\n'
+        '    end if\n'
+        '  end repeat\n'
+        'end tell\n'
+    )
+    try:
+        subprocess.run(["osascript", "-e", script], check=False, capture_output=True, timeout=8)
+        return {"ok": True, "opened": True}
+    except Exception as exc:
+        return {"ok": False, "opened": True, "error": repr(exc)}
+
+
+def action_menu_face(ctx: Ctx) -> dict:
+    """点「自动隐藏窗口」打开，再点一次关掉。
+
+    这一行会向系统要摄像头权限。本机装机版在未授权时不弹系统框，只写日志。
+    不管权限结果如何，第二下都要把开关关回去，不能让走查把功能留在打开状态。
+    """
+    opened, failed = _click_menu_command(ctx, "face_guard")
+    if failed:
+        return failed
+    assert opened is not None
+    first = wait_menu_closed_after(ctx, opened["closes_before"])
+    if first["picked"] != "face_guard":
+        _release_menu(ctx, opened["known"])  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "missed_face_row",  # pragma: no cover
+                                               "clicked_row": opened["clicked_row"],
+                                               "trace": first, "rows": len(opened["bands"])}}
+    deadline = _CLOCK.monotonic() + ACTION_WAIT_SEC
+    started = judge_log_contains(ctx.log(), "face_guard")
+    while not started["ok"] and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)  # pragma: no cover
+        started = judge_log_contains(ctx.log(), "face_guard")  # pragma: no cover
+    settings = _close_camera_settings_if_we_opened_it(ctx.log())
+    again, failed_again = _click_menu_command(ctx, "face_guard")
+    if failed_again:
+        failed_again["evidence"]["first"] = first  # pragma: no cover
+        failed_again["evidence"]["started"] = started  # pragma: no cover
+        failed_again["evidence"]["settings"] = settings  # pragma: no cover
+        return failed_again  # pragma: no cover
+    assert again is not None
+    second = wait_menu_closed_after(ctx, again["closes_before"])
+    # 摄像头还没授权时，守卫起不来，开关不算「开」。第二下不会写下「关闭」，
+    # 而是再请求一次授权（结果=asked）。两种都算点到了这行：要么关掉，要么再次发起授权。
+    off = judge_log_contains(ctx.log(), "face_guard 关闭")
+    asked_again = ctx.log().count("授权发起点=菜单点击") >= 2
+    deadline = _CLOCK.monotonic() + ACTION_WAIT_SEC
+    while not (off["ok"] or asked_again) and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)  # pragma: no cover
+        off = judge_log_contains(ctx.log(), "face_guard 关闭")  # pragma: no cover
+        asked_again = ctx.log().count("授权发起点=菜单点击") >= 2  # pragma: no cover
+    _release_menu(ctx, again["known"])
+    ok = (started["ok"] and second["picked"] == "face_guard" and (off["ok"] or asked_again))
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"first": first, "second": second, "started": started,
+                         "off": off, "asked_again": asked_again, "settings": settings}}
+
+
+def action_menu_feedback(ctx: Ctx) -> dict:
+    """点「反馈」：反馈窗必须出现并且画上字，再点它自己的 ✕ 关掉，不点上传。"""
+    opened, failed = _click_menu_command(ctx, "feedback")
+    if failed:
+        return failed
+    assert opened is not None
+    trace = wait_menu_closed_after(ctx, opened["closes_before"])
+    if trace["picked"] != "feedback":
+        _release_menu(ctx, opened["known"])
+        return {"status": "fail", "evidence": {"reason": "missed_feedback_row",
+                                               "clicked_row": opened["clicked_row"],
+                                               "trace": trace, "rows": len(opened["bands"])}}
+    menu_sig = _sig(opened["menu"])
+
+    def _feedback_row(rows: list[dict]) -> dict | None:
+        for row in rows:
+            if _sig(row) in opened["known"] or _sig(row) == menu_sig:
+                continue
+            if (abs(int(row["Width"]) - LAYOUT.W) <= SIZE_TOLERANCE_PX
+                    and abs(int(row["X"]) - int(ctx.main["X"])) <= 20):
+                continue  # pragma: no cover
+            return row
+        return None  # pragma: no cover
+
+    dialog = wait_rows(ctx.pid, _feedback_row, LAUNCH_TIMEOUT_SEC)
+    if dialog is None:
+        return {"status": "fail", "evidence": {"reason": "feedback_window_not_on_screen",  # pragma: no cover
+                                               "trace": trace}}
+    painted = first_text_band_center(
+        capture_region(dialog, ctx.shot.with_name("feedback.png")), dialog) is not None
+    if not painted:
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "feedback_not_painted",  # pragma: no cover
+                                               "dialog": dialog}}
+    close = feedback_close_point(dialog)
+    hid_click(close["x"], close["y"])
+    gone = wait_rows(ctx.pid, lambda rows: {"gone": True} if _feedback_row(rows) is None else None,
+                     CLOSE_WAIT_SEC)
+    opened_log = judge_log_contains(ctx.log(), "feedback dialog opened")
+    ok = bool(gone) and opened_log["ok"]
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"dialog": dialog, "close": close, "opened_log": opened_log,
+                         "trace": trace}}
+
+
+def newest_zip(folder: pathlib.Path) -> pathlib.Path | None:
+    if not folder.exists():
+        return None
+    zips = [p for p in folder.glob("*.zip") if p.is_file()]
+    if not zips:
+        return None
+    return max(zips, key=lambda p: p.stat().st_mtime_ns)
+
+
+def close_finder_reveal(path: pathlib.Path) -> dict:  # pragma: no cover - 只关自己唤起的访达窗口
+    """导出诊断包时产品会 `open -R`。只尝试关掉指向这个文件的访达窗口，不退出访达。"""
+    script = (
+        'tell application "Finder"\n'
+        '  set targetName to "%s"\n'
+        '  repeat with w in windows\n'
+        '    try\n'
+        '      if name of w contains targetName then close w\n'
+        '    end try\n'
+        '  end repeat\n'
+        'end tell\n' % path.name.replace('"', "")
+    )
+    try:
+        subprocess.run(["osascript", "-e", script], check=False, capture_output=True, timeout=8)
+        return {"ok": True}
+    except Exception as exc:
+        return {"ok": False, "error": repr(exc)}
+
+
+def action_menu_diagnostics(ctx: Ctx) -> dict:
+    """点「导出诊断包」：隔离家目录的桌面必须出现 zip，日志写明导出路径。不改用户真桌面。"""
+    opened, failed = _click_menu_command(ctx, "diagnostics")
+    if failed:
+        return failed
+    assert opened is not None
+    trace = wait_menu_closed_after(ctx, opened["closes_before"])
+    if trace["picked"] != "diagnostics":
+        _release_menu(ctx, opened["known"])  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "missed_diagnostics_row",  # pragma: no cover
+                                               "clicked_row": opened["clicked_row"],
+                                               "trace": trace, "rows": len(opened["bands"])}}
+    deadline = _CLOCK.monotonic() + CLOSE_WAIT_SEC
+    exported = judge_log_contains(ctx.log(), "diagnostics exported")
+    zip_path = newest_zip(ctx.home / "Desktop")
+    while (not exported["ok"] or zip_path is None) and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)  # pragma: no cover
+        exported = judge_log_contains(ctx.log(), "diagnostics exported")  # pragma: no cover
+        zip_path = newest_zip(ctx.home / "Desktop")  # pragma: no cover
+    reveal = close_finder_reveal(zip_path) if zip_path is not None else {"ok": False, "skipped": True}
+    ok = exported["ok"] and zip_path is not None and zip_path.stat().st_size > 0
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"trace": trace, "exported": exported,
+                         "zip": str(zip_path) if zip_path else None, "reveal": reveal}}
+
+
+def extra_windows(ctx: Ctx) -> list[dict]:
+    """主窗和贴在主窗上的同宽玻璃层之外的窗口。检查更新的系统框算在里面。"""
+    main = ctx.main
+    found = []
+    for row in ctx.windows():
+        same_place = (abs(int(row["Width"]) - int(main["Width"])) <= SIZE_TOLERANCE_PX
+                      and abs(int(row["X"]) - int(main["X"])) <= 20
+                      and abs(int(row["Y"]) - int(main["Y"])) <= 20)
+        if not same_place:
+            found.append(row)
+    return found
+
+
+def dismiss_extra_windows(ctx: Ctx, timeout: float = 4.0) -> dict:
+    """把这一轮点出来的系统框收掉。先按 Esc / 回车，还在就点框的右下角（确定或取消）。"""
+    deadline = _CLOCK.monotonic() + timeout
+    clicks: list[dict] = []
+    while _CLOCK.monotonic() < deadline:
+        extras = extra_windows(ctx)
+        if not extras:
+            return {"ok": True, "clicks": clicks}
+        hid_key(KVK["escape"], ctx.pid)
+        hid_key(KVK["return"], ctx.pid)
+        target = max(extras, key=lambda r: int(r["Width"]) * int(r["Height"]))
+        point = {"x": int(target["X"]) + int(target["Width"]) - 48,
+                 "y": int(target["Y"]) + int(target["Height"]) - 28}
+        hid_click(point["x"], point["y"])
+        clicks.append(point)
+        _CLOCK.sleep(0.25)
+    return {"ok": not extra_windows(ctx), "clicks": clicks, "left": extra_windows(ctx)}  # pragma: no cover
+
+
+def action_menu_update(ctx: Ctx) -> dict:
+    """点「检查更新」：日志必须出现检查结果，弹出的系统框必须收掉，不能留在屏幕上挡后面的点击。"""
+    opened, failed = _click_menu_command(ctx, "update")
+    if failed:
+        return failed
+    assert opened is not None
+    trace = wait_menu_closed_after(ctx, opened["closes_before"])
+    if trace["picked"] != "update":
+        _release_menu(ctx, opened["known"])  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "missed_update_row",  # pragma: no cover
+                                               "clicked_row": opened["clicked_row"],
+                                               "trace": trace, "rows": len(opened["bands"])}}
+    deadline = _CLOCK.monotonic() + UPDATE_WAIT_SEC
+    done = judge_log_contains(ctx.log(), "update check done")
+    failed_log = judge_log_contains(ctx.log(), "update check failed")
+    while not (done["ok"] or failed_log["ok"]) and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)  # pragma: no cover
+        done = judge_log_contains(ctx.log(), "update check done")  # pragma: no cover
+        failed_log = judge_log_contains(ctx.log(), "update check failed")  # pragma: no cover
+    dismissed = dismiss_extra_windows(ctx)
+    ok = (done["ok"] or failed_log["ok"]) and dismissed["ok"] and main_is_on_screen(ctx)
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"trace": trace, "done": done, "failed": failed_log,
+                         "dismissed": dismissed}}
+
+
+def action_chart_drag(ctx: Ctx) -> dict:
+    """在分时图上拖过系统拖动阈值：窗口要跟着走，高度不能因为这一下被收起。"""
+    rect = ctx.refresh_main()
+    if int(rect["Height"]) < int(LAYOUT.collapsed_height()) + 20:
+        return {"status": "skip", "evidence": {"reason": "needs_expanded",
+                                               "height": int(rect["Height"])}}
+    before = dict(rect)
+    point = chart_point(before)
+    dx, dy = 48, 0
+    hid_drag(point["x"], point["y"], dx, dy)
+    after = wait_rows(ctx.pid, lambda rows: _moved_row(rows, before, dx, dy), ACTION_WAIT_SEC)
+    moved = judge_displacement(before, after, dx, dy)
+    height = judge_height(int(before["Height"]),
+                          None if after is None else int(after["Height"]), "same", min_delta=2)
+    if after:
+        ctx.main = dict(after)
+    ok = moved["ok"] and height["ok"]
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"point": point, "moved": moved, "height": height}}
+
+
+def action_stretch_shrink(ctx: Ctx) -> dict:
+    """下沿先保证有余量，再向上拖：高度必须变小，并且仍然是展开态。"""
+    rect = ctx.refresh_main()
+    if int(rect["Height"]) < int(LAYOUT.collapsed_height()) + 20:
+        return {"status": "skip", "evidence": {"reason": "needs_expanded",
+                                               "height": int(rect["Height"])}}
+    grown = None
+    if int(rect["Height"]) < int(LAYOUT.MIN_H) + 36:
+        hid_drag(stretch_point(rect)["x"], stretch_point(rect)["y"], 0, 40)  # pragma: no cover
+        grew = wait_rows(ctx.pid, lambda rows: _height_above(rows, int(rect["Height"])),  # pragma: no cover
+                         ACTION_WAIT_SEC)
+        ctx.refresh_main()  # pragma: no cover
+        grown = {"before": int(rect["Height"]), "after": grew}  # pragma: no cover
+        if not grew:  # pragma: no cover
+            return {"status": "fail", "evidence": {"reason": "could_not_grow_before_shrink",  # pragma: no cover
+                                                   "grown": grown}}
+    before_h = int(ctx.main["Height"])
+    point = stretch_point(ctx.main)
+    hid_drag(point["x"], point["y"], 0, -30)
+
+    def _shrunk(rows: list[dict]) -> int | None:
+        heights = [int(r["Height"]) for r in rows
+                   if abs(int(r["Width"]) - LAYOUT.W) <= SIZE_TOLERANCE_PX]
+        smaller = [h for h in heights if h <= before_h - STRETCH_MIN_DELTA_PX]
+        return min(smaller) if smaller else None
+
+    after = wait_rows(ctx.pid, _shrunk, ACTION_WAIT_SEC)
+    ctx.refresh_main()
+    verdict = judge_height(before_h, after, "smaller")
+    still_open = int(ctx.main["Height"]) >= int(LAYOUT.collapsed_height()) + 20
+    return {"status": "pass" if verdict["ok"] and still_open else "fail",
+            "evidence": {"point": point, "verdict": verdict, "grown": grown,
+                         "still_expanded": still_open}}
+
+
+def action_stretch_collapsed(ctx: Ctx) -> dict:
+    """先收起，再拉下沿：高度不许变。测完再点开，避免把后面的展开态动作卡死。"""
+    rect = ctx.refresh_main()
+    if int(rect["Height"]) >= int(LAYOUT.collapsed_height()) + 20:
+        hid_click(chart_point(rect)["x"], chart_point(rect)["y"])
+        collapsed = settled_height(ctx)
+    else:
+        collapsed = int(rect["Height"])  # pragma: no cover
+    if collapsed is None or int(collapsed) >= int(LAYOUT.collapsed_height()) + 20:
+        return {"status": "fail", "evidence": {"reason": "did_not_collapse",  # pragma: no cover
+                                               "height": collapsed}}
+    point = stretch_point(ctx.main)
+    hid_drag(point["x"], point["y"], 0, 40)
+    _CLOCK.sleep(0.4)
+    ctx.refresh_main()
+    held = judge_height(int(collapsed), int(ctx.main["Height"]), "same", min_delta=2)
+    hid_click(chart_point(ctx.main)["x"], chart_point(ctx.main)["y"])
+    back = settled_height(ctx)
+    expanded = judge_height(int(collapsed), back, "bigger")
+    ok = held["ok"] and expanded["ok"]
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"collapsed": collapsed, "held": held, "expanded": expanded,
+                         "stretch_point": point}}
+
+
+def action_editor_cancel(ctx: Ctx) -> dict:
+    """打开替换股票后点「取消」：窗口关掉，正在看的股票不变。"""
+    original = _code_now(ctx)
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    assert editor is not None
+    point = editor_cancel_point(editor)
+    hid_click(point["x"], point["y"])
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    unchanged = judge_code_unchanged(ctx.config(), original)
+    return {"status": "pass" if gone and unchanged["ok"] else "fail",
+            "evidence": {"point": point, "gone": gone, "code": unchanged}}
+
+
+def action_editor_escape(ctx: Ctx) -> dict:
+    """打开替换股票后按 Esc：窗口关掉，代码不变。这是和「取消」按钮分开的一条接线。"""
+    original = _code_now(ctx)
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    hid_key(KVK["escape"], ctx.pid)
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    unchanged = judge_code_unchanged(ctx.config(), original)
+    return {"status": "pass" if gone and unchanged["ok"] else "fail",
+            "evidence": {"editor": editor, "gone": gone, "code": unchanged}}
+
+
+def action_editor_close(ctx: Ctx) -> dict:
+    """点编辑窗右上角 ✕：窗口关掉，代码不变。"""
+    original = _code_now(ctx)
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    assert editor is not None
+    point = editor_close_point(editor)
+    hid_click(point["x"], point["y"])
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    unchanged = judge_code_unchanged(ctx.config(), original)
+    return {"status": "pass" if gone and unchanged["ok"] else "fail",
+            "evidence": {"point": point, "gone": gone, "code": unchanged}}
+
+
+def action_editor_reject(ctx: Ctx) -> dict:
+    """敲一个不是股票代码的短数字再点确定：不能把代码改掉。窗还在就用 Esc 收掉。"""
+    original = _code_now(ctx)
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    assert editor is not None
+    hid_click(editor_entry_point(editor)["x"], editor_entry_point(editor)["y"])
+    hid_select_all(ctx.pid)
+    hid_type("12", ctx.pid)
+    hid_click(editor_confirm_point(editor)["x"], editor_confirm_point(editor)["y"])
+    _CLOCK.sleep(0.6)
+    unchanged = judge_code_unchanged(ctx.config(), original)
+    if pick_tool_window(ctx.windows(), ctx.main, LAYOUT.W):
+        hid_key(KVK["escape"], ctx.pid)
+        wait_popup_gone(ctx, LAYOUT.W)
+    still_unchanged = judge_code_unchanged(ctx.config(), original)
+    ok = unchanged["ok"] and still_unchanged["ok"] and not pick_tool_window(
+        ctx.windows(), ctx.main, LAYOUT.W)
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"code": still_unchanged, "during": unchanged}}
+
+
+def action_editor_return(ctx: Ctx) -> dict:
+    """全选后敲另一只代码并按回车。回车和「确定」是两条接线，不能用点确定冒充。"""
+    original = _code_now(ctx)
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    assert editor is not None
+    hid_click(editor_entry_point(editor)["x"], editor_entry_point(editor)["y"])
+    hid_select_all(ctx.pid)
+    hid_type(EDITOR_RETURN_CODE, ctx.pid)
+    hid_key(KVK["return"], ctx.pid)
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    if not gone:
+        # 窗没关会挡住后面的铃铛。先收掉，再按「代码没换成另一只」判红。
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+        wait_popup_gone(ctx, LAYOUT.W)  # pragma: no cover
+    saved = force_save_by_resize(ctx) if gone else {"ok": False, "reason": "editor_stayed_open"}
+    verdict = judge_code_written(ctx.config(), EDITOR_RETURN_CODE)
+    verdict["changed"] = verdict.get("code") != original
+    verdict["editor_closed_seen"] = bool(gone)
+    verdict["save_triggered"] = saved
+    return {"status": "pass" if verdict["ok"] and verdict["changed"] and verdict["editor_closed_seen"] else "fail",
+            "evidence": {"config": verdict, "original": original}}
+
+
+def action_target_escape(ctx: Ctx) -> dict:
+    """打开目标价面板后按 Esc：面板关掉，不写入目标价。"""
+    original = _code_now(ctx)
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    hid_key(KVK["escape"], ctx.pid)
+    gone = wait_popup_gone(ctx, TP.PANEL_W)
+    cleared = judge_alert_cleared(ctx.config(), original)
+    return {"status": "pass" if gone and cleared["ok"] else "fail",
+            "evidence": {"panel": panel, "gone": gone, "alerts": cleared}}
+
+
+def action_target_close(ctx: Ctx) -> dict:
+    """点目标价面板右上角 ✕：与 Esc 一样丢掉未生效修改。"""
+    original = _code_now(ctx)
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    assert panel is not None
+    point = panel_close_point(panel)
+    hid_click(point["x"], point["y"])
+    gone = wait_popup_gone(ctx, TP.PANEL_W)
+    cleared = judge_alert_cleared(ctx.config(), original)
+    return {"status": "pass" if gone and cleared["ok"] else "fail",
+            "evidence": {"point": point, "gone": gone, "alerts": cleared}}
+
+
+def action_target_bad(ctx: Ctx) -> dict:
+    """敲 0 再点加号：不加条目，面板还在。然后 Esc，盘上仍然没有目标价。"""
+    original = _code_now(ctx)
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    assert panel is not None
+    pts = panel_points(panel)
+    hid_click(pts["input"]["x"], pts["input"]["y"])
+    hid_type("0", ctx.pid)
+    hid_click(pts["plus"]["x"], pts["plus"]["y"])
+    _CLOCK.sleep(0.4)
+    still = pick_tool_window(ctx.windows(), ctx.main, TP.PANEL_W) is not None
+    hid_key(KVK["escape"], ctx.pid)
+    gone = wait_popup_gone(ctx, TP.PANEL_W)
+    cleared = judge_alert_cleared(ctx.config(), original)
+    ok = still and gone and cleared["ok"]
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"panel_stayed": still, "gone": gone, "alerts": cleared}}
+
+
+def _add_apply_clear(ctx: Ctx, panel: dict, direction: str, sample: str,
+                     use_return: bool) -> dict:
+    """在已经打开的面板上加一条、点立即生效、再打开清空。direction 只用于落盘判定。"""
+    if direction == TP.TARGET_DIR_BELOW:
+        pts = panel_down_points(panel)
+        hid_click(pts["input"]["x"], pts["input"]["y"])
+    else:
+        pts = panel_points(panel)  # pragma: no cover
+        hid_click(pts["input"]["x"], pts["input"]["y"])  # pragma: no cover
+    hid_type(sample, ctx.pid)
+    if use_return:
+        hid_key(KVK["return"], ctx.pid)  # pragma: no cover
+    else:
+        hid_click(pts["plus"]["x"], pts["plus"]["y"])
+    panel_after, painted = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-added.png"))
+    if panel_after is None or not painted:
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "row_not_added", "sample": sample}}  # pragma: no cover
+    apply = panel_points(panel_after)["apply"]
+    hid_click(apply["x"], apply["y"])
+    code = _code_now(ctx)
+    saved_config = wait_config(ctx, lambda config: judge_alert_direction(
+        config, config.get("code", code), direction)["ok"])
+    saved = judge_alert_direction(saved_config, saved_config.get("code", code), direction)
+    if not wait_popup_gone(ctx, TP.PANEL_W):
+        return {"status": "fail", "evidence": {"reason": "panel_did_not_close_after_apply",  # pragma: no cover
+                                               "saved": saved}}
+    ctx.refresh_main()
+    bell = top_button_point(ctx.main, "bell")
+    hid_click(bell["x"], bell["y"])
+    panel2, painted2 = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-clear.png"))
+    if panel2 is None or not painted2:
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "panel_not_reopened_to_clear",  # pragma: no cover
+                                               "saved": saved}}
+    hid_click(panel_points(panel2)["clear"]["x"], panel_points(panel2)["clear"]["y"])
+    _CLOCK.sleep(0.4)
+    again, _ = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-clear-2.png"))
+    hid_click(panel_points(again or panel2)["clear"]["x"], panel_points(again or panel2)["clear"]["y"])
+    cleared_config = wait_config(ctx, lambda config: judge_alert_cleared(
+        config, config.get("code", code))["ok"])
+    cleared = judge_alert_cleared(cleared_config, cleared_config.get("code", code))
+    hid_key(KVK["escape"], ctx.pid)
+    wait_popup_gone(ctx, TP.PANEL_W)
+    return {"status": "pass" if saved["ok"] and cleared["ok"] else "fail",
+            "evidence": {"sample": sample, "saved": saved, "cleared": cleared}}
+
+
+def action_target_down(ctx: Ctx) -> dict:
+    """在「跌到」那一行加一条并生效，再清空。现有目标价走查只点过「涨到」。"""
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    assert panel is not None
+    return _add_apply_clear(ctx, panel, TP.TARGET_DIR_BELOW, below_sample(ctx.target_price),
+                            use_return=False)
+
+
+def action_target_return(ctx: Ctx) -> dict:
+    """在「涨到」输入框按回车添加，而不是点加号。回车和加号是两条接线。"""
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    assert panel is not None  # pragma: no cover
+    return _add_apply_clear(ctx, panel, TP.TARGET_DIR_ABOVE, ctx.target_price, use_return=True)  # pragma: no cover
+
+
+def action_target_delete(ctx: Ctx) -> dict:
+    """加上一条后点这一行自己的 ✕，再点立即生效：盘上不能留下这条。"""
+    original = _code_now(ctx)
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    assert panel is not None
+    pts = panel_points(panel)
+    hid_click(pts["input"]["x"], pts["input"]["y"])
+    hid_type(ctx.target_price, ctx.pid)
+    hid_click(pts["plus"]["x"], pts["plus"]["y"])
+    panel_after, painted = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-row.png"))
+    if panel_after is None or not painted:
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "row_not_added_for_delete"}}  # pragma: no cover
+    delete = panel_row_delete_point(panel_after)
+    hid_click(delete["x"], delete["y"])
+    _CLOCK.sleep(0.3)
+    refreshed, _ = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-row-gone.png"))
+    apply = panel_points(refreshed or panel_after)["apply"]
+    hid_click(apply["x"], apply["y"])
+    _CLOCK.sleep(0.5)
+    if pick_tool_window(ctx.windows(), ctx.main, TP.PANEL_W):
+        hid_key(KVK["escape"], ctx.pid)
+        wait_popup_gone(ctx, TP.PANEL_W)
+    cleared = judge_alert_cleared(ctx.config(), original)
+    return {"status": "pass" if cleared["ok"] else "fail",
+            "evidence": {"delete": delete, "alerts": cleared}}
+
+
+def restore_from_dock(name: str = DOCK_NAME) -> dict:  # pragma: no cover - 真点程序坞
+    """点程序坞里的本程序图标，把缩小后的窗口叫回来。点的是 Dock，不是别的程序。"""
+    script = (
+        'tell application "System Events"\n'
+        '  tell process "Dock"\n'
+        '    set frontmost to true\n'
+        '    click UI element "%s" of list 1\n'
+        '  end tell\n'
+        'end tell\n' % name.replace('"', "")
+    )
+    try:
+        done = subprocess.run(["osascript", "-e", script], check=False,
+                              capture_output=True, timeout=8, text=True)
+        return {"ok": done.returncode == 0, "returncode": done.returncode,
+                "stderr": (done.stderr or "")[:300]}
+    except Exception as exc:
+        return {"ok": False, "error": repr(exc)}
+
+
+def action_minimize(ctx: Ctx) -> dict:
+    """点缩小：主窗从屏幕上消失，日志留下 minimize_to_dock，再点程序坞把窗口叫回来。"""
+    ctx.refresh_main()
+    remembered = dict(ctx.main)
+    point = top_button_point(ctx.main, "min")
+    hid_click(point["x"], point["y"])
+    hidden = wait_rows(ctx.pid,
+                       lambda rows: {"hidden": True} if pick_main(rows, remembered) is None else None,
+                       ACTION_WAIT_SEC)
+    logged = judge_log_contains(ctx.log(), "minimize_to_dock called")
+    restored = restore_from_dock()
+    back = None
+    if restored.get("ok"):
+        back = wait_rows(ctx.pid, lambda rows: pick_main(rows, remembered), LAUNCH_TIMEOUT_SEC)  # pragma: no cover
+        if back:  # pragma: no cover
+            ctx.main = dict(back)  # pragma: no cover
+    ok = bool(hidden) and logged["ok"] and back is not None
+    evidence = {"point": point, "hidden": bool(hidden), "logged": logged,
+                "restored": restored, "back": back}
+    if not ok and not main_is_on_screen(ctx):
+        evidence["stop"] = True
+    return {"status": "pass" if ok else "fail", "evidence": evidence}
+
+
+def editor_first_candidate_point(rect: dict) -> dict:
+    """第一条搜索结果。它排在输入框和提示行下面，点完必须由代码变化反证。"""
+    entry = editor_entry_point(rect)
+    return {"x": int(rect["X"]) + 40,
+            "y": entry["y"] + 36 + 14 + 16}
+
+
+def _relaunch(ctx: Ctx, app: pathlib.Path) -> dict:
+    """退出类动作把进程关掉之后，再起一个同样隔离的进程，后面的点击才有窗可点。"""
+    home = pathlib.Path(tempfile.mkdtemp(prefix=HOME_PREFIX))
+    proc = launch_frozen(app, home, seed_config())
+    startup = wait_startup(home, proc)
+    if not startup["ok"] or proc.poll() is not None:
+        return {"ok": False, "reason": "relaunch_failed", "startup": startup}
+    first = wait_rows(proc.pid, lambda rows: pick_main(rows, {"X": SEED_X, "Y": SEED_Y,
+                                                              "Width": LAYOUT.W,
+                                                              "Height": LAYOUT.MIN_H}),
+                      LAUNCH_TIMEOUT_SEC)
+    if first is None:
+        return {"ok": False, "reason": "relaunch_window_missing"}  # pragma: no cover
+    ctx.pid = proc.pid
+    ctx.home = home
+    ctx.main = dict(first)
+    ctx.proc = proc
+    return {"ok": True, "pid": proc.pid}
+
+
+def action_cmd_w(ctx: Ctx) -> dict:
+    """Cmd+W 与缩小按钮是同一条路：主窗消失，日志留下缩小，再从程序坞叫回来。"""
+    ctx.refresh_main()
+    remembered = dict(ctx.main)
+    hid_key(KVK["w"], ctx.pid, command=True)
+    hidden = wait_rows(ctx.pid,
+                       lambda rows: {"hidden": True} if pick_main(rows, remembered) is None else None,
+                       ACTION_WAIT_SEC)
+    logged = judge_log_contains(ctx.log(), "minimize_to_dock called")
+    restored = restore_from_dock()
+    back = wait_rows(ctx.pid, lambda rows: pick_main(rows, remembered), LAUNCH_TIMEOUT_SEC) \
+        if restored.get("ok") else None
+    if back:
+        ctx.main = dict(back)
+    ok = bool(hidden) and logged["ok"] and back is not None
+    evidence = {"hidden": bool(hidden), "logged": logged, "restored": restored, "back": back}
+    if not ok and not main_is_on_screen(ctx):
+        evidence["stop"] = True  # pragma: no cover
+    return {"status": "pass" if ok else "fail", "evidence": evidence}
+
+
+def _quit_and_relaunch(ctx: Ctx, send) -> dict:
+    """发一次退出，确认进程结束，再把隔离进程拉起来。拉不起来就停，避免点到别的程序。"""
+    send()
+    deadline = _CLOCK.monotonic() + CLOSE_WAIT_SEC
+    while pid_alive(ctx.pid) and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)
+    gone = not pid_alive(ctx.pid)
+    relaunch = _relaunch(ctx, ctx.app) if gone else {"ok": False, "reason": "still_running"}
+    ok = gone and relaunch.get("ok")
+    evidence = {"process_gone": gone, "relaunch": relaunch}
+    if not ok:
+        evidence["stop"] = True
+    return {"status": "pass" if ok else "fail", "evidence": evidence}
+
+
+def action_cmd_q(ctx: Ctx) -> dict:
+    """Cmd+Q 必须把这个走查进程退出。后面还有动作，所以退出后立刻再起一个。"""
+    return _quit_and_relaunch(ctx, lambda: hid_key(KVK["q"], ctx.pid, command=True))
+
+
+def dock_quit(name: str = DOCK_NAME) -> dict:  # pragma: no cover - 真点程序坞菜单
+    """点程序坞图标的菜单里「退出」。只对名字对得上的那一项，不退别的程序。"""
+    script = (
+        'tell application "System Events"\n'
+        '  tell process "Dock"\n'
+        '    set targetItem to UI element "%s" of list 1\n'
+        '    perform action "AXShowMenu" of targetItem\n'
+        '    delay 0.4\n'
+        '    repeat with itemName in {"退出", "Quit"}\n'
+        '      if exists menu item itemName of menu 1 of targetItem then\n'
+        '        click menu item itemName of menu 1 of targetItem\n'
+        '        return "clicked"\n'
+        '      end if\n'
+        '    end repeat\n'
+        '    key code 53\n'
+        '    return "missing"\n'
+        '  end tell\n'
+        'end tell\n' % name.replace('"', "")
+    )
+    try:
+        done = subprocess.run(["osascript", "-e", script], check=False,
+                              capture_output=True, timeout=8, text=True)
+        return {"ok": "clicked" in (done.stdout or ""), "stdout": (done.stdout or "")[:200],
+                "stderr": (done.stderr or "")[:200]}
+    except Exception as exc:
+        return {"ok": False, "error": repr(exc)}
+
+
+def action_dock_quit(ctx: Ctx) -> dict:
+    """程序坞菜单里的「退出」必须结束进程。成功后重新拉起，供后面的关闭按钮继续点。"""
+    sent: dict = {}
+
+    def send() -> None:
+        sent["dock"] = dock_quit()
+
+    result = _quit_and_relaunch(ctx, send)
+    result["evidence"]["dock"] = sent.get("dock")
+    return result
+
+
+def action_editor_disabled_ok(ctx: Ctx) -> dict:
+    """没改代码就点「确定」：按钮是灰的，窗口留着，股票不变。然后 Esc 收掉。"""
+    original = _code_now(ctx)
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    assert editor is not None
+    point = editor_confirm_point(editor)
+    hid_click(point["x"], point["y"])
+    _CLOCK.sleep(0.4)
+    still = pick_tool_window(ctx.windows(), ctx.main, LAYOUT.W) is not None
+    unchanged = judge_code_unchanged(ctx.config(), original)
+    hid_key(KVK["escape"], ctx.pid)
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    ok = still and unchanged["ok"] and gone and judge_code_unchanged(ctx.config(), original)["ok"]
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"stayed_open": still, "gone": gone, "code": unchanged}}
+
+
+def action_editor_candidate(ctx: Ctx) -> dict:
+    """搜 000 会列出多条名称里带 000 的股票。点第一条，不能停在原来那只。
+
+    用数字是因为中文输入法会把字母收成拼音，候选条盖住按钮，搜索发不出去。
+    """
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    assert editor is not None
+    hid_click(editor_entry_point(editor)["x"], editor_entry_point(editor)["y"])
+    hid_select_all(ctx.pid)
+    hid_type("000", ctx.pid)
+    # 等「确定」被输入点亮再点。回车若赶在按钮亮起之前，会被产品直接丢掉。
+    _CLOCK.sleep(0.4)
+    hid_click(editor_confirm_point(editor)["x"], editor_confirm_point(editor)["y"])
+    grown = wait_rows(ctx.pid, lambda rows: next((
+        r for r in rows if int(r["Height"]) >= int(editor["Height"]) + 20
+        and abs(int(r["X"]) - int(editor["X"])) <= 30), None), CLOSE_WAIT_SEC)
+    if grown is None:
+        current = pick_tool_window(ctx.windows(), ctx.main, LAYOUT.W) or editor  # pragma: no cover
+        capture_region(current, ctx.shot.with_name("editor-search.png"))  # pragma: no cover
+        hid_click(editor_cancel_point(current)["x"], editor_cancel_point(current)["y"])  # pragma: no cover
+        wait_popup_gone(ctx, LAYOUT.W)  # pragma: no cover
+        return {"status": "fail", "evidence": {"reason": "candidates_not_shown"}}  # pragma: no cover
+    point = editor_first_candidate_point(grown)
+    hid_click(point["x"], point["y"])
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    if not gone:
+        hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+        gone = wait_popup_gone(ctx, LAYOUT.W)  # pragma: no cover
+        saved = {"ok": False, "reason": "editor_stayed_open"}  # pragma: no cover
+    else:
+        saved = force_save_by_resize(ctx)
+    code = _code_now(ctx)
+    changed = code not in ("", "sh600519")
+    return {"status": "pass" if gone and changed else "fail",
+            "evidence": {"point": point, "gone": gone, "code": code, "saved": saved}}
+
+
+def action_blocked_bell(ctx: Ctx) -> dict:
+    """编辑窗开着时点铃铛：产品自己记下被挡住，目标价面板不能出现。然后把编辑窗收掉。"""
+    editor, failed = _open_editor(ctx)
+    if failed:
+        return failed
+    ctx.refresh_main()
+    bell = top_button_point(ctx.main, "bell")
+    hid_click(bell["x"], bell["y"])
+    _CLOCK.sleep(0.4)
+    blocked = judge_log_contains(ctx.log(), "btn blocked: bell")
+    panel = pick_tool_window(ctx.windows(), ctx.main, TP.PANEL_W) is not None
+    # 刚才点的是主窗，焦点已经不在编辑窗，Esc 关不掉它。点编辑窗自己的 ✕。
+    assert editor is not None
+    close = editor_close_point(editor)
+    hid_click(close["x"], close["y"])
+    gone = wait_popup_gone(ctx, LAYOUT.W)
+    ok = blocked["ok"] and not panel and gone
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"blocked": blocked, "panel_opened": panel, "editor_closed": gone}}
+
+
+def action_blocked_edit(ctx: Ctx) -> dict:
+    """目标价面板开着时点编辑：同样被挡住，编辑窗不能出现。然后 Esc 收面板。"""
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    ctx.refresh_main()
+    edit = top_button_point(ctx.main, "edit")
+    before = {_sig(row) for row in ctx.windows()}
+    hid_click(edit["x"], edit["y"])
+    _CLOCK.sleep(0.4)
+    blocked = judge_log_contains(ctx.log(), "btn blocked: edit")
+    # 只认这一下之后新出现、并且宽度就是主窗宽度的窗口。原来就开着的不算。
+    editor = any(_sig(row) not in before and abs(int(row["Width"]) - LAYOUT.W) <= SIZE_TOLERANCE_PX
+                 for row in ctx.windows())
+    # 点过主窗之后焦点不在面板上，Esc 关不掉。点面板自己的 ✕。
+    assert panel is not None
+    hid_click(panel_close_point(panel)["x"], panel_close_point(panel)["y"])
+    gone = wait_popup_gone(ctx, TP.PANEL_W)
+    ok = blocked["ok"] and not editor and gone
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"blocked": blocked, "editor_opened": editor, "panel_closed": gone,
+                         "panel": panel}}
+
+
+def action_target_limit(ctx: Ctx) -> dict:
+    """涨到方向连加 4 条不同的价。第 4 条必须被拒绝，落盘只能有 3 条。"""
+    panel, failed, _bell = _open_panel(ctx)
+    if failed:
+        return failed
+    assert panel is not None
+    prices = ("1000", "1001", "1002", "1003") if not str(ctx.target_price).endswith("%") \
+        else ("+1%", "+2%", "+3%", "+4%")
+    for sample in prices:
+        current, painted = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-limit.png"))
+        if current is None or not painted:
+            hid_key(KVK["escape"], ctx.pid)  # pragma: no cover
+            return {"status": "fail", "evidence": {"reason": "panel_lost_while_adding",  # pragma: no cover
+                                                   "sample": sample}}
+        pts = panel_points(current)
+        hid_click(pts["input"]["x"], pts["input"]["y"])
+        hid_select_all(ctx.pid)
+        hid_type(sample, ctx.pid)
+        hid_click(pts["plus"]["x"], pts["plus"]["y"])
+        _CLOCK.sleep(0.3)
+    latest = pick_tool_window(ctx.windows(), ctx.main, TP.PANEL_W) or panel
+    apply = panel_points(latest)["apply"]
+    hid_click(apply["x"], apply["y"])
+    code = _code_now(ctx)
+    saved_config = wait_config(ctx, lambda config: len([
+        a for a in (config.get("alerts") or []) if isinstance(a, dict)
+        and a.get("direction") == TP.TARGET_DIR_ABOVE]) >= 3)
+    alerts = [a for a in (saved_config.get("alerts") or []) if isinstance(a, dict)
+              and a.get("direction") == TP.TARGET_DIR_ABOVE and a.get("code", code) == code]
+    if pick_tool_window(ctx.windows(), ctx.main, TP.PANEL_W):
+        hid_key(KVK["escape"], ctx.pid)
+        wait_popup_gone(ctx, TP.PANEL_W)
+    # 清掉这三条，避免占用后面「涨到」那条走查的名额。
+    ctx.refresh_main()
+    hid_click(top_button_point(ctx.main, "bell")["x"], top_button_point(ctx.main, "bell")["y"])
+    panel2, painted2 = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-limit-clear.png"))
+    if panel2 is not None and painted2:
+        hid_click(panel_points(panel2)["clear"]["x"], panel_points(panel2)["clear"]["y"])
+        _CLOCK.sleep(0.3)
+        again, _ = settle_popup(ctx, TP.PANEL_W, ctx.shot.with_name("panel-limit-clear2.png"))
+        hid_click(panel_points(again or panel2)["clear"]["x"],
+                  panel_points(again or panel2)["clear"]["y"])
+        wait_config(ctx, lambda config: judge_alert_cleared(config, code)["ok"])
+        hid_key(KVK["escape"], ctx.pid)
+        wait_popup_gone(ctx, TP.PANEL_W)
+    ok = len(alerts) == 3
+    return {"status": "pass" if ok else "fail",
+            "evidence": {"stored": len(alerts), "targets": [a.get("target") for a in alerts]}}
+
+
+def action_close(ctx: Ctx) -> dict:
+    """点关闭：这个走查进程必须自己退出。它是最后一条，后面不再点任何东西。"""
+    ctx.refresh_main()
+    point = top_button_point(ctx.main, "close")
+    hid_click(point["x"], point["y"])
+    deadline = _CLOCK.monotonic() + CLOSE_WAIT_SEC
+    while pid_alive(ctx.pid) and _CLOCK.monotonic() < deadline:
+        _CLOCK.sleep(POLL_SEC)
+    gone = not pid_alive(ctx.pid)
+    return {"status": "pass" if gone else "fail",
+            "evidence": {"point": point, "process_gone": gone}}
+
+
 ACTIONS: list[tuple[str, str]] = [
     ("menu", "action_menu"),
+    ("menu_escape", "action_menu_escape"),
+    ("menu_outside", "action_menu_outside"),
+    ("menu_face", "action_menu_face"),
+    ("menu_version", "action_menu_version"),
+    ("menu_feedback", "action_menu_feedback"),
+    ("menu_diagnostics", "action_menu_diagnostics"),
+    ("menu_update", "action_menu_update"),
     ("drag", "action_drag"),
+    ("chart_drag", "action_chart_drag"),
     ("chart", "action_chart"),
     ("stretch", "action_stretch"),
+    ("stretch_shrink", "action_stretch_shrink"),
+    ("stretch_collapsed", "action_stretch_collapsed"),
+    ("editor_cancel", "action_editor_cancel"),
+    ("editor_escape", "action_editor_escape"),
+    ("editor_close", "action_editor_close"),
+    ("editor_reject", "action_editor_reject"),
+    ("editor_disabled_ok", "action_editor_disabled_ok"),
+    ("editor_candidate", "action_editor_candidate"),
+    ("editor_return", "action_editor_return"),
+    ("blocked_bell", "action_blocked_bell"),
     # 目标价必须排在换股之前：编辑窗仍未关时，产品自己会把铃铛按成 btn blocked。
+    ("target_escape", "action_target_escape"),
+    ("target_close", "action_target_close"),
+    ("target_bad", "action_target_bad"),
+    ("target_limit", "action_target_limit"),
+    ("blocked_edit", "action_blocked_edit"),
+    ("target_down", "action_target_down"),
+    ("target_return", "action_target_return"),
+    ("target_delete", "action_target_delete"),
     ("target", "action_target"),
-    # 换股只改内存，产品在“拉伸松手/退出”时才写 config，所以它必须最后跑，并在
-    # 判定前用一次真实拉伸触发落盘。
+    # 换股只改内存，产品在“拉伸松手/退出”时才写 config，所以点确定这一条靠自己的拉伸落盘。
+    # 回车换股排在它前面，用的是另一只代码，避免「确定」因为代码没变而置灰。
     ("stock", "action_stock"),
+    ("minimize", "action_minimize"),
+    ("cmd_w", "action_cmd_w"),
+    # 这两条会退出进程。动作内部重新拉起隔离进程，所以还能排在最后的关闭之前。
+    ("cmd_q", "action_cmd_q"),
+    ("dock_quit", "action_dock_quit"),
+    # 关闭会退出进程。必须最后，而且主窗已经不在屏幕上时不许再往下点。
+    ("close", "action_close"),
 ]
 ACTION_NAMES = [name for name, _ in ACTIONS]
 _TABLE = dict(ACTIONS)
@@ -1257,10 +2545,17 @@ def run_walkthrough(app: pathlib.Path, out_dir: pathlib.Path, names: list[str]) 
                                     "evidence": {"reason": "main_window_never_appeared",
                                                  "startup": startup}})
                 else:
-                    ctx = Ctx(proc.pid, home, out_dir / "pixel.png", first, target_price)
+                    ctx = Ctx(proc.pid, home, out_dir / "pixel.png", first, target_price,
+                              app=app, proc=proc)
                     acted = False
                     for name in names:
                         acted = True
+                        if ctx.proc is not None and ctx.proc.poll() is not None:
+                            results.append({"name": name, "status": "fail",
+                                            "evidence": {"reason": "process_gone_before_action",
+                                                         "returncode": ctx.proc.poll()}})
+                            print("  [fail] %s｜进程已经不在，停止后续点击" % name)
+                            break
                         started = _CLOCK.monotonic()
                         try:
                             result = getattr(sys.modules[__name__], _TABLE[name])(ctx)
@@ -1270,6 +2565,9 @@ def run_walkthrough(app: pathlib.Path, out_dir: pathlib.Path, names: list[str]) 
                         result["seconds"] = round(_CLOCK.monotonic() - started, 2)
                         results.append(result)
                         print("  [%-4s] %s｜%.1fs" % (result["status"], name, result["seconds"]))
+                        if result.get("evidence", {}).get("stop"):
+                            print("  [stop] 主窗没回来，不再继续点，避免点到别的程序")
+                            break
                     final_startup = judge_startup(SMOKE.scan_markers(read_log(home)))
                     if acted and not final_startup["ok"]:
                         results.append({"name": "runtime", "status": "fail",
@@ -1277,6 +2575,9 @@ def run_walkthrough(app: pathlib.Path, out_dir: pathlib.Path, names: list[str]) 
                                                      "startup": final_startup}})
     finally:
         _terminate(proc)
+        # Cmd+Q / 程序坞退出会换一个新进程。原来那个已经结束，新的也必须由本工具收掉。
+        if ctx is not None and ctx.proc is not None and ctx.proc is not proc:
+            _terminate(ctx.proc)
     summary = summarize(results)
     evidence = {"app": str(app), "version": bundle_version(app),
                 "network_guard": guard, "target_price_sample": target_price,
@@ -1486,6 +2787,46 @@ def self_test() -> int:
     check("走查清单里每个名字都能找到实现",
           all(hasattr(sys.modules[__name__], fn) for _, fn in ACTIONS))
     check("动作清单不许重名", len(set(ACTION_NAMES)) == len(ACTION_NAMES))
+    check("关闭必须是最后一条，退出类动作排在它前面",
+          ACTION_NAMES[-1] == "close"
+          and ACTION_NAMES[-2] == "dock_quit"
+          and ACTION_NAMES[-3] == "cmd_q")
+    check("换股必须在关闭之前，目标价必须在换股之前",
+          ACTION_NAMES.index("target") < ACTION_NAMES.index("stock") < ACTION_NAMES.index("close"))
+    check("回车换股必须用另一只代码，排在点确定之前",
+          ACTION_NAMES.index("editor_return") < ACTION_NAMES.index("stock"))
+    check("人脸开关在默认走查里，并且排在检查更新前面",
+          ACTION_NAMES.index("menu_face") < ACTION_NAMES.index("menu_update"))
+    check("五条亮行的第二行是自动隐藏",
+          menu_row_names(5) == MENU_ROWS_WITH_FACE)
+    check("四条亮行时没有自动隐藏，检查更新升到第二行",
+          menu_row_names(4) == MENU_ROWS_NO_FACE)
+    check("亮行数对不上不许猜菜单", menu_row_names(6) is None and menu_row_names(0) is None)
+    check("代码没变却判通过", not judge_code_unchanged({"code": "sz000001"}, "sh600519")["ok"])
+    check("代码保持原样应判通过", judge_code_unchanged({"code": "sh600519"}, "sh600519")["ok"])
+    check("跌到条目应判通过",
+          judge_alert_direction({"alerts": [{"target": 1, "direction": TP.TARGET_DIR_BELOW,
+                                             "code": "sh600519"}]}, "sh600519",
+                                TP.TARGET_DIR_BELOW)["ok"])
+    check("涨到不许冒充跌到",
+          not judge_alert_direction({"alerts": [{"target": 1, "direction": TP.TARGET_DIR_ABOVE,
+                                                 "code": "sh600519"}]}, "sh600519",
+                                    TP.TARGET_DIR_BELOW)["ok"])
+    check("空的日志针不许判通过", judge_log_contains("update check done", "")["ok"] is False)
+    check("菜单收起原因要能读出来",
+          judge_menu_log("ctx menu opened\nctx menu closed after 1ms, picked=none, reason=escape"
+                         )["reason"] == "escape")
+    check("有行情时跌到样本是相对跌幅", below_sample("+1%") == BELOW_PRICE_ONLINE)
+    check("无行情时跌到样本是正整数", below_sample("1000") == BELOW_PRICE_OFFLINE)
+    cancel_at = editor_cancel_point({"X": 0, "Y": 0, "Width": 184, "Height": 160})
+    confirm_at = editor_confirm_point({"X": 0, "Y": 0, "Width": 184, "Height": 160})
+    check("取消必须在确定左边", cancel_at["x"] < confirm_at["x"])
+    sample_panel = {"X": 100, "Y": 200, "Width": TP.PANEL_W, "Height": 280}
+    delete_at = panel_row_delete_point(sample_panel)
+    check("删除按钮不能把窗口原点加两次",
+          sample_panel["Y"] < delete_at["y"] < sample_panel["Y"] + sample_panel["Height"])
+    check("删除按钮在涨到输入行下面",
+          delete_at["y"] > panel_points(sample_panel)["input"]["y"] + TP.TARGET_INPUT_H)
 
     # 网络守卫披露：有开关/没开关/读不出三态必须各自说对，且“读不出”不许被猜成有。
     check("包内带守卫字面量必须判 present=True",

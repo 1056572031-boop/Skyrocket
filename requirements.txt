@@ -9,9 +9,11 @@
 #   PyQt6 6.12.0 -> 6.12.1、PyQt6-Qt6 6.12.0 -> 6.12.1、PyQt6-sip 13.13.0 -> 13.13.1；
 #   Qt 6.12.1 的 226 个 arm64 Mach-O 镜像仍要求最低 macOS 14.4；`StockFloat.spec` 的
 #   `LSMinimumSystemVersion` 保持 14.4，macOS 14.3 及以下不受支持。
-PyQt6==6.12.1
+# 2026-12-25：PyQt6 6.12.1 -> 6.12.2、PyQt6-sip 13.13.1 -> 13.13.2。
+#   PyPI 没有 PyQt6-Qt6 6.12.2；6.12.2 只要求 PyQt6-Qt6>=6.12.0，所以 Qt 轮子保持 6.12.1。
+PyQt6==6.12.2
 PyQt6-Qt6==6.12.1
-PyQt6-sip==13.13.1
+PyQt6-sip==13.13.2
 pyobjc-core==13.1
 pyobjc-framework-Cocoa==13.1
 pyobjc-framework-Quartz==13.1

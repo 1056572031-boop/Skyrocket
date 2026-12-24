@@ -396,3 +396,19 @@ class DependencyAuditTests(SFCase):
 
     def test_dependency_audit_self_test(self):
         self.assertEqual(dependency_audit.self_test(), 0)
+
+    def test_manifest_only_stops_before_the_environment_and_osv(self):
+        with tempfile.TemporaryDirectory() as root:
+            requirements = Path(root) / "requirements.txt"
+            lock = Path(root) / "requirements.lock"
+            requirements.write_text("example==1\n")
+            lock.write_text("example==1 \\\n    --hash=sha256:fixture\n")
+            with mock.patch.object(dependency_audit, "query", side_effect=AssertionError("osv")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(dependency_audit.main(
+                    ["--manifest-only", "--requirements", str(requirements), "--lock", str(lock)]), 0)
+            requirements.write_text("example==2\n")
+            with mock.patch.object(dependency_audit, "query", side_effect=AssertionError("osv")), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(dependency_audit.main(
+                    ["--manifest-only", "--requirements", str(requirements), "--lock", str(lock)]), 2)

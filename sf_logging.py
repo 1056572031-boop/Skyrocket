@@ -634,6 +634,27 @@ _REOPEN_METADATA = {
     "retval": {"type": b"B"},
     "arguments": {2: {"type": b"@"}, 3: {"type": b"B"}},
 }
+# NSApplicationTerminateReply：0 取消，1 立刻退出，2 稍后再答。
+# 本机 AppKit 元数据的返回值编码是 I（unsigned int），不是 Q。
+# 必须在建类前钉死。只 import Foundation 时 PyObjC 没有这份元数据，返回值会退化成对象。
+_TERMINATE_SELECTOR = "applicationShouldTerminate:"
+_TERMINATE_METADATA = {
+    "retval": {"type": b"I"},
+    "arguments": {2: {"type": b"@"}},
+}
+
+
+def _pin_terminate_signature():
+    """把退出询问的返回值钉成 NSUInteger。钉不上就留痕，不假装已经钉住。"""
+    try:
+        import objc
+        objc.registerMetaDataForSelector(
+            b"NSObject", _TERMINATE_SELECTOR.encode("ascii"), _TERMINATE_METADATA)
+        return True
+    except Exception as exc:
+        log_swallow("sf_logging._pin_terminate_signature", exc)
+        log_line("terminate signature pin FAILED: %r" % (exc,), "ERROR")
+        return False
 
 
 def _pin_reopen_signature():
@@ -679,6 +700,7 @@ def _ensure_reopen_class():
     try:
         from Foundation import NSObject
         _pin_reopen_signature()
+        _pin_terminate_signature()
 
         class _ReopenForwardDelegate(NSObject):
             _orig = None      # Qt 原 QCocoaApplicationDelegate 实例（强引用防 GC）
@@ -698,8 +720,46 @@ def _ensure_reopen_class():
                                     _reopen_exc)
                 return True
 
-            # 这两个是 ObjC 消息转发的固定搭档：本 delegate 只实现了 reopen 一个 selector，
-            # 其余消息须在此补签名并转发给 Qt 原 delegate，否则 Dock 菜单等原生行为整体失效。
+            def applicationShouldTerminate_(self, sender):
+                """先让 aboutToQuit 跑完，再要求系统立刻退出。
+
+                不能转给 Qt 原来的委托。它会接受退出，然后回到事件循环，从
+                main() 里再退。更新完成时进度框已经收掉，这个回路仍会把事件
+                送给已经拆掉的对话框按钮，主线程 SIGSEGV。立刻退出和过去
+                「系统不等 Qt」的结果一样，只是正常结束的记账已经先落盘。
+                """
+                del sender
+                try:
+                    from PyQt6.QtWidgets import QApplication
+                    app: Any = QApplication.instance()
+                    if app is not None:
+                        app.aboutToQuit.emit()
+                except Exception as exc:
+                    log_swallow("sf_logging.reopen_delegate.applicationShouldTerminate", exc)
+                return 1
+
+            # AppKit 发消息前先问 respondsToSelector:。只补签名和 forwardInvocation
+            # 不够：本类没实现 applicationShouldTerminate: 时默认回答 NO，系统就
+            # 直接 exit()，Qt 的 aboutToQuit 不会发出。菜单退出和 Dock 退出因此
+            # 写不上「正常结束」，下次启动被当成上次异常中断。原委托能处理的必须
+            # 回答 YES，消息才会进下面的转发；自己实现的 reopen 仍由父类方法表回答。
+            def respondsToSelector_(self, aSelector):
+                import objc
+                orig = self._orig
+                if orig is not None:
+                    try:
+                        if orig.respondsToSelector_(aSelector):
+                            return True
+                    except Exception as exc:
+                        log_swallow("sf_logging.reopen_delegate.respondsToSelector", exc)
+                try:
+                    return bool(objc.super(_ReopenForwardDelegate, self).respondsToSelector_(aSelector))
+                except Exception as exc:
+                    log_swallow("sf_logging.reopen_delegate.respondsToSelector", exc)
+                    return False
+
+            # 签名和 forwardInvocation 是转发的另一半：回答 YES 之后，没在本类实现的
+            # 消息从这里转给 Qt 原 delegate，否则 Dock 菜单等原生行为整体失效。
             def methodSignatureForSelector_(self, aSelector):
                 orig = self._orig
                 if orig is not None:

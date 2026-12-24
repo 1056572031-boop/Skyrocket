@@ -357,8 +357,15 @@ def main(argv=None):
         if not a.json:
             print(*args, flush=True)
 
+    from collections.abc import Callable  # pragma: no cover - 人工探针入口
+    from typing import cast  # pragma: no cover - 人工探针入口
+
     from PyQt6.QtWidgets import QApplication
     from PyQt6.QtTest import QTest
+
+    def _qwait(ms: int) -> None:  # pragma: no cover - 人工探针入口
+        # 6.12 存根把 qWait 写成实例方法；运行时仍是 QTest.qWait(毫秒)。
+        cast(Callable[[int], None], QTest.qWait)(ms)  # pragma: no cover - 人工探针入口
 
     import sf_ui_render as R
     import stock_float_window as m
@@ -372,7 +379,7 @@ def main(argv=None):
     deadline = time.time() + 8.0
     while time.time() < deadline:
         app.processEvents()
-        QTest.qWait(30)
+        _qwait(30)  # pragma: no cover - 人工探针入口
         if getattr(win, "_glass_window", None) is not None:
             break
     if getattr(win, "_glass_window", None) is None:
@@ -382,7 +389,7 @@ def main(argv=None):
 
     # 先让 AppKit/WindowServer 把两窗都落定，再开始采样
     app.processEvents()
-    QTest.qWait(400)
+    _qwait(400)  # pragma: no cover - 人工探针入口
 
     sampler = Sampler(win)
     sampler.start()
@@ -393,7 +400,7 @@ def main(argv=None):
         end = time.time() + seconds
         while time.time() < end:
             app.processEvents()
-            QTest.qWait(20)
+            _qwait(20)  # pragma: no cover - 人工探针入口
 
     if a.fullscreen:
         say("→ 阶段 1：让 Chrome 进入系统全屏")

@@ -33,8 +33,8 @@ def price_interp(disp_price, disp_pct, anim_from_price, anim_to_price,
     price_flash_until / price_flash_on）—— 当初照词表把这里改成 price_flash 正好会撞上它，
     那才是词表真正的失败案例，所以 §7 那一行已经改写得更细。
     改名前实测过动态引用：全仓没有 getattr / 字符串形式按名取用，引用点只有 sf_anim_driver
-    （导入 + 逐帧调用）与 tests/test_animator.py（按名直调），一并改完；`backups/` 里那几处是
-    冻结历史快照，按 AGENTS §5 不追改。
+    （导入 + 逐帧调用）与 tests/test_animator.py（按名直调），一并改完。当时 `backups/` 里的
+    冻结快照没有跟着改名；那些快照后来已整目录移除，源码回退走 git。
 
     返回 (new_disp_price, new_disp_pct, finished)：
     - 无进行中滚动（price 与 pct 均是 from==to）时原样返回当前值、finished=True，

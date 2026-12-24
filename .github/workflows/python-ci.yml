@@ -20,8 +20,28 @@ permissions:
   contents: read
 
 jobs:
+  dependency-audit:
+    # 只核对 requirements.txt 与 requirements.lock。完整审计（已安装版本 + OSV）
+    # 仍留在下面的 macOS job：锁里有 PyObjC，Ubuntu 装不上，装不上就不能把
+    # 「已安装版本」那一步跑绿。Dependabot 只改清单、不改锁时，这一步就会失败，
+    # 两个 macOS job 都不会启动。
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.10"
+      - name: 清单与锁定文件一致
+        run: |
+          python -m pip install --disable-pip-version-check packaging
+          python tools/dependency_audit.py --manifest-only
+
   test-offscreen:
-    runs-on: macos-latest
+    # 固定镜像，避免 macos-latest 漂移到不同 runner 池造成排队/取消行为变化。
+    needs: dependency-audit
+    runs-on: macos-14
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,7 +107,11 @@ jobs:
             run_tests_offscreen.log
 
   test-cocoa-native:
-    runs-on: macos-latest
+    # 固定镜像，与离屏 job 使用同一 macOS runner 基线。
+    # 清单和锁不一致时不启动：以前这个 job 不跑审计，锁坏了它照样绿。
+    needs: dependency-audit
+    runs-on: macos-14
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -32,6 +32,8 @@
     "editor.too_many_results": "過多，僅前 {count} 條",
     "error.network": "网络异常",
     "error.network_detail": "网络异常 {detail}",
+    "error.quote_stale": "行情已過時",
+    "error.quote_stale_detail": "行情已過時 {detail}",
     "face_guard.avfoundation_missing": "缺少 pyobjc-framework-AVFoundation，无法弹授权框: ",
     "face_guard.body_detection_given_up": "· 上半身检测连续失败，本会话已放弃，只数脸",
     "face_guard.camera_framework_incomplete": "系统摄像头框架缺少必要组件（无法弹出授权框）",

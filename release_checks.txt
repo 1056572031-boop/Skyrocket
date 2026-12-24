@@ -20,7 +20,20 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.4.128
+version 1.4.129
+# ---- v1.4.129：正常退出；断网时价格和标题一致；检查更新能指出停在哪 ----
+check sf_quote_frame::quote_frame
+check sf_quote_frame::frame_for
+check sf_update_phase::note_abandoned
+check sf_update_phase::phase_of
+check sf_logging::_pin_terminate_signature
+checkfile Contents/Resources/docs/README.md::v1.4.129 Beta**
+checkfile Contents/Resources/docs/INSTALL.md::v1.4.129
+testref tests/test_one_story.py::QuoteFrameTests::test_one_refresh_has_one_story
+testref tests/test_one_story.py::StaleCheckNamesTheExit::test_timed_out_check_is_abandoned_before_the_next_try
+testref tests/test_quit_forward.py::QuitForwardCocoaTest::test_system_terminate_marks_the_session_clean
+
+# version 1.4.128
 # ---- v1.4.128：搜索到美股或港股后正常显示行情 ----
 check sf_quote::market_today
 check sf_quote::_tencent_quote_code
@@ -28,8 +41,8 @@ check sf_quote::_hong_kong_quote_is_current
 check sf_quote::_us_quote_is_current
 check sf_quote::_sina_us_source_time
 check sf_ui_render::chart_session_profile
-checkfile Contents/Resources/docs/README.md::v1.4.128 Beta**
-checkfile Contents/Resources/docs/INSTALL.md::v1.4.128
+# checkfile Contents/Resources/docs/README.md::v1.4.128 Beta**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.4.128
 testref tests/test_overseas_quote_display.py::HongKongQuoteTests::test_primary_uses_realtime_prefix_and_passes_session_freshness
 testref tests/test_overseas_quote_display.py::UnitedStatesQuoteTests::test_sina_us_fallback_layout_is_parsed
 testref tests/test_overseas_quote_display.py::OverseasSessionTests::test_us_trading_time_follows_new_york_session

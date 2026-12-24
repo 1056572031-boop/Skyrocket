@@ -28,6 +28,7 @@
 """
 import argparse
 import json
+from typing import TypedDict
 import os
 import shutil
 import subprocess
@@ -40,6 +41,14 @@ PROJ = os.path.dirname(HERE)
 PY = os.path.join(PROJ, ".venv", "bin", "python")
 KEYMAP = [("6", "Key_6"), ("0", "Key_0"), ("7", "Key_7"),
           ("5", "Key_5"), ("1", "Key_1"), ("9", "Key_9")]
+
+
+class _StrokeStats(TypedDict):
+    keys: int
+    text_keys: int
+    paints: int
+    k2p: list[float]
+    t_key: int | None
 
 
 def measure(keys, use_panel, mode):
@@ -61,10 +70,12 @@ def measure(keys, use_panel, mode):
 
     import stock_float_window as M
     from PyQt6.QtCore import QEvent, QObject, Qt
-    from PyQt6.QtGui import QKeyEvent
+    from PyQt6.QtGui import QGuiApplication, QKeyEvent  # pragma: no cover - 人工探针入口
     from PyQt6.QtWidgets import QApplication, QLineEdit
 
     app = QApplication.instance() or QApplication([])
+    if not isinstance(app, QGuiApplication):  # pragma: no cover - 人工探针入口
+        raise SystemExit("no QGuiApplication")  # pragma: no cover - 人工探针入口
     M.load_bundled_fonts()
     import datetime
     anchor = datetime.datetime(2026, 9, 22, 10, 30 if mode == "trading" else 16, 30,
@@ -99,7 +110,10 @@ def measure(keys, use_panel, mode):
         app.processEvents()
 
     win = M.FloatWindow()
-    screen = app.primaryScreen().geometry()
+    screen_obj = app.primaryScreen()  # pragma: no cover - 人工探针入口
+    if screen_obj is None:  # pragma: no cover - 人工探针入口
+        raise SystemExit("no screen")  # pragma: no cover - 人工探针入口
+    screen = screen_obj.geometry()  # pragma: no cover - 人工探针入口
     win.move(screen.right() - win.width() - 320, screen.bottom() - win.height() - 60)
     win.show()
     pump(900)
@@ -125,7 +139,7 @@ def measure(keys, use_panel, mode):
         sys.stdout.flush()
         os._exit(1)
 
-    st = {"keys": 0, "text_keys": 0, "paints": 0, "k2p": [], "t_key": None}
+    st: _StrokeStats = {"keys": 0, "text_keys": 0, "paints": 0, "k2p": [], "t_key": None}  # pragma: no cover - 人工探针入口
 
     class Rec(QObject):
         def eventFilter(self, obj, e):

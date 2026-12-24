@@ -46,7 +46,7 @@ from PyQt6.QtCore import (Qt, QTimer, QPoint, QRect, pyqtSignal,
                           QCoreApplication, QEvent)
 from PyQt6.QtGui import (QAction, QColor, QCursor, QGuiApplication, QIcon, QPixmap,
                          QFont, QFontInfo)
-from typing import Any, Optional
+from typing import Any, Optional, cast
 from PyQt6.QtWidgets import QApplication, QWidget, QToolTip, QProgressBar, QMessageBox
 # 退出期同步销毁 Qt 对象用（见 _flush_deferred_deletions / _close_update_flow_box）
 from PyQt6.sip import delete as _sip_delete
@@ -1111,7 +1111,8 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         # 目标价与替换股票均为可独立关闭的工具窗；禁止 Qt 把它们关闭误判为
         # “最后一个窗口已关闭”而退出整个行情应用。放在主窗构造期，开发态与打包态一致。
         app = QApplication.instance()
-        if app is not None:
+        # 6.12 存根把 instance() 收成 QCoreApplication，退出开关在 QApplication 上。
+        if isinstance(app, QApplication):
             app.setQuitOnLastWindowClosed(False)
         self._first_install = is_first_install()
         self.code, x, y, h0, self._bg_mode = load_config()
@@ -1562,8 +1563,10 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
 
         # 点击 Dock 图标恢复悬浮窗（最小化到 Dock 后）
         self._setup_reopen_handler()
-        QApplication.instance().applicationStateChanged.connect(self._on_app_state)
-        QApplication.instance().applicationStateChanged.connect(self._check_updates_after_resume)
+        qapp = QApplication.instance()
+        if isinstance(qapp, QApplication):
+            qapp.applicationStateChanged.connect(self._on_app_state)
+            qapp.applicationStateChanged.connect(self._check_updates_after_resume)
         self._clamp_to_screen()
         # 2026-11-02 走查 F-D-03：_clamp_to_screen 只处理"与可用区完全不相交"的窗口，
         # 保存位置只剩几像素贴在屏缘（上次退出时被拖到边上、或换了更小的屏）时它判成
@@ -1575,11 +1578,12 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         # 改分辨率、缩放或可用区域时不会触发，窗口可能永久留在屏幕外。
         try:
             qapp = QApplication.instance()
-            qapp.primaryScreenChanged.connect(self._on_screen_changed)
-            qapp.screenAdded.connect(self._on_screen_added)
-            qapp.screenRemoved.connect(self._on_screen_changed)
-            for screen in qapp.screens():
-                self._watch_screen_geometry(screen)
+            if isinstance(qapp, QApplication):
+                qapp.primaryScreenChanged.connect(self._on_screen_changed)
+                qapp.screenAdded.connect(self._on_screen_added)
+                qapp.screenRemoved.connect(self._on_screen_changed)
+                for screen in qapp.screens():
+                    self._watch_screen_geometry(screen)
         except Exception:
             pass
 
@@ -8004,8 +8008,9 @@ QMenu::separator {
         try:
             app = QApplication.instance()
             callback = getattr(self, "_check_updates_after_resume", None)
+            # 测试里的替身不是 QApplication 实例，不能用 isinstance 把门关上。
             if app is not None and callback is not None:
-                app.applicationStateChanged.disconnect(callback)
+                cast(QApplication, app).applicationStateChanged.disconnect(callback)
         except (TypeError, RuntimeError):
             pass
         # 停止更新调度，避免退出后仍触发静默检查或退避重试。

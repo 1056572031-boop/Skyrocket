@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import sf_update_policy
 from sf_update_cache import UpdateCacheBusyError
 from sf_constants import RELEASE_SEQUENCE, UPDATE_CHECK_STALE_SEC
+from sf_update_phase import phase_of, remember_abandoned
 from sf_update_policy import PolicyInput, PolicyState
 
 
@@ -643,6 +644,7 @@ def update_flow_diagnostics(host, field, install_result):
     controller = getattr(host, "_update_controller", None)
     controller_diag = getattr(controller, "diagnostics", None)
     return {
+        "phase": field("update.phase", lambda: phase_of(host), None),
         "downloading": field("update.downloading", lambda: bool(host._update_downloading), None),
         "transition_pending": field("update.transition",
                                     lambda: bool(host._update_transition_pending), None),
@@ -692,6 +694,7 @@ class _LegacyUpdateFlowController:
             host._update_checking = False
             host._update_transition_pending = False
             host._update_manual_wait = False
+            remember_abandoned(host)
             # 只收这张「正在检查」框：整包收口会连带关掉下载进度框，那是另一件事。
             host._dispose_update_dialog(getattr(host, "_update_check_dialog", None))
             self.log("update check stale over %ds, state reset"

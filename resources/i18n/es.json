@@ -32,6 +32,8 @@
     "editor.too_many_results": "Too many. First {count}.",
     "error.network": "Network error",
     "error.network_detail": "Network error {detail}",
+    "error.quote_stale": "El precio está desactualizado",
+    "error.quote_stale_detail": "El precio está desactualizado {detail}",
     "face_guard.avfoundation_missing": "The camera framework needed to show the permission prompt is missing.",
     "face_guard.body_detection_given_up": "Upper-body detection failed repeatedly and is off for this session. Only faces are counted.",
     "face_guard.camera_framework_incomplete": "The system camera framework is missing a required part, so the permission prompt cannot be shown.",

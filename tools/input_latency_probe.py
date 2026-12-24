@@ -44,6 +44,7 @@
     ./.venv/bin/python tools/input_latency_probe.py --mode off --json
 """
 import argparse
+from typing import TypedDict
 import datetime
 import json
 import os
@@ -119,10 +120,20 @@ def run(scenarios, mode, native):
 
     import stock_float_window as M
     from PyQt6.QtCore import QPoint, QPointF, Qt, QEvent, QTimer
-    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtGui import QGuiApplication, QMouseEvent  # pragma: no cover - 人工探针入口
     from PyQt6.QtWidgets import QApplication
 
-    app = QApplication.instance() or QApplication([])
+    class _GestureState(TypedDict):  # pragma: no cover - 人工探针入口
+        t_in: int | None
+        in2paint: list[float]
+        n_in: int
+        post_ns: int | None
+        queue: list[float]
+        last_origin: str
+
+    app = QApplication.instance() or QApplication([])  # pragma: no cover - 人工探针入口
+    if not isinstance(app, QGuiApplication):  # pragma: no cover - 人工探针入口
+        raise SystemExit("no QGuiApplication")  # pragma: no cover - 人工探针入口
     M.load_bundled_fonts()
 
     # ---- 时钟注入：盘中（点阵时钟常驻 60Hz 重绘）/ 盘后（几乎不重绘）----
@@ -154,7 +165,10 @@ def run(scenarios, mode, native):
                 return "%s:%s" % (name, os.path.basename(fn))
             f = f.f_back
         return "?"
-    state = {"t_in": None, "in2paint": [], "n_in": 0, "post_ns": None, "queue": []}
+    state: _GestureState = {  # pragma: no cover - 人工探针入口
+        "t_in": None, "in2paint": [], "n_in": 0, "post_ns": None, "queue": [],
+        "last_origin": "?",
+    }
 
     def rec(key, ns):
         lst = samples.setdefault(key, [])
@@ -295,7 +309,10 @@ def run(scenarios, mode, native):
     install_update_trace()
 
     win = M.FloatWindow()
-    screen = app.primaryScreen().geometry()
+    screen_obj = app.primaryScreen()  # pragma: no cover - 人工探针入口
+    if screen_obj is None:  # pragma: no cover - 人工探针入口
+        raise SystemExit("no screen")  # pragma: no cover - 人工探针入口
+    screen = screen_obj.geometry()  # pragma: no cover - 人工探针入口
     win.move(screen.right() - win.width() - 320, screen.bottom() - win.height() - 60)
     win.show()
 
@@ -345,7 +362,7 @@ def run(scenarios, mode, native):
     drag_point = find_point(lambda p: win._btn_at(p) is None and not win._chart_hit(p))
     chart_point = find_point(lambda p: win._chart_hit(p) and win._btn_at(p) is None)
 
-    results = {}
+    results: dict[str, object] = {}  # pragma: no cover - 人工探针入口
 
     def stats():
         out = {}
@@ -404,7 +421,7 @@ def run(scenarios, mode, native):
             if time.monotonic() - t_start > 20.0:
                 break
 
-        r = {"steps": idx[0], "wall_s": round(time.monotonic() - t_start, 2),
+        r: dict[str, object] = {"steps": idx[0], "wall_s": round(time.monotonic() - t_start, 2),  # pragma: no cover - 人工探针入口
              "delivered_input_events": state["n_in"] - n_in0,
              "moved_px": round(abs(win.x() - origin0.x()) + abs(win.y() - origin0.y()), 1)}
         gaps = [(b - a) / 1e6 for a, b in zip(stamps, stamps[1:]) if b > a]

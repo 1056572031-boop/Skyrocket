@@ -81,6 +81,15 @@
       "allocated_at": "2026-12-22T02:40:18Z",
       "notes": "",
       "skip_reason": null
+    },
+    {
+      "sequence": 10,
+      "version": "1.4.129",
+      "stage": "beta",
+      "status": "allocated",
+      "allocated_at": "2026-12-24T15:30:55Z",
+      "notes": "",
+      "skip_reason": null
     }
   ]
 }

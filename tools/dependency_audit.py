@@ -100,12 +100,18 @@ def main(argv=None) -> int:
     parser.add_argument("--lock", type=Path, default=ROOT / "requirements.lock")
     parser.add_argument("--requirements", type=Path, default=ROOT / "requirements.txt")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--manifest-only", action="store_true",
+                        help="Compare the requirements manifest to the lock and exit. "
+                             "Does not read the installed environment or query OSV.")
     args = parser.parse_args(argv)
     if args.self_test:
         return self_test()
     try:
         locked = locked_packages(args.lock)
         check_lock(locked_packages(args.requirements), locked)
+        if args.manifest_only:
+            print("Dependency manifest matches the lock for %d packages" % len(locked))
+            return 0
         installed: dict[str, str] = {canonicalize_name(dist.metadata["Name"]): dist.version
                                      for dist in importlib.metadata.distributions()}
         check_lock(locked, installed)

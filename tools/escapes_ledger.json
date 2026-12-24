@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-22",
+  "updated": "2026-12-24",
   "notes": {
     "口径": "台账只登记【已进入已发布产物】的缺陷。发版前人工复核与关卡当场抓到、没上线的问题不在这里，它们留在 DELIVERY_CHECKLIST.md 的版本记录里 —— 有意不留分母，避免把两类数字混成一个比率。",
     "channel": "online_user=线上用户实机反馈 / second_machine=双机(外机)验收 / installed_field=装机现场复现 / shipped_unnoticed=已上线但用户看不见或没人报 / gate_liar=关卡与度量自己说假话",
@@ -5465,6 +5465,32 @@
       "found_by": "user_report",
       "rootcause_origin": "now",
       "missed_shape": "real_environment"
+    },
+    {
+      "id": "N39",
+      "symptom": "菜单退出或 Dock 退出后再打开，会弹出「刚才似乎没有正常退出」，其实程序并没有崩溃",
+      "component": "崩溃与生命周期",
+      "channel": "online_user",
+      "introduced_version": null,
+      "introduced_note": "转发代理自 Dock 恢复改成自定义委托起就没回答 applicationShouldTerminate:。引入版本没有逐提交核实。",
+      "found_version": "1.4.128",
+      "fixed_version": null,
+      "failed_lines": [
+        "verify"
+      ],
+      "why_missed": "窗口关闭按钮在 quit() 里、系统退出之前就写了正常结束，已有用例只守这条。菜单退出和 Dock 退出只靠 aboutToQuit。转发代理换掉 Qt 委托后没有回答 applicationShouldTerminate:，AppKit 直接 exit()，aboutToQuit 不发出。已有转发测试只调了 methodSignature 和 forwardInvocation，没在真 cocoa 里问过这一句。",
+      "defense_added": [
+        "tests/test_quit_forward.py：装上产品转发代理后走 NSApplication.terminate_，账本必须是 clean_exit；改回不回答 applicationShouldTerminate: 时相位停在 frame_ready（已实测变红）"
+      ],
+      "observed_at": "2026-12-24 21:29:25+08:00",
+      "observed_origin": "now",
+      "rootcause_at": "2026-12-24 21:29:34+08:00",
+      "locate_unknown_reason": "弹窗不写日志，开条时刻是记录这次用户报告的时刻，不是 12 月 20 日第一次弹出的时刻；根因戳紧随开条，0.1 分钟只是记账间隔，不是定位时长。",
+      "source": "用户 2026-12-24 报告退出再打开会弹「似乎出现了一些问题」。本机 run-session.sqlite3：53 次里 22 次停在 frame_ready 并被问过；点窗口关闭的 13 次全部 clean_exit，没点关闭的 12 次全部 frame_ready。DiagnosticReports 没有 Skyrocket 崩溃报告。弹窗本身不写日志，因此这条开条时刻不是 12 月 20 日第一次弹出的时刻。",
+      "evidence": "verified",
+      "found_by": "user_report",
+      "rootcause_origin": "now",
+      "missed_shape": "real_environment"
     }
   ],
   "rounds": [
@@ -6443,6 +6469,18 @@
         "行情、交易时段、分时与图表横轴按市场分派并保留 A 股既有口径"
       ],
       "zero_reason": null
+    },
+    {
+      "version": "1.4.129",
+      "date": "2026-12-24",
+      "reviewed": true,
+      "escapes_this_round": 0,
+      "defense_added": [
+        "菜单和程序坞退出记为正常结束，由 tests/test_quit_forward.py 守住",
+        "断网或行情过时时价格与标题一致，由 tests/test_one_story.py 守住",
+        "检查更新停住时能说明停在哪一步，由 tests/test_one_story.py 守住"
+      ],
+      "zero_reason": "本轮没有新的已发布缺陷记录。正常退出、行情显示和检查更新都有对应测试；完整回归由发版关卡执行，不能把这条声明当成测试已经通过。"
     }
   ],
   "comparison_policy": {

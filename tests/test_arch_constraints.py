@@ -1178,6 +1178,18 @@ class TestCISupplyChain(SFCase):
             self.assertRegex(action, r"^actions/[a-z-]+@[0-9a-f]{40}$")
         self.assertIn(".venv/bin/python tools/dependency_audit.py", workflow)
 
+    def test_public_ci_uses_fixed_runner_and_explicit_timeouts(self):
+        workflow = (ROOT / ".github/workflows/python-ci.yml").read_text()
+        self.assertEqual(workflow.count("runs-on: macos-14"), 2)
+        self.assertNotIn("runs-on: macos-latest", workflow)
+        self.assertEqual(workflow.count("runs-on: ubuntu-24.04"), 1)
+        self.assertNotIn("runs-on: ubuntu-latest", workflow)
+        self.assertEqual(workflow.count("needs: dependency-audit"), 2)
+        self.assertIn("python tools/dependency_audit.py --manifest-only", workflow)
+        self.assertIn("timeout-minutes: 90", workflow)
+        self.assertIn("timeout-minutes: 20", workflow)
+        self.assertIn("timeout-minutes: 10", workflow)
+
     def test_cloud_regression_triggers_only_on_the_public_branch(self):
         """云端回归只在公开仓的 public-source 上跑，私有仓的开发分支不许再进触发名单。
 

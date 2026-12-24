@@ -28,7 +28,7 @@ def _blocks(text: str) -> dict[str, dict[str, object]]:
         line = raw.strip()
         if line.startswith("- package-ecosystem:"):
             current = line.split(":", 1)[1].strip()
-            found[current] = {"limit": None, "directory": None, "body": []}
+            found[current] = {"limit": None, "directory": None, "rebase": None, "body": []}
             continue
         if current is None or line.startswith("#"):
             if current is not None:
@@ -36,6 +36,8 @@ def _blocks(text: str) -> dict[str, dict[str, object]]:
             continue
         if line.startswith("open-pull-requests-limit:"):
             found[current]["limit"] = int(line.split(":", 1)[1].strip())
+        elif line.startswith("rebase-strategy:"):
+            found[current]["rebase"] = line.split(":", 1)[1].strip()
         elif line.startswith("directory:"):
             found[current]["directory"] = line.split(":", 1)[1].strip()
         else:
@@ -59,6 +61,11 @@ class DependabotVersionUpdatesPaused(SFCase):
         self.assertNotIn("open-pull-requests-limit: 5", self.text)
         for name, block in self.blocks.items():
             self.assertEqual(block["limit"], 0, name)
+
+    def test_rebases_are_disabled_for_every_ecosystem(self):
+        self.assertEqual(self.text.count("rebase-strategy: disabled"), 3)
+        for name, block in self.blocks.items():
+            self.assertEqual(block["rebase"], "disabled", name)
 
     def test_directories_stay_on_the_real_manifests(self):
         self.assertEqual(self.blocks["github-actions"]["directory"], "/")

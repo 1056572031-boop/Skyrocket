@@ -41,7 +41,9 @@ class ReleaseCloseoutTests(SFCase):
         readback.write_text(json.dumps({"verified": True, "validation_mode": "frozen_published",
                                         "checks": {name: {"status": "passed"} for name in required_checks}}),
                             encoding="utf-8")
-        click.write_text('{"results":[{"status":"pass"}]}', encoding="utf-8")
+        from tools.post_release_click_walkthrough import ACTION_NAMES
+        click.write_text(json.dumps({"results": [
+            {"name": name, "status": "pass"} for name in ACTION_NAMES]}), encoding="utf-8")
         quality.write_text(json.dumps({
             "status": "release_candidate",
             "artifact_fingerprint": {"source": "fixture-source"},
@@ -104,6 +106,40 @@ class ReleaseCloseoutTests(SFCase):
         self.assertEqual(result["archive"]["files"], sorted(
             entry["to"] for entry in json.loads(index.read_text(encoding="utf-8"))["files"]))
 
+    def test_check_accepts_legacy_six_action_walkthrough_for_historical_release(self):
+        root, state, quality, readback, click, _, _ = self.fixture()
+        click.write_text(json.dumps({"results": [
+            {"name": name, "status": "pass"}
+            for name in ("menu", "drag", "chart", "stretch", "target", "stock")
+        ]}), encoding="utf-8")
+        state_data = json.loads(state.read_text(encoding="utf-8"))
+        state_data["observations"]["click_walkthrough"] = release_state.reference(click)  # discipline-ok(R5): fixture rewires the bound click receipt for the historical-contract test
+        state.write_text(json.dumps(state_data), encoding="utf-8")
+        result = self.check(root, state, quality, readback, click)
+        self.assertEqual(result["click_walkthrough"], "passed")
+        state_data["version"] = "1.4.129"
+        state.write_text(json.dumps(state_data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "missing required actions"):
+            release_closeout._require_default_click_actions(  # discipline-ok(R5): direct boundary test of the private versioned gate
+                json.loads(click.read_text(encoding="utf-8")), "1.4.129")
+
+    def test_check_refuses_empty_missing_and_hash_mismatched_archive(self):
+        root, state, quality, readback, click, evidence, index = self.fixture()
+        data = json.loads(index.read_text(encoding="utf-8"))
+        data["files"] = data["files"][:1]
+        index.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "missing required archive evidence"):
+            self.check(root, state, quality, readback, click)
+        index.write_text('{"files":[]}', encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "no entries"):
+            self.check(root, state, quality, readback, click)
+        data = json.loads(self.fixture()[6].read_text(encoding="utf-8"))
+        data["files"][0]["sha256"] = "wrong"
+        index.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "hash mismatch"):
+            self.check(root, state, quality, readback, click)
+        self.assertTrue(evidence.is_file())
+
     def test_check_refuses_unreadable_non_object_and_missing_required_inputs(self):
         root, state, quality, readback, click, *_ = self.fixture()
         state.write_text("{bad", encoding="utf-8")
@@ -116,7 +152,6 @@ class ReleaseCloseoutTests(SFCase):
         with self.assertRaisesRegex(release_closeout.CloseoutError, "missing release state"):
             self.check(root, state, quality, readback, click)
 
-    def test_check_refuses_empty_missing_and_hash_mismatched_archive(self):
         root, state, quality, readback, click, evidence, index = self.fixture()
         data = json.loads(index.read_text(encoding="utf-8"))
         data["files"] = data["files"][:1]
@@ -313,6 +348,9 @@ class ReleaseCloseoutTests(SFCase):
                                         "checks": {name: {"status": "passed"} for name in release_closeout.READBACK_REQUIRED_CHECKS}}), encoding="utf-8")
         click.write_text('{"results":[{"status":"failed"}]}', encoding="utf-8")
         with self.assertRaisesRegex(release_closeout.CloseoutError, "click walkthrough"):
+            self.check(root, state, quality, readback, click)
+        click.write_text('{"results":[{"name":"menu","status":"pass"}]}', encoding="utf-8")
+        with self.assertRaisesRegex(release_closeout.CloseoutError, "frozen release identity"):
             self.check(root, state, quality, readback, click)
 
     def test_check_refuses_unbound_complete_state_and_quality(self):

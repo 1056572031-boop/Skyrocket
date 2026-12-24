@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sf_quote_frame import quote_frame
 from sf_window_state import QuoteState
 
 
@@ -49,6 +50,11 @@ class QuotePresentationController:
         return changed
 
     def diagnostics(self) -> dict[str, Any]:
+        frame = quote_frame(
+            net_ok=self.state.net_ok,
+            quote_stale=self.state.quote_stale,
+            has_quote=self.state.quote is not None,
+        )
         return {
             "has_quote": self.state.quote is not None,
             "minute_points": len(self.state.minute_points),
@@ -57,4 +63,6 @@ class QuotePresentationController:
             "price_is_fallback": self.state.price_is_fallback,
             "quote_stale": self.state.quote_stale,
             "quote_clock_skew_sec": self.state.quote_clock_skew_sec,
+            "frame": frame.kind,
+            "price_looks_live": frame.price_looks_live,
         }

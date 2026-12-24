@@ -93,8 +93,9 @@ def run_one(src, out_path, frames=40, stable_need=3):
                     '"data":["0930 1510.0 100 1000", "1000 1511.0 200 2000"]}}}}')
         return 'v_sh600519="1~贵州茅台~600519~1510.0~1490.0~0.1~1.01~10.5~9.8";'
 
+    from typing import Any  # pragma: no cover - 冷启动子进程入口
     from unittest.mock import patch
-    patches = [
+    patches: list[Any] = [  # pragma: no cover - 冷启动子进程入口
         patch.object(M, "load_config", return_value=("sh600519", 100, 100, 224, "glass")),
         patch.object(M, "save_config", lambda *a, **k: None),
         patch.object(sf_quote, "http_get", _fake_http_get),
@@ -134,7 +135,7 @@ def run_one(src, out_path, frames=40, stable_need=3):
     #   184×<final>  最终尺寸
     # 除这三者之外的任何尺寸（典型是 184×420 —— maximumHeight 把 480 钳出来的
     # 产物）都是"多出来的中间态"，一旦被系统画一次就是用户看到的变形。
-    seq = []
+    seq: list[list[int]] = []  # pragma: no cover - 冷启动子进程入口
     for _n, b, a in geo:
         for s in (b, a):
             if not seq or seq[-1] != list(s):
@@ -185,7 +186,7 @@ def run_one(src, out_path, frames=40, stable_need=3):
     n_frame = 0
     first_ink = 0.0
     stable_ink = 0.0
-    sizes_show = []
+    sizes_show: list[tuple[int, int]] = []  # pragma: no cover - 冷启动子进程入口
 
     for i in range(frames):
         size, h, ink = _frame(i)
@@ -231,7 +232,7 @@ def run_one(src, out_path, frames=40, stable_need=3):
 
 
 def _dedup(seq):
-    out = []
+    out: list[object] = []
     for s in seq:
         if not out or out[-1] != s:
             out.append(list(s) if isinstance(s, tuple) else s)
@@ -281,7 +282,7 @@ def _fmt_table(title, rows):
                   % (name, s["min"], s["mean"], s["p95"], s["max"]))
 
 
-RUNS = []
+RUNS: list[dict[str, object]] = []
 
 
 def main():

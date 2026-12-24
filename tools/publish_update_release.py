@@ -841,7 +841,16 @@ def check_release_notes(notes_path, manifest_path, metadata=None):
             "本次版本 v%s 的发布说明过长（%d 字）：%s\n"
             "   多半是文件里缺了 \"V%s 发布说明\" 这一节标题，导致没能从堆叠的"
             "历史里裁出来。" % (version, len(section), notes_path, version))
-    if section.strip() != signed_notes.strip():
+    locale_notes = manifest.get("notes_by_locale")
+    if manifest.get("i18n_release") is True and isinstance(locale_notes, dict) and "zh-Hans" in locale_notes:
+        import sf_i18n
+        try:
+            sf_i18n.validate_notes_by_locale(signed_notes, locale_notes)
+        except Exception as exc:
+            raise SystemExit("清单的多语言更新说明无效：%s" % exc) from exc
+        if not isinstance(locale_notes.get("zh-Hans"), str) or section.strip() != locale_notes["zh-Hans"].strip():
+            raise SystemExit("release_notes.txt 的 v%s 一节与清单里已签名的 zh-Hans notes 不一致" % version)
+    elif section.strip() != signed_notes.strip():
         raise SystemExit(
             "release_notes.txt 的 v%s 一节与清单里已签名的 notes 不一致：\n"
             "   清单是 %d 字、文件裁出 %d 字。发版说明改过就必须重跑 "

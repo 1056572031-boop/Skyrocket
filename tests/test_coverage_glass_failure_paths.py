@@ -318,5 +318,11 @@ class GlassRetopFailures(SFCase):
         self.assertIn("_order_glass_below_content", self.swallowed.call_args.args[0])
 
 
+class NativeCocoaInstanceGuard(SFCase):
+    def test_non_gui_instance_is_not_treated_as_cocoa(self):
+        with mock.patch.object(glass.QGuiApplication, "instance", return_value=object()):
+            self.assertFalse(glass.native_cocoa_active())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -299,7 +299,10 @@ def native_cocoa_active():
     """
     try:
         app = QGuiApplication.instance()
-        return (app.platformName().lower() if app is not None else "") == "cocoa"
+        # instance() 的存根返回 QCoreApplication，platformName 在 QGuiApplication 上。
+        if not isinstance(app, QGuiApplication):
+            return False
+        return app.platformName().lower() == "cocoa"
     except Exception:
         return False
 

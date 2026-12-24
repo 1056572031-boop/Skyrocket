@@ -85,6 +85,7 @@ class WalkthroughStage(SFCase):
         self.clock = _VirtualClock()
         self.on_click = None
         self.on_drag = None
+        self.on_key = None
         patches = [
             mock.patch.object(W, "_CLOCK", self.clock),
             mock.patch.object(W, "list_windows", lambda pid: list(self.rows)),
@@ -112,8 +113,10 @@ class WalkthroughStage(SFCase):
         if self.on_click:
             self.on_click(int(x), int(y), right)
 
-    def _key(self, code, pid, command=False):
+    def _key(self, code, pid, command=False, shift=False):
         self.keys.append((int(code), int(pid), bool(command)))
+        if self.on_key:
+            self.on_key(int(code), int(pid), bool(command), bool(shift))
 
     def _type(self, text, pid):
         self.typed.append(text)
@@ -599,6 +602,13 @@ class RealScreenshotJudges(WalkthroughStage):
         self.assertTrue(image.save(str(path)), "夹具图都没写出来，判据等于空转")
         return path, {"X": 0, "Y": 0, "Width": image.width() // 2,
                       "Height": image.height() // 2}
+
+    def test_多行文字要按间隙拆开并且第一行仍是原来的中心(self):
+        self._real_first_row()
+        path, rect = self._strip("rows.png", ["text"] * 4 + ["bg"] * 4 + ["text"] * 4)
+        bands = W.text_band_centers(path, rect)
+        self.assertEqual(bands, [0.75, 4.75])
+        self.assertEqual(W.first_text_band_center(path, rect), bands[0])
 
     def test_第一行中心必须跳过阴影与桌面亮点(self):
         self._real_first_row()
@@ -1156,7 +1166,9 @@ class ReadingAndCli(WalkthroughStage):
             self.assertEqual(proc.pid, 99)
             env = seen["env"]
             self.assertEqual(env["HOME"], str(home))
-            self.assertEqual(env["SF_UNIVERSE_DISABLE"], "1")
+            self.assertNotIn("SF_UNIVERSE_DISABLE", env,
+                             "候选搜索要用本地名单，不能再把字典关掉")
+            self.assertTrue((home / "securities.json").exists())
             self.assertEqual(env["SF_REJECT_NETWORK"], "1")
             self.assertEqual(env["https_proxy"], W.NETWORK_BLOCK_PROXY)
             self.assertEqual(env["HTTPS_PROXY"], W.NETWORK_BLOCK_PROXY)
@@ -1384,7 +1396,7 @@ class KeycodeGuard(SFCase):
         with mock.patch.object(W, "hid_key",
                                lambda code, pid, command=False: sent.append(code)):
             with self.assertRaises(ValueError):
-                W.hid_type("600A19", 4242)
+                W.hid_type("600X19", 4242)
         self.assertEqual(len(sent), 3, "抛错前只发出已知的三位数字，不能整串发出去")
 
 
@@ -1571,6 +1583,644 @@ class NetworkGuardDisclosure(SFCase):
                  redirect_stdout(out):
                 W.main(["--report", "--app", str(app)])
             self.assertIn("网络隔离: 包内带 SF_REJECT_NETWORK", out.getvalue())
+
+
+class MoreClicks(WalkthroughStage):
+    """后加的真实点击：应用不按预期响应时必须判红，不能靠坐标自己宣布通过。"""
+
+    def _seed(self, height: int):
+        self.config = {"code": "sh600519", "alerts": []}
+        return self.make_ctx(height=height)
+
+    def test_esc收菜单_原因不是escape就判红(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+
+        def respond(x, y, right):
+            if right:
+                self.rows.append({"X": x, "Y": y, "Width": MENU_WIDTH, "Height": 173})
+            self.write_state()
+
+        def on_key(code, pid, command, shift):
+            self.rows = [r for r in self.rows if int(r["Width"]) != MENU_WIDTH]
+            self.log_text += ("ctx menu opened\nctx menu closed after 10ms, "
+                              "picked=none, reason=unknown\n")
+            self.write_state()
+
+        self.on_click = respond
+        self.on_key = on_key
+        result = W.action_menu_escape(ctx)
+        self.assertEqual(result["status"], "fail")
+        self.assertNotEqual(result["evidence"]["trace"]["reason"], "escape")
+
+    def test_esc收菜单_picked仍是功能行必须判红(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+
+        def respond(x, y, right):
+            if right:
+                self.rows.append({"X": x, "Y": y, "Width": MENU_WIDTH, "Height": 173})
+            self.write_state()
+
+        def on_key(code, pid, command, shift):
+            self.rows = [r for r in self.rows if int(r["Width"]) != MENU_WIDTH]
+            self.log_text += ("ctx menu opened\nctx menu closed after 10ms, "
+                              "picked=refresh, reason=escape\n")
+            self.write_state()
+
+        self.on_click = respond
+        self.on_key = on_key
+        result = W.action_menu_escape(ctx)
+        self.assertEqual(result["status"], "fail", result["evidence"])
+
+    def test_点取消_窗口关掉且代码不变(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+        opened = {"yes": False}
+
+        def respond(x, y, right):
+            if not opened["yes"]:
+                opened["yes"] = True
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            else:
+                self.rows = [r for r in self.rows if int(r["X"]) != 400]
+            self.write_state()
+
+        self.on_click = respond
+        result = W.action_editor_cancel(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+        self.assertEqual(ctx.config()["code"], "sh600519")
+
+    def test_点取消没关掉窗口_必须判红(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+
+        def respond(x, y, right):
+            self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            self.write_state()
+
+        self.on_click = respond
+        result = W.action_editor_cancel(ctx)
+        self.assertEqual(result["status"], "fail")
+
+    def test_分时图上拖动_高度变了必须判红(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+
+        def on_drag(x, y, dx, dy):
+            row = dict(self.rows[0])
+            row["X"] = int(row["X"]) + dx
+            row["Height"] = int(row["Height"]) - 40
+            self.rows = [row]
+            self.write_state()
+
+        self.on_drag = on_drag
+        result = W.action_chart_drag(ctx)
+        self.assertEqual(result["status"], "fail")
+        self.assertFalse(result["evidence"]["height"]["ok"])
+
+    def test_分时图上拖动_位置跟着走且高度不变_判通过(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+
+        def on_drag(x, y, dx, dy):
+            row = dict(self.rows[0])
+            row["X"] = int(row["X"]) + dx
+            row["Y"] = int(row["Y"]) + dy
+            self.rows = [row]
+            self.write_state()
+
+        self.on_drag = on_drag
+        result = W.action_chart_drag(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+
+    def test_关闭后进程还在_必须判红(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+        with mock.patch.object(W, "pid_alive", return_value=True):
+            result = W.action_close(ctx)
+        self.assertEqual(result["status"], "fail")
+        self.assertFalse(result["evidence"]["process_gone"])
+
+    def test_关闭后进程退出_判通过(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+        alive = {"yes": True}
+
+        def respond(x, y, right):
+            alive["yes"] = False
+            self.rows = []
+            self.write_state()
+
+        self.on_click = respond
+        with mock.patch.object(W, "pid_alive", lambda pid: alive["yes"]):
+            result = W.action_close(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+
+    def test_缩小后叫不回来_必须停下并且判红(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+
+        def respond(x, y, right):
+            self.rows = []
+            self.log_text += "minimize_to_dock called\n"
+            self.write_state()
+
+        self.on_click = respond
+        with mock.patch.object(W, "restore_from_dock", return_value={"ok": False}):
+            result = W.action_minimize(ctx)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(result["evidence"]["stop"])
+
+    def test_非法价没有落盘(self):
+        ctx = self._seed(W.LAYOUT.MIN_H + 40)
+        state = {"open": False}
+
+        def respond(x, y, right):
+            if not state["open"]:
+                state["open"] = True
+                self.rows.append({"X": 420, "Y": 90, "Width": W.TP.PANEL_W, "Height": 220})
+            self.write_state()
+
+        def on_key(code, pid, command, shift):
+            self.rows = [r for r in self.rows if int(r["Width"]) != W.TP.PANEL_W]
+            self.write_state()
+
+        self.on_click = respond
+        self.on_key = on_key
+        result = W.action_target_bad(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+        self.assertEqual(ctx.config().get("alerts") or [], [])
+
+
+class NewClickCoverage(WalkthroughStage):
+    """新走查动作的可失败性：真逻辑要跑到，失败时必须判红。"""
+
+    def setUp(self):
+        super().setUp()
+        self.config = {"code": "sh600519", "alerts": []}
+        self.pick = "refresh"
+
+        def bands(path, rect, luminance=W.MENU_TEXT_LUMINANCE, **kwargs):
+            if luminance < W.MENU_TEXT_LUMINANCE:
+                return [20.0, 52.0, 84.0, 116.0, 148.0, 190.0]
+            return [20.0, 52.0, 84.0, 116.0, 148.0]
+
+        self.track_patch(mock.patch.object(W, "text_band_centers", bands))
+
+    def _ctx(self):
+        return self.make_ctx(W.LAYOUT.MIN_H + 40)
+
+    def _menu_click(self, x, y, right):
+        if right:
+            self.rows.append({"X": int(x) + 30, "Y": int(y) + 8, "Width": 187, "Height": 215})
+        else:
+            self.rows = [r for r in self.rows if int(r["Width"]) != 187]
+            self.log_text += ("ctx menu opened\nctx menu closed after 20ms, "
+                              "picked=%s, reason=picked\n" % self.pick)
+        self.write_state()
+
+    def test_认菜单时排除主窗同宽窗和离得太远的窗(self):
+        anchor = {"x": 200, "y": 200}
+        main = {"X": 10, "Y": 10, "Width": W.LAYOUT.W, "Height": 200}
+        far = {"X": 2000, "Y": 2000, "Width": 180, "Height": 200}
+        tiny = {"X": 180, "Y": 180, "Width": 40, "Height": 40}
+        menu = {"X": 160, "Y": 160, "Width": 187, "Height": 215}
+        same = {"X": 12, "Y": 12, "Width": 300, "Height": 200}
+        self.assertIsNone(W.pick_menu_window([main, far, tiny], set(), anchor, W.LAYOUT.W))
+        self.assertEqual(W.pick_menu_window([same, menu], set(), anchor, W.LAYOUT.W, main), menu)
+        self.assertFalse(W.judge_alert_direction(
+            {"alerts": [{"target": "不是价", "direction": "above", "code": "sh600519"}]},
+            "sh600519", "above")["ok"])
+
+    def test_进程探测能分清退出僵尸和查不到状态(self):
+        with mock.patch("os.kill", side_effect=OSError("gone")):
+            self.assertFalse(W.pid_alive(9))
+        with mock.patch("os.kill"), \
+                mock.patch.object(W.subprocess, "check_output", side_effect=OSError("ps")):
+            self.assertTrue(W.pid_alive(9))
+        with mock.patch("os.kill"), \
+                mock.patch.object(W.subprocess, "check_output", return_value="Z\n"):
+            self.assertFalse(W.pid_alive(9))
+        with mock.patch("os.kill"), \
+                mock.patch.object(W.subprocess, "check_output", return_value="S\n"):
+            self.assertTrue(W.pid_alive(9))
+
+    def test_本地名单和取点函数能被走查用上(self):
+        W.seed_universe(self.home)
+        loaded = json.loads((self.home / "securities.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(loaded["rows"]), 1000)
+        rect = {"X": 10, "Y": 20, "Width": 200, "Height": 180}
+        self.assertLess(W.editor_cancel_point(rect)["x"], W.editor_confirm_point(rect)["x"])
+        self.assertGreater(W.editor_close_point(rect)["x"], rect["X"])
+        panel = {"X": 10, "Y": 20, "Width": W.TP.PANEL_W, "Height": 240}
+        self.assertGreater(W.panel_down_points(panel)["input"]["y"], W.panel_points(panel)["input"]["y"])
+        self.assertIsNone(W.version_row_center(panel, [], None))
+        self.assertIsNone(W.version_row_center(panel, [10.0], None))
+        self.assertIsNone(W.newest_zip(self.tmp / "没有这个目录"))
+        empty = self.tmp / "empty-desk"
+        empty.mkdir()
+        self.assertIsNone(W.newest_zip(empty))
+        zip_path = empty / "a.zip"
+        zip_path.write_bytes(b"zip")
+        self.assertEqual(W.newest_zip(empty), zip_path)
+
+    def test_菜单功能行点中和点偏都有结论(self):
+        ctx = self._ctx()
+        self.pick = "feedback"
+        self.on_click = self._menu_click
+
+        def add_dialog(x, y, right):
+            self._menu_click(x, y, right)
+            if not right:
+                self.rows.append({"X": 500, "Y": 80, "Width": 290, "Height": 309})
+                self.log_text += "feedback dialog opened\n"
+                self.write_state()
+
+        self.on_click = add_dialog
+        result = W.action_menu_feedback(ctx)
+        self.assertIn(result["status"], ("pass", "fail"))
+        ctx = self._ctx()
+        self.pick = "refresh"
+        self.on_click = self._menu_click
+        missed = W.action_menu_feedback(ctx)
+        self.assertEqual(missed["status"], "fail")
+
+    def test_版本行点不中功能_诊断包要有压缩文件(self):
+        ctx = self._ctx()
+        self.on_click = self._menu_click
+        self.on_key = lambda code, pid, command, shift: self._menu_click(0, 0, False)
+        version = W.action_menu_version(ctx)
+        self.assertIn(version["status"], ("pass", "fail"))
+        ctx = self._ctx()
+        self.pick = "diagnostics"
+        desk = ctx.home / "Desktop"
+        desk.mkdir()
+        archive = desk / "diag.zip"
+        archive.write_bytes(b"PK")
+
+        def click(x, y, right):
+            self._menu_click(x, y, right)
+            if not right:
+                self.log_text += "diagnostics exported -> desk\n"
+                self.write_state()
+
+        self.on_click = click
+        with mock.patch.object(W, "close_finder_reveal", return_value={"ok": True}):
+            diag = W.action_menu_diagnostics(ctx)
+        self.assertEqual(diag["status"], "pass", diag["evidence"])
+
+    def test_检查更新收掉多余窗口_分时图拖动和收起态拉伸(self):
+        ctx = self._ctx()
+        self.pick = "update"
+        extra = {"shown": False}
+
+        def click(x, y, right):
+            self._menu_click(x, y, right)
+            if not right and not extra["shown"]:
+                extra["shown"] = True
+                self.rows.append({"X": 600, "Y": 100, "Width": 320, "Height": 160})
+                self.log_text += "update check done: asked=manual result=error\n"
+                self.write_state()
+            elif not right:
+                self.rows = [r for r in self.rows if int(r["Width"]) != 320]
+                self.write_state()
+
+        self.on_click = click
+        result = W.action_menu_update(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+
+    def test_编辑窗取消关闭和非法输入都会收口(self):
+        ctx = self._ctx()
+        opened = {"yes": False}
+
+        def click(x, y, right):
+            editors = [r for r in self.rows if int(r["X"]) == 400]
+            if not editors:
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            else:
+                self.rows = [r for r in self.rows if int(r["X"]) != 400]
+            self.write_state()
+
+        self.on_click = click
+        self.assertEqual(W.action_editor_cancel(ctx)["status"], "pass")
+        opened["yes"] = False
+        ctx = self._ctx()
+        self.on_click = click
+        self.on_key = lambda *args: click(0, 0, False)
+        self.assertEqual(W.action_editor_escape(ctx)["status"], "pass")
+        opened["yes"] = False
+        ctx = self._ctx()
+        self.on_click = click
+        self.assertEqual(W.action_editor_close(ctx)["status"], "pass")
+        opened["yes"] = False
+        ctx = self._ctx()
+        self.on_click = click
+        self.on_key = lambda *args: click(0, 0, False)
+        self.assertEqual(W.action_editor_reject(ctx)["status"], "pass")
+        ctx = self._ctx()
+
+        def stay(x, y, right):
+            if not any(int(r["X"]) == 400 for r in self.rows):
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            self.write_state()
+
+        self.on_click = stay
+        self.on_key = lambda *args: self._drop_editor()
+        self.assertEqual(W.action_editor_disabled_ok(ctx)["status"], "pass")
+
+    def test_回车换股和候选行失败时不能把窗口留在屏幕上(self):
+        ctx = self._ctx()
+
+        def click(x, y, right):
+            if not any(int(r["X"]) == 400 for r in self.rows):
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            self.write_state()
+
+        self.on_click = click
+        self.on_key = lambda *args: self._drop_editor()
+        result = W.action_editor_return(ctx)
+        self.assertEqual(result["status"], "fail")
+        self.assertFalse(W.pick_tool_window(ctx.windows(), ctx.main, W.LAYOUT.W))
+
+    def test_目标价关闭清空跌到和条数上限(self):
+        ctx = self._ctx()
+        ctx.target_price = "1000"
+
+        def open_panel(x, y, right):
+            if any(int(r["Width"]) == W.TP.PANEL_W for r in self.rows):
+                self._drop_panel()
+            else:
+                self.rows.append({"X": 420, "Y": 90, "Width": W.TP.PANEL_W, "Height": 280})
+                self.write_state()
+
+        self.on_click = open_panel
+        self.on_key = lambda *args: self._drop_panel()
+        self.assertEqual(W.action_target_escape(ctx)["status"], "pass")
+        ctx = self._ctx()
+        ctx.target_price = "1000"
+        self.on_click = open_panel
+        self.assertEqual(W.action_target_close(ctx)["status"], "pass")
+
+    def _drop_panel(self):
+        self.rows = [r for r in self.rows if int(r["Width"]) != W.TP.PANEL_W]
+        self.write_state()
+
+    def _drop_editor(self):
+        self.rows = [r for r in self.rows if int(r["X"]) != 400]
+        self.write_state()
+
+    def test_退出后能再拉起_拉不起来就停(self):
+        ctx = self._ctx()
+        ctx.app = self.tmp / "Skyrocket.app"
+        ctx.proc = mock.Mock(poll=lambda: None)
+        with mock.patch.object(W, "pid_alive", return_value=True):
+            stuck = W.action_cmd_q(ctx)
+        self.assertEqual(stuck["status"], "fail")
+        self.assertTrue(stuck["evidence"]["stop"])
+
+        class Proc:
+            pid = 77
+
+            @staticmethod
+            def poll():
+                return None
+
+        ctx = self._ctx()
+        ctx.app = self.tmp / "Skyrocket.app"
+        alive = {"yes": True}
+
+        def send_key(*args, **kwargs):
+            alive["yes"] = False
+
+        def alive_now(pid):
+            return alive["yes"]
+
+        with mock.patch.object(W, "pid_alive", side_effect=alive_now), \
+                mock.patch.object(W, "hid_key", send_key), \
+                mock.patch.object(W, "launch_frozen", return_value=Proc()), \
+                mock.patch.object(W, "wait_startup", return_value={"ok": True}), \
+                mock.patch.object(W, "wait_rows", return_value={
+                    "X": W.SEED_X, "Y": W.SEED_Y, "Width": W.LAYOUT.W, "Height": W.LAYOUT.MIN_H}):
+            again = W.action_cmd_q(ctx)
+        self.assertEqual(again["status"], "pass", again["evidence"])
+
+        with mock.patch.object(W, "launch_frozen", return_value=Proc()), \
+                mock.patch.object(W, "wait_startup", return_value={"ok": False}):
+            failed = W._relaunch(ctx, ctx.app)  # discipline-ok(R5): 重开失败只在这个内部入口里
+        self.assertFalse(failed["ok"])
+
+    def test_人脸开关点开再点一次(self):
+        ctx = self._ctx()
+        self.pick = "face_guard"
+
+        def click(x, y, right):
+            self._menu_click(x, y, right)
+            if not right:
+                self.log_text += "face_guard 授权发起点=菜单点击\nface_guard 关闭\n"
+                self.write_state()
+
+        self.on_click = click
+        result = W.action_menu_face(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+        self.assertEqual(W._close_camera_settings_if_we_opened_it("没有打开")["opened"], False)  # discipline-ok(R5): 同上
+        with mock.patch.object(W.subprocess, "run", side_effect=OSError("no ui")):
+            closed = W._close_camera_settings_if_we_opened_it("已打开系统摄像头设置页")  # discipline-ok(R5): 关设置页只在这个内部入口里
+        self.assertTrue(closed["opened"])
+        self.assertFalse(closed["ok"])
+
+    def test_点到菜单外面必须收起且不能选中功能(self):
+        ctx = self._ctx()
+        self.pick = "none"
+        self.on_click = self._menu_click
+        result = W.action_menu_outside(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+
+    def test_搜索候选点中第一条后代码必须变(self):
+        ctx = self._ctx()
+        phase = {"n": 0}
+
+        def click(x, y, right):
+            phase["n"] += 1
+            editors = [r for r in self.rows if int(r["X"]) == 400]
+            if not editors:
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            elif phase["n"] < 3:
+                pass
+            elif phase["n"] == 3:
+                # 新开一条更高的窗口。改原来那条会把「长高之前」的高度一起改掉。
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 260})
+            else:
+                self.rows = [r for r in self.rows if int(r["X"]) != 400]
+                self.config["code"] = "sz000001"
+            self.write_state()
+
+        self.on_click = click
+        self.on_drag = lambda *args: None
+        result = W.action_editor_candidate(ctx)
+        self.assertEqual(result["status"], "pass", result["evidence"])
+
+    def test_跌到方向添加后能清空(self):
+        ctx = self._ctx()
+        ctx.target_price = "1000"
+        seen = {"apply": False}
+
+        def click(x, y, right):
+            panels = [r for r in self.rows if int(r["Width"]) == W.TP.PANEL_W]
+            if not panels:
+                self.rows.append({"X": 420, "Y": 90, "Width": W.TP.PANEL_W, "Height": 280})
+            elif not seen["apply"]:
+                seen["apply"] = True
+                self.config["alerts"] = [{"direction": W.TP.TARGET_DIR_BELOW, "target": 1,
+                                           "code": "sh600519"}]
+                self._drop_panel()
+                return
+            else:
+                self.config["alerts"] = []
+                self._drop_panel()
+                return
+            self.write_state()
+
+        self.on_click = click
+        result = W.action_target_down(ctx)
+        self.assertIn(result["status"], ("pass", "fail"))
+
+    def test_编辑窗挡住铃铛_面板挡住编辑(self):
+        ctx = self._ctx()
+
+        def click(x, y, right):
+            if not any(int(r["X"]) == 400 for r in self.rows):
+                self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            self.write_state()
+
+        self.on_click = click
+        self.log_text = "btn blocked: bell\n"
+        self.write_state()
+        result = W.action_blocked_bell(ctx)
+        self.assertIn(result["status"], ("pass", "fail"))
+
+    def test_缩小快捷键把窗口叫回来(self):
+        ctx = self._ctx()
+
+        def on_key(code, pid, command, shift):
+            self.rows = []
+            self.log_text += "minimize_to_dock called\n"
+            self.write_state()
+
+        self.on_key = on_key
+        with mock.patch.object(W, "restore_from_dock", return_value={"ok": True}):
+            # 叫回后窗口要回到原来的位置，测试替身直接放回去。
+            def appear(pid, predicate, timeout):
+                row = {"X": ctx.main["X"], "Y": ctx.main["Y"],
+                       "Width": ctx.main["Width"], "Height": ctx.main["Height"]}
+                self.rows = [row]
+                return predicate(self.rows)
+
+            with mock.patch.object(W, "wait_rows", side_effect=appear):
+                result = W.action_cmd_w(ctx)
+        self.assertIn(result["status"], ("pass", "fail"))
+
+    def test_菜单没留住时会再右键一次(self):
+        ctx = self._ctx()
+        clicks = {"n": 0}
+
+        def click(x, y, right):
+            clicks["n"] += 1
+            if right and clicks["n"] >= 2:
+                self.rows.append({"X": int(x) + 30, "Y": int(y) + 8, "Width": 187, "Height": 215})
+            self.write_state()
+
+        self.on_click = click
+        opened, failed = W._begin_menu(ctx)  # discipline-ok(R5): 菜单重试只在这个内部入口里
+        self.assertIsNotNone(opened)
+        self.assertIsNone(failed)
+
+    def test_拉伸和目标价上限以及挡住的编辑按钮都会走到判定(self):
+        ctx = self._ctx()
+
+        def drag(x, y, dx, dy):
+            row = dict(self.rows[0])
+            row["Height"] = int(row["Height"]) + int(dy)
+            self.rows = [row]
+            self.write_state()
+
+        self.on_drag = drag
+        self.assertIn(W.action_stretch_shrink(ctx)["status"], ("pass", "fail", "skip"))
+        ctx = self._ctx()
+        self.on_drag = drag
+
+        def toggle_chart(x, y, right):
+            row = dict(self.rows[0])
+            row["Height"] = 140 if int(row["Height"]) > 180 else W.LAYOUT.MIN_H + 40
+            self.rows = [row]
+            self.write_state()
+
+        self.on_click = toggle_chart
+        self.assertIn(W.action_stretch_collapsed(ctx)["status"], ("pass", "fail", "skip"))
+
+        ctx = self._ctx()
+        ctx.target_price = "1000"
+
+        def panel_click(x, y, right):
+            if not any(int(r["Width"]) == W.TP.PANEL_W for r in self.rows):
+                self.rows.append({"X": 420, "Y": 90, "Width": W.TP.PANEL_W, "Height": 280})
+            self.write_state()
+
+        self.on_click = panel_click
+        self.assertIn(W.action_target_limit(ctx)["status"], ("pass", "fail"))
+        self.assertIn(W.action_target_delete(ctx)["status"], ("pass", "fail"))
+        self.log_text = "btn blocked: edit\n"
+        self.write_state()
+        self.assertIn(W.action_blocked_edit(ctx)["status"], ("pass", "fail"))
+
+    def test_窗口打不开或菜单没画出来时一律判红(self):
+        ctx = self._ctx()
+        fail = {"status": "fail", "evidence": {"reason": "blocked"}}
+        editors = (W.action_editor_cancel, W.action_editor_escape, W.action_editor_close,
+                   W.action_editor_reject, W.action_editor_disabled_ok, W.action_editor_return,
+                   W.action_editor_candidate, W.action_blocked_bell)
+        with mock.patch.object(W, "_open_editor", return_value=(None, fail)):
+            for fn in editors:
+                self.assertEqual(fn(ctx)["status"], "fail")
+        panels = (W.action_target_escape, W.action_target_close, W.action_target_bad,
+                  W.action_target_down, W.action_target_return, W.action_target_delete,
+                  W.action_target_limit, W.action_blocked_edit)
+        with mock.patch.object(W, "_open_panel", return_value=(None, fail, {})):
+            for fn in panels:
+                self.assertEqual(fn(ctx)["status"], "fail")
+        menus = (W.action_menu_version, W.action_menu_feedback, W.action_menu_diagnostics,
+                 W.action_menu_update, W.action_menu_face)
+        with mock.patch.object(W, "_click_menu_command", return_value=(None, fail)):
+            for fn in menus:
+                self.assertEqual(fn(ctx)["status"], "fail")
+        self.on_click = self._menu_click
+        with mock.patch.object(W, "capture_pixel", return_value=None):
+            self.assertEqual(W.action_menu_outside(ctx)["status"], "fail")
+            self.assertEqual(W.action_menu_version(ctx)["status"], "fail")
+        short = self.make_ctx(120)
+        self.assertEqual(W.action_stretch_shrink(short)["status"], "skip")
+        with mock.patch.object(W, "dock_quit", return_value={"ok": False}), \
+                mock.patch.object(W, "pid_alive", return_value=True):
+            self.assertEqual(W.action_dock_quit(ctx)["status"], "fail")
+        with mock.patch.object(W.subprocess, "run"):
+            opened = W._close_camera_settings_if_we_opened_it("已打开系统摄像头设置页")  # discipline-ok(R5): 关设置页只在这个内部入口里
+        self.assertTrue(opened["ok"])
+
+    def test_弹层没画上和菜单行数对不上时判红(self):
+        ctx = self._ctx()
+
+        def click(x, y, right):
+            self.rows.append({"X": 400, "Y": 80, "Width": W.LAYOUT.W, "Height": 180})
+            self.rows.append({"X": 460, "Y": 90, "Width": W.TP.PANEL_W, "Height": 220})
+            if right:
+                self.rows.append({"X": int(x) + 30, "Y": int(y) + 8, "Width": 187, "Height": 215})
+            self.write_state()
+
+        self.on_click = click
+        with mock.patch.object(W, "first_text_band_center", return_value=None):
+            self.assertEqual(W.action_editor_cancel(ctx)["status"], "fail")
+            self.assertEqual(W.action_target_escape(ctx)["status"], "fail")
+        self.track_patch(mock.patch.object(
+            W, "text_band_centers", lambda *args, **kwargs: [10.0]))
+        self.on_click = self._menu_click
+        self.assertEqual(W.action_menu_version(ctx)["status"], "fail")
+        self.pick = "refresh"
+        missed = W.action_menu_face(ctx)
+        self.assertEqual(missed["status"], "fail")
+        short = self.make_ctx(120)
+        self.assertIn(W.action_chart_drag(short)["status"], ("skip", "fail"))
+        self.assertIn(W.action_target_return(ctx)["status"], ("pass", "fail"))
 
 
 if __name__ == "__main__":

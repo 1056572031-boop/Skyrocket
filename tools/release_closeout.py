@@ -200,6 +200,21 @@ def _git_remote_tip(root: Path, branch: str, remote: str) -> str:
     return line.split()[0]
 
 
+def _require_default_click_actions(click_data: dict[str, Any], version: str) -> None:
+    """Require the walkthrough contract introduced for releases after v1.4.128."""
+    from tools.post_release_click_walkthrough import ACTION_NAMES
+    results = click_data.get("results", [])
+    if not isinstance(results, list) or any(
+            not isinstance(item, dict) or item.get("status") != "pass" for item in results):
+        raise CloseoutError("click walkthrough is not fully passed")
+    if tuple(int(part) for part in version.split(".")) <= (1, 4, 128):
+        return
+    passed = {item.get("name") for item in results}
+    missing = [name for name in ACTION_NAMES if name not in passed]
+    if missing:
+        raise CloseoutError("click walkthrough is missing required actions: %s" % ", ".join(missing))
+
+
 def check(root: Path, version: str, *, state: Path | None = None, quality: Path | None = None,
           readback: Path | None = None, click: Path | None = None, branch: str | None = None,
           remote: str = "origin", label: str | None = None) -> dict[str, Any]:
@@ -228,9 +243,7 @@ def check(root: Path, version: str, *, state: Path | None = None, quality: Path 
         raise CloseoutError("frozen readback is missing required checks or has failed checks")
     click_path = _required_file(root, click or root / "build/click-final/result.json", "click walkthrough")
     click_data = _json(click_path)
-    results = click_data.get("results", [])
-    if not results or any(item.get("status") != "pass" for item in results):
-        raise CloseoutError("click walkthrough is not fully passed")
+    _require_default_click_actions(click_data, version)
     try:
         release_state.validate_historical(state_path, "complete")
     except (OSError, ValueError, TypeError) as exc:

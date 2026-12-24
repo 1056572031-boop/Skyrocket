@@ -18,6 +18,7 @@ from sf_constants import (R, GLASS_INSET, LIQUID_GLASS_INSET, LIQUID_GLASS_RIM_R
 from renderer import liquid_glass_dim_path, _bottom_layout, price_pct_layout
 from sf_utils import fmt_pct
 from sf_quote import quote_status
+from sf_quote_frame import frame_for
 from sf_logging import log_line, log_line_throttled, log_swallow, feature_enabled
 
 # ---------- v1.2.24：内置数字字体随包分发（本版 换成 Datto 官方 D-DIN） ----------
@@ -1173,28 +1174,26 @@ class RenderMixin:
         def _paint_header(self, p, w):
             """20.1 v1.2.27：顶部名称 + 代码行（含断网"网络异常"提示）。
             返回 elided 名称，供休市提示复用（行为与拆分前一致）。"""
-            no_quote = False
             if self.quote:
                 name = self.quote["name"]
                 code = self.quote["code"]
             else:
                 name, code = i18n_text(self, 'quote.loading'), ""
-                no_quote = True
-            # 连续网络失败或已展示行情自然过期时，价格保留最后成功值但明确标为不可当实时用。
-            net_bad = not self._net_ok or getattr(self, "_quote_stale", False)
-            _loading_note("header", no_quote and not net_bad)
-            if net_bad:
-                name = i18n_text(self, 'error.network')
+            # 这一刷只认一种说法：没有网、行情过时、还在等、刚拿到。价格颜色走同一份。
+            frame = frame_for(self)
+            _loading_note("header", frame.kind == "waiting")
+            if frame.kind in ("offline", "stale"):
+                name = i18n_text(self, frame.headline_key)
                 # 分时滞后标签占名称右侧时只显示统一状态，避免时刻文本被截断。
                 if self._last_ok_time and not getattr(self, "_minute_stale", False):
-                    cand = i18n_text(self, 'error.network_detail', detail=self._last_ok_time)
+                    cand = i18n_text(self, frame.detail_key, detail=self._last_ok_time)
                     if self._fm(self._font(FONT, FONT_NAME, QFont.Weight.Bold)).horizontalAdvance(cand) <= w - W_NAME - 4:
                         name = cand
                     else:
-                        name = i18n_text(self, 'error.network')
+                        name = i18n_text(self, frame.headline_key)
             f_name = self._font(FONT, FONT_NAME, QFont.Weight.Bold)
             p.setFont(f_name)
-            p.setPen(FG_DIM if net_bad else FG_NAME)
+            p.setPen(FG_DIM if frame.kind in ("offline", "stale") else FG_NAME)
             fm = self._fm(f_name)
             name_w = w - W_NAME
             if getattr(self, "_minute_stale", False):
@@ -1222,8 +1221,9 @@ class RenderMixin:
             fm = self._fm(font)
             quote = getattr(self, "quote", None) or {}
             shown_name = quote.get("name") or ""
-            if not getattr(self, "_net_ok", True) or getattr(self, "_quote_stale", False):
-                shown_name = i18n_text(self, "error.network")
+            frame = frame_for(self)
+            if frame.kind in ("offline", "stale"):
+                shown_name = i18n_text(self, frame.headline_key)
             name_fm = self._fm(self._font(FONT, FONT_NAME, QFont.Weight.Bold))
             label = stale_label_rect(w, fm.horizontalAdvance(text), name_fm.horizontalAdvance(shown_name))
             if label.width() < fm.horizontalAdvance(text) + 2 * STALE_LABEL_PAD_X:
@@ -1282,8 +1282,11 @@ class RenderMixin:
             """20.1 v1.2.27：价格大字 + 涨跌幅（逐位滚动）+ 状态徽标；无数据/0 值显示 --。"""
             if (self.quote and self._disp_price is not None and self._disp_pct is not None
                     and self._disp_price > 0):
-                # 12.x v1.2.11：下跌闪烁优先级最高，其次破位白闪，最后回到涨跌趋势色
-                if self._flash_drop_on:
+                # 没有网或行情过时时，价格留着但改成暗色，不能再闪成刚更新的样子。
+                frame = frame_for(self)
+                if not frame.price_looks_live:
+                    color = FG_DIM
+                elif self._flash_drop_on:
                     color = FLASH_DROP_COLOR
                 elif self._price_flash_on:
                     color = FLASH_PRICE
@@ -1343,7 +1346,7 @@ class RenderMixin:
                 price_rect = QRectF(lay["price_x"], Y_PRICE, lay["budget"], H_PRICE)
                 # 目标价命中时，流动彩虹只作用于价格大字；涨跌幅和风险闪烁色保持原样。
                 # 风险型白闪（下跌/破位）优先，避免彩虹掩盖已有风险提醒。
-                if (not self._flash_drop_on and not self._price_flash_on
+                if (frame.price_looks_live and not self._flash_drop_on and not self._price_flash_on
                         and self._rainbow_active()):
                     price_color = self._rainbow_pen(price_rect)
                 else:

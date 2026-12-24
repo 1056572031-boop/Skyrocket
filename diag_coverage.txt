@@ -29,6 +29,12 @@
 
 # 本轮 FinderInfo 修复位于候选 DMG 的构建与验证工具；客户端运行时没有新增独立运行态。
 # 其余本轮产品模块改动分别按现有诊断通路申报，避免把已发布 v1.4.121 的登记拿来覆盖新候选。
+version 1.4.129
+# 菜单和程序坞退出由 sf_logging 记成正常结束，仍走既有 debug.log 与启动记录。
+# 检查更新停在哪一步仍由 runtime.json 的 update 分组输出。
+skip sf_animator 本轮只改注释，价格滚动仍是纯函数，结果只画在界面上，不写入 runtime.json 或 debug.log。
+skip sf_quote_frame 明暗和标题是否同一句话由当前报价现算，不落盘；价格、来源时间与降级仍由 runtime.json 的 quote 分组和 debug.log 输出。
+
 version 1.4.128
 # 本轮修复美股/港股行情显示与交易时段：行情来源、来源时间与降级计数仍由 runtime.json 的 quote 分组和 debug.log 输出；
 # 分时窗口、图表横轴与主窗时段状态由既有 minute 与 runtime 诊断通路带出；sf_constants 仅版本号与发布序号变化。

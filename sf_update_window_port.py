@@ -313,7 +313,8 @@ class _UpdateFlowPort:
         return self._controls.install(update, archive)
 
     def accepts_check(self, token):
-        return self._check_token is None or token is self._check_token
+        from sf_update_phase import same_attempt
+        return same_attempt(self._check_token, token)
 
     def accepts_progress(self, token):
         active = self._flow.download_token

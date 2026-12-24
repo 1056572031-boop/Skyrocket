@@ -805,6 +805,74 @@ class TestEnsureReopenClass(SFCase):
             self.assertTrue(
                 inst.applicationShouldHandleReopen_hasVisibleWindows_(None, False))
 
+    def test_terminate_is_claimed_when_the_original_delegate_handles_it(self):
+        """AppKit 先问 respondsToSelector:。原委托能处理退出时，代理必须回答 YES。
+
+        回答 NO 时系统直接 exit()，不发 aboutToQuit。这里用替身原委托只证明
+        回答本身；退出后账本是否写成正常结束由 tests/test_quit_forward.py 看。
+        """
+        inst = self._require_class().alloc().init()
+
+        class _Orig:
+            def respondsToSelector_(self, selector):
+                return selector == "applicationShouldTerminate:"
+
+        inst._orig = _Orig()  # discipline-ok(R5): 原委托只有这个字段，没有公开注入口
+        self.assertTrue(inst.respondsToSelector_("applicationShouldTerminate:"))
+        self.assertFalse(inst.respondsToSelector_("noSuchSelector:"))
+
+    def test_terminate_emits_about_to_quit_and_returns_now(self):
+        """退出询问必须先通知 Qt，再回答「立刻退出」，不能把控制交回事件循环。"""
+        from PyQt6.QtWidgets import QApplication
+        inst = self._require_class().alloc().init()
+        app = QApplication.instance() or QApplication([])
+        seen = []
+
+        def _mark():
+            seen.append("quit")
+
+        app.aboutToQuit.connect(_mark)
+        try:
+            self.assertEqual(inst.applicationShouldTerminate_(None), 1)
+            self.assertEqual(seen, ["quit"])
+        finally:
+            app.aboutToQuit.disconnect(_mark)
+
+    def test_terminate_still_returns_now_when_the_notice_fails(self):
+        inst = self._require_class().alloc().init()
+        with mock.patch("PyQt6.QtWidgets.QApplication.instance",
+                        side_effect=RuntimeError("app gone")), \
+                mock.patch.object(sf_logging, "log_swallow") as swallow:
+            self.assertEqual(inst.applicationShouldTerminate_(None), 1)
+        self.assertEqual(swallow.call_count, 1)
+
+    def test_selector_claim_survives_a_broken_original(self):
+        inst = self._require_class().alloc().init()
+
+        class _Broken:
+            def respondsToSelector_(self, selector):
+                raise RuntimeError("delegate gone")
+
+        inst._orig = _Broken()  # discipline-ok(R5): 同上，失败路径没有公开注入口
+        self.assertIs(inst.respondsToSelector_("description"), True)
+
+    def test_selector_claim_is_false_when_the_superclass_lookup_fails(self):
+        import objc
+        inst = self._require_class().alloc().init()
+        inst._orig = None  # discipline-ok(R5): 没有原委托时必须落到父类查找
+        with mock.patch.object(objc, "super", side_effect=RuntimeError("no super")), \
+                mock.patch.object(sf_logging, "log_swallow") as swallow:
+            self.assertFalse(inst.respondsToSelector_("noSuchSelector:"))
+        self.assertEqual(swallow.call_count, 1)
+
+    def test_terminate_pin_failure_leaves_a_trace(self):
+        with mock.patch.dict(sys.modules, {"objc": None}), \
+                mock.patch.object(sf_logging, "log_swallow") as swallow, \
+                mock.patch.object(sf_logging, "log_line") as line:
+            self.assertFalse(sf_logging._pin_terminate_signature())  # discipline-ok(R5): 钉签名失败没有公开入口
+        self.assertEqual(swallow.call_count, 1)
+        self.assertGreaterEqual(line.call_count, 1)
+
     def test_unknown_selectors_are_forwarded_to_the_original_delegate(self):
         """本 delegate 只实现 reopen 一个 selector，其余必须转给 Qt 原 delegate，
         否则 Dock 菜单等原生行为整体失效（见方法注释）。"""

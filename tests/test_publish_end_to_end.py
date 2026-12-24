@@ -1438,6 +1438,56 @@ class PublishEndToEndTest(SFCase):
         self.assertIn("不一致", str(got.exception))
         self.assertEqual(self.state.log, [], "闸门没过就不该发出任何 HTTP 请求")
 
+    def test_locale_manifest_compares_zh_notes_with_release_notes(self):
+        """国际化清单顶层 notes 是 en-US，中文发布文件仍必须对拍 zh-Hans。"""
+        import sf_i18n
+        assets, notes_file = self._workspace(notes="1. 修复行情展示。")
+        path = assets / self.tool.MANIFEST_PATH
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["notes"] = "1. Fix quote display."
+        data["notes_by_locale"] = {key: "1. locale text" for key in sf_i18n.NOTES_LOCALES}
+        data["notes_by_locale"]["en-US"] = data["notes"]
+        data["notes_by_locale"]["zh-Hans"] = "1. 修复行情展示。"
+        data["i18n_release"] = True
+        self._write_signed(path, data)
+        record_path = pathlib.Path(os.environ["SF_QUALITY_RECORD"])
+        quality = self.tool.quality_module()
+        record = quality.load(record_path)
+        quality.atomic_json(record_path.with_suffix(".manifest.json"), quality.manifest(self.tool.SOURCE_ROOT, record, record_path.parent))
+        text = self._publish(assets, notes_file)
+        self.assertIn("published_archive", text)
+
+    def test_locale_manifest_rejects_wrong_zh_notes_before_any_request(self):
+        import sf_i18n
+        assets, notes_file = self._workspace(notes="1. 修复行情展示。")
+        path = assets / self.tool.MANIFEST_PATH
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["notes"] = "1. Fix quote display."
+        data["notes_by_locale"] = {key: "1. locale text" for key in sf_i18n.NOTES_LOCALES}
+        data["notes_by_locale"]["en-US"] = data["notes"]
+        data["notes_by_locale"]["zh-Hans"] = "1. 不是这段中文。"
+        data["i18n_release"] = True
+        self._write_signed(path, data)
+        with self.assertRaisesRegex(SystemExit, "zh-Hans"):
+            self._publish(assets, notes_file)
+        self.assertEqual(self.state.log, [])
+
+    def test_locale_manifest_rejects_invalid_locale_notes_before_any_request(self):
+        import sf_i18n
+        assets, notes_file = self._workspace(notes="1. 修复行情展示。")
+        path = assets / self.tool.MANIFEST_PATH
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["notes"] = "1. Fix quote display."
+        data["notes_by_locale"] = {key: "1. locale text" for key in sf_i18n.NOTES_LOCALES}
+        data["notes_by_locale"]["en-US"] = data["notes"]
+        data["notes_by_locale"]["zh-Hans"] = "1. 修复行情展示。"
+        data["notes_by_locale"]["ja"] = "not numbered"
+        data["i18n_release"] = True
+        self._write_signed(path, data)
+        with self.assertRaisesRegex(SystemExit, "多语言更新说明无效"):
+            self._publish(assets, notes_file)
+        self.assertEqual(self.state.log, [])
+
     def test_manifest_without_notes_stops_before_any_request(self):
         """清单没有 notes 字段（旧形状/被裁过）→ 无从对拍，宁可不发。"""
         assets, notes = self._workspace(manifest_notes="")
