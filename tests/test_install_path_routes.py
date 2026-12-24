@@ -234,8 +234,33 @@ class TestRoutesInProcess(RouteCase):
                          "R2d 应当过：校验排在破坏之前")
 
     def test_R2e_清不掉的标签不许报成功(self):
-        self.assertRoute(VIP.check_untaggable_scope_route(self.work, fixture="light"),
-                         "R2e 应当过：清不掉的标签会如实失败并把旧版放回原位")
+        try:
+            self.assertRoute(VIP.check_untaggable_scope_route(self.work, fixture="light"),
+                             "R2e 应当过：清不掉的标签会如实失败并把旧版放回原位")
+        except VIP.NoFixture as exc:
+            if "ditto" in str(exc):
+                self.skipTest(str(exc))
+            raise
+
+    def test_r2e_ditto_cannot_copy_uchg_is_a_missing_fixture(self):
+        with mock.patch.object(VIP, "build_user_dmg", return_value=(self.work / "x.dmg", None)), \
+                mock.patch.object(VIP, "user_lang", return_value="zh_CN.UTF-8"), \
+                mock.patch.object(VIP, "locale_guard", return_value=(True, "")), \
+                mock.patch.object(VIP, "mount"), \
+                mock.patch.object(VIP, "unmount"), \
+                mock.patch.object(VIP, "volume_script", return_value=(self.work / "s", self.work / "apps")), \
+                mock.patch.object(VIP, "run_from_volume",
+                                  return_value=(1, "ditto: Info.plist: Operation not permitted", None)):
+            with self.assertRaises(VIP.NoFixture) as caught:
+                VIP.check_untaggable_scope_route(self.work, fixture="light")
+        self.assertIn("ditto", str(caught.exception))
+
+    def test_r2e_skips_when_this_system_cannot_copy_uchg(self):
+        with mock.patch.object(VIP, "check_untaggable_scope_route",
+                               side_effect=VIP.NoFixture("ditto 复制不了带 uchg 的文件")):
+            with self.assertRaises(unittest.SkipTest):
+                self.test_R2e_清不掉的标签不许报成功()
+
 
     def test_R2c_旧版在跑时停下等(self):
         ok, detail = VIP.check_running_instance_route(self.work, fixture="light")
