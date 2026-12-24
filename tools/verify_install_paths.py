@@ -525,10 +525,7 @@ def build_user_dmg(work: Path, tag: str, stamp_script: bool = False,
             raise NoFixture("挂载可写 DMG 失败: " + msg[-300:])
         mounted = True
         if inner_tag == "immutable":
-            mounted_inner = mnt / CURRENT_APP_NAME / "Contents" / "Info.plist"
-            if not mounted_inner.is_file():
-                raise NoFixture("可写卷里没有 %s，uchg 打不上去" % mounted_inner)
-            make_immutable(mounted_inner)
+            make_immutable(mnt / CURRENT_APP_NAME / "Contents" / "Info.plist")
         target = mnt / launcher.name
         if with_icon:
             AIC.apply_icon(target)
