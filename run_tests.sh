@@ -294,7 +294,7 @@ text = re.sub(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])", "", raw).replace("\r\n",
 lines = text.splitlines()
 counts = {}
 for line in lines:
-    match = re.fullmatch(r"ℹ (tests|pass|fail|cancelled|skipped) ([0-9]+)", line)
+    match = re.fullmatch(r"(?:ℹ|#) (tests|pass|fail|cancelled|skipped) ([0-9]+)", line)
     if match:
         key, value = match.groups()
         if key in counts:
