@@ -343,7 +343,12 @@ def _light_signed_app(work: Path, tag: str) -> tuple[Path, str]:
         try:
             StableSigning.sign(app, policy, state)
         except ValueError as exc:
-            if "no identity found" in str(exc).lower():
+            text = str(exc).lower()
+            # 删掉上一把临时钥匙串后，下一次 codesign 有两种说法：
+            # "no identity found"，或 "could not be found in the keychain"。
+            # 都是身份还没就绪，换目录再签一次；别的签名错误仍原样报红。
+            if ("no identity found" in text
+                    or "could not be found in the keychain" in text):
                 raise NoFixture("公开运行器没有临时签名 identity，轻量夹具未运行") from exc
             raise
         return app, policy["certificate_sha1"]

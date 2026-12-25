@@ -330,7 +330,7 @@ class TestCoverageChainWiring(SFCase):
                                     cwd=root, env=env, capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("NODE_OPTIONS was inherited", result.stdout + result.stderr)
-            self.assertIn("ℹ tests", result.stdout)
+            self.assertRegex(result.stdout, r"(?m)^(?:ℹ|#) tests ")
 
         import shutil
         source = (ROOT / "run_tests.sh").read_text()
