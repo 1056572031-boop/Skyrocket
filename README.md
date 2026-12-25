@@ -29,7 +29,7 @@
 2. 打开磁盘，双击「一键安装」。
 3. 打开 Skyrocket。若被系统拦住，先看[安装说明](docs/INSTALL.md)，并核对 `Skyrocket-1.4.129-SHA256SUMS.txt`。
 
-**未签名、未公证：本项目没有 Apple Developer ID 开发者签名，也没有 Apple 公证。** 校验对不上或来源不明时，不要打开。
+**未签名、未公证：本项目没有 Apple Developer ID 开发者签名，也没有 Apple 公证。** 固定签名只用来核对是不是这一版。校验对不上或来源不明时，不要打开。
 
 ## 隐私说明
 
@@ -93,7 +93,7 @@ Apple silicon only, and only macOS 26 or later.
 2. Open the disk and double-click「一键安装」.
 3. Open Skyrocket. If macOS blocks it, read the [install guide](docs/INSTALL.md) and check `Skyrocket-1.4.129-SHA256SUMS.txt`.
 
-**Not signed with an Apple Developer ID, and not notarized.** If the checksum does not match, or the source is unclear, do not open it.
+**Not signed with an Apple Developer ID, and not notarized.** A fixed signature only checks that this is the right build. If the checksum does not match, or the source is unclear, do not open it.
 
 ## Privacy
 
