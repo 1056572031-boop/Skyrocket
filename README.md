@@ -2,7 +2,16 @@
 
 # Skyrocket
 
-Mac 桌面上的股票行情小窗口。查看价格、涨跌幅和分时图，为股票设置目标价，到价时接收系统通知。它不连接券商账户，也不能下单。
+![Skyrocket 悬浮窗口](readme-window.png)
+
+**炒股盯盘，从此得心应手**
+
+1. 始终悬浮置顶，手机和股票软件无需来回切换，上涨全程可见；
+2. 怕被同事看见？开启“自动隐藏窗口”，有人靠近自动隐藏，人走又自动展开；（快至 0.016 秒）
+3. 目标价设好，到价就提醒你；
+4. A股、港股、美股、基金、ETF、可转债全支持！
+
+**Skyrocket，不再错过每一毫秒行情**
 
 当前版本：**v1.4.129 Beta**。更新日期：2026-12-24。
 
@@ -86,7 +95,16 @@ QT_QPA_PLATFORM=offscreen ./run_tests.sh
 
 # Skyrocket
 
-A small stock-quote window on the Mac desktop. It shows the price, the change, and an intraday chart, and it sends a system notification when a price you set is reached. It does not connect to a broker account, and it cannot place orders.
+![Skyrocket window](readme-window.png)
+
+**Stay on top of every quote.**
+
+1. The window stays on top, so you do not switch between your phone and a trading app. The rise stays visible the whole time.
+2. Worried someone nearby will see it? Turn on Auto-hide. It hides when a person comes close and opens again when they leave (as fast as 0.016 seconds).
+3. Set a target price, and you are reminded when it is reached.
+4. A-shares, Hong Kong stocks, US stocks, funds, ETFs, and convertible bonds are all supported.
+
+**Skyrocket. Don't miss a millisecond of the quote.**
 
 Current version: **v1.4.129 Beta**. Updated: 2026-12-24.
 
