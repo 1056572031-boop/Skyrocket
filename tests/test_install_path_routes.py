@@ -261,7 +261,6 @@ class TestRoutesInProcess(RouteCase):
             with self.assertRaises(unittest.SkipTest):
                 self.test_R2e_清不掉的标签不许报成功()
 
-
     def test_R2c_旧版在跑时停下等(self):
         ok, detail = VIP.check_running_instance_route(self.work, fixture="light")
         if not ok and ("不能 ad-hoc 签名" in detail or "LaunchServices" in detail
@@ -530,8 +529,11 @@ class TestRoutesHaveTeeth(RouteCase):
         blind = body.replace('/usr/bin/xattr -rl "$STAGE"', '/usr/bin/xattr -l "$STAGE"')
         if blind == body:
             self.fail("种错没落地：脚本里找不到那条递归核验（判据本身已经变了）")
-        ok, detail = VIP.check_untaggable_scope_route(self.work, script_text=blind,
-                                                      fixture="light")
+        try:
+            ok, detail = VIP.check_untaggable_scope_route(self.work, script_text=blind,
+                                                          fixture="light")
+        except VIP.NoFixture as exc:
+            self.skipTest(str(exc))
         self.assertFalse(ok, "把核验改成只看包根之后 R2e 还是绿的 —— 这道判据是哑门：%s" % detail)
 
     def test_C_locale_rejection_happens_before_fixture_signing(self):

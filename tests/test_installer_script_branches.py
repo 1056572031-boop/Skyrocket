@@ -504,6 +504,10 @@ class InstallerBranchCase(SFCase):
         body = self.out(proc)
         self.assertNotEqual(proc.returncode, 0,
                             "清不掉的标签被报成了成功：\n" + body[-300:])
+        if "ditto:" in body and "Operation not permitted" in body:
+            self.assertEqual(VIP.installed_version(self.target / VIP.CURRENT_APP_NAME), OLD_GEN,
+                             "复制带锁文件失败时，也不能动已经装好的旧版")
+            return
         self.assertIn("标签", body)
         self.assertNotIn("unbound variable", body)
         self.assertEqual(VIP.installed_version(self.target / VIP.CURRENT_APP_NAME), OLD_GEN,

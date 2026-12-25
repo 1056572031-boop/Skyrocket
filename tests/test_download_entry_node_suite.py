@@ -38,8 +38,10 @@ class DownloadEntryNodeSuite(SFCase):
                                 text=True, errors="replace", timeout=120)
         tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-25:])
         self.assertEqual(result.returncode, 0, "下载入口的 node 测试没有全绿：\n" + tail)
-        self.assertRegex(result.stdout, r"(?m)^ℹ fail 0$", "输出里没有‘fail 0’，不能当作通过")
-        self.assertNotRegex(result.stdout, r"(?m)^ℹ tests 0$", "一条用例都没跑，不能当作通过")
+        self.assertRegex(result.stdout, r"(?m)^(?:ℹ|#) fail 0$",
+                         "输出里没有‘fail 0’，不能当作通过")
+        self.assertNotRegex(result.stdout, r"(?m)^(?:ℹ|#) tests 0$",
+                            "一条用例都没跑，不能当作通过")
 
 
 if __name__ == "__main__":

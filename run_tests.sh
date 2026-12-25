@@ -294,6 +294,7 @@ text = re.sub(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])", "", raw).replace("\r\n",
 lines = text.splitlines()
 counts = {}
 for line in lines:
+    # 本机 Node 用 ℹ 汇总；GitHub 上的 Node 打成 "# tests 159"。两种都认。
     match = re.fullmatch(r"(?:ℹ|#) (tests|pass|fail|cancelled|skipped) ([0-9]+)", line)
     if match:
         key, value = match.groups()

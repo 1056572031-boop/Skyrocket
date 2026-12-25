@@ -699,24 +699,21 @@ class NativeAlert:
 
     @staticmethod
     def _center_text(view, paragraph=False):
-        """文案居中对齐：控件与 cell 两处都设，只设一处时某些系统版本不生效。
+        """文案框在弹窗里居中；框里每一行的对齐另写在段落样式上。
 
-        paragraph=True 再补文字自带的段落样式（反馈结果弹窗用）。只设前两处不够：
-        NSAlert 的文案是带属性的字符串，里面的段落样式写着"自然对齐"（左对齐），画字时
-        它压过控件与 cell 的设置。本机真弹框读回：多行文案每一行都贴左，两侧留白差
-        17~366 像素；补上段落样式后差缩到 0~4 像素。
-        默认不补：更新说明的编号列表一直是贴左画的，用户要求保持（2026-10-23），
-        所以这一步必须是明确要求才做的事，不是共用路径上的默认行为。
+        控件与 cell 两处都设居中，只设一处时某些系统版本不生效。居中探针读的是
+        这个属性，它表示文案框的位置，不是每一行字的位置。
+        每一行必须写明段落样式，不能留着系统的「自然对齐」：macOS 15 上自然对齐
+        会跟着控件的居中走，更新说明就被画到正中。反馈结果弹窗要求每一行也居中
+        （paragraph=True）；其余弹窗，包括更新说明，段落样式写贴左。
         """
-        alignment = (AppKit.NSTextAlignmentCenter if paragraph
-                     else AppKit.NSTextAlignmentLeft)
-        view.setAlignment_(alignment)
+        view.setAlignment_(AppKit.NSTextAlignmentCenter)
         cell = view.cell()
         if cell is not None:
-            cell.setAlignment_(alignment)
-        # macOS 15 上控件对齐会压过「自然对齐」的段落样式，更新说明会被画成居中。
-        # 明确写进段落样式：反馈框居中，更新说明贴左。
-        NativeAlert._set_paragraph_alignment(view, alignment)
+            cell.setAlignment_(AppKit.NSTextAlignmentCenter)
+        line = (AppKit.NSTextAlignmentCenter if paragraph
+                else AppKit.NSTextAlignmentLeft)
+        NativeAlert._set_paragraph_alignment(view, line)
 
     @staticmethod
     def _center_paragraph(view):

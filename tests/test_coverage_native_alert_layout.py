@@ -97,6 +97,7 @@ class Button(View):
 # 两侧留白差 17~366 像素）。下面几个替身只模拟产品代码用到的那几个入口，并记录写入。
 NATURAL_ALIGNMENT = 4          # 系统默认写在文案里的"自然对齐"
 CENTER_ALIGNMENT = 1           # 与真实 NSTextAlignmentCenter 同值
+LEFT_ALIGNMENT = 0             # 与真实 NSTextAlignmentLeft 同值
 WRAP_BY_WORD = 0
 TRUNCATE_TAIL = 4
 
@@ -250,6 +251,7 @@ FAKE_APPKIT = types.SimpleNamespace(
     NSImageView=ImageView,
     NSTextField=TextField,
     NSTextAlignmentCenter=CENTER_ALIGNMENT,
+    NSTextAlignmentLeft=LEFT_ALIGNMENT,
     NSParagraphStyleAttributeName="NSParagraphStyle",
     NSMutableAttributedString=AttrStringFactory,
     NSMutableParagraphStyle=ParaStyleFactory,
@@ -305,14 +307,16 @@ class NativeLayoutGeometry(SFCase):
         self.faults.assert_not_called()
 
     def test_paragraph_style_is_left_alone_by_default(self):
-        """默认不碰段落样式：更新说明的编号列表要贴左读（用户 2026-10-23 要求）。
-        文案框仍然居中、控件与 cell 仍设居中，只是不改框内每行的对齐。"""
+        """默认把段落样式写成贴左：更新说明的编号列表要贴左读（用户 2026-10-23）。
+        不能留系统的自然对齐——macOS 15 上它会跟着控件的居中走，字就被画到正中。
+        文案框、控件与 cell 仍设居中，居中的是框，不是框里的每一行。"""
         for wide in (False, True):
             with self.subTest(wide=wide):
                 alert, _window, icon, title, body, _button, _blank = self.layout(wide=wide)
                 center_content(alert)
                 for view in (title, body):
-                    self.assertIsNone(view.attributed_written, "默认不该改段落样式")
+                    self.assertIsNotNone(view.attributed_written, "默认也要把段落样式写成贴左")
+                    self.assertEqual(view.attributed_written.style.alignment(), LEFT_ALIGNMENT)
                     self.assertEqual(view.alignment, CENTER_ALIGNMENT)
                 self.assert_centered(body, CONTENT_WIDTH)
                 self.assert_centered(icon, CONTENT_WIDTH)

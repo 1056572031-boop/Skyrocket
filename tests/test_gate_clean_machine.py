@@ -197,7 +197,10 @@ class CleanMachineStillTellsTheTruth(SFCase):
         with patch.object(VIP, "real_app",
                           side_effect=VIP.NoFixture("测试注入：本机没有真产物")):
             cases = VIP.self_test(work / "st")
-        absent = [(label, note) for label, got, note in cases if got is None]
+        # 这台系统复制不了带 uchg 的文件时，S9b 的现场做不出来。那不是轻夹具没接上，
+        # 也不是还在等真产物；其余「没跑」仍算轻夹具没覆盖。
+        absent = [(label, note) for label, got, note in cases
+                  if got is None and "ditto 复制不了带 uchg 的文件" not in note]
         self.assertEqual(absent, [],
                          "自检档里还有变异依赖真产物（轻夹具没接上）：%s" % absent)
         missed = [(label, note) for label, got, note in cases if got is False]

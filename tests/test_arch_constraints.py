@@ -1180,7 +1180,7 @@ class TestCISupplyChain(SFCase):
 
     def test_public_ci_uses_fixed_runner_and_explicit_timeouts(self):
         workflow = (ROOT / ".github/workflows/python-ci.yml").read_text()
-        self.assertEqual(workflow.count("runs-on: macos-14"), 2)
+        self.assertEqual(workflow.count("runs-on: macos-15"), 2)
         self.assertNotIn("runs-on: macos-latest", workflow)
         self.assertEqual(workflow.count("runs-on: ubuntu-24.04"), 1)
         self.assertNotIn("runs-on: ubuntu-latest", workflow)

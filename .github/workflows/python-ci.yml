@@ -38,7 +38,8 @@ jobs:
           python tools/dependency_audit.py --manifest-only
 
   test-offscreen:
-    # 固定镜像，避免 macos-latest 漂移到不同 runner 池造成排队/取消行为变化。
+    # 固定镜像，避免 macos-latest 漂移。macos-14 的托管配置已不可用
+    # （macos-14-arm64-us-default is not supported），改钉 macos-15。
     needs: dependency-audit
     runs-on: macos-15
     timeout-minutes: 90
@@ -107,7 +108,7 @@ jobs:
             run_tests_offscreen.log
 
   test-cocoa-native:
-    # 固定镜像，与离屏 job 使用同一 macOS runner 基线。
+    # 固定镜像，与离屏 job 使用同一 macOS 15 runner。
     # 清单和锁不一致时不启动：以前这个 job 不跑审计，锁坏了它照样绿。
     needs: dependency-audit
     runs-on: macos-15

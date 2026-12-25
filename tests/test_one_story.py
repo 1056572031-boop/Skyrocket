@@ -19,6 +19,18 @@ from sf_update_phase import (
 from tests._base import SFCase
 
 
+def _headline_was_drawn(headline, texts):
+    """整句画出来，或画出来的是同一句被挤窄后的省略，都算标题说的是这句话。"""
+    for text in texts:
+        if headline in text:
+            return True
+        if "…" in text:
+            stem = text.split("…", 1)[0]
+            if len(stem) >= 8 and headline.startswith(stem):
+                return True
+    return False
+
+
 class _Host:
     def __init__(self, **kw):
         self.quote = kw.get("quote")
@@ -236,7 +248,7 @@ class PaintSharesOneStory(SFCase):
         colors, texts = self._paint(_net_ok=True, _quote_stale=True)
         headline = i18n_text(self._render.win, "error.quote_stale")
         self.assertNotEqual(headline, i18n_text(self._render.win, "error.network"))
-        self.assertTrue(any(headline in text for text in texts), texts)
+        self.assertTrue(_headline_was_drawn(headline, texts), texts)
         self.assertTrue(colors)
         self.assertTrue(all(color == FG_DIM.name().lower() for color in colors), colors)
         self.assertEqual(frame_for(self._render.win).kind, "stale")
