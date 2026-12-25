@@ -97,7 +97,7 @@ QT_QPA_PLATFORM=offscreen ./run_tests.sh
 
 ![Skyrocket window](readme-window.png)
 
-**Stay on top of every quote.**
+**Watching the market, now second nature.**
 
 1. The window stays on top, so you do not switch between your phone and a trading app. The rise stays visible the whole time.
 2. Worried someone nearby will see it? Turn on Auto-hide. It hides when a person comes close and opens again when they leave (as fast as 0.016 seconds).
