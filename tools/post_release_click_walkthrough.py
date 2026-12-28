@@ -9,7 +9,7 @@
 出来的窗口（`native_glass_probe.ProbeWindow`）。而本仓库反复踩过同一个坑：全量回归两年全绿、
 装机版却坏（改名漏改 OTA 助手、菜单首点无反应、降级态徽标画不出来……）。用户手上那份是
 打包字节码，不是源码。这个工具补的就是这一段：**跑的是 /Applications 里那个包**，
-事件走系统 HID 通道（`CGEventPost(kCGHIDEventTap)`），与手按鼠标是同一条路。
+鼠标和键盘都只投递给被测进程（`CGEventPostToPid`），不走 HID，不移动用户的光标。
 
 判据只看可观测事实
 ------------------
@@ -30,7 +30,7 @@
 3. **只动自己拉的进程、自己写的文件。** 全隔离环境（config / 日志 / 单实例 socket / 字典缓存
    一律改道临时目录），前后各拍一次用户真实配置目录的 (size, mtime) 快照 —— 变了就是本工具
    的隔离失效，当场判红。绝不杀装机版、绝不改用户目标价。
-4. **键盘事件一律 `CGEventPostToPid`，绝不走 HID 通道。** 这个程序是常驻浮动窗，
+4. **鼠标和键盘一律 `CGEventPostToPid`，绝不走 HID 通道。** 这个程序是常驻浮动窗，
    `frontmostApplication` 从来不是它（实测 `activate()`、`activateWithOptions_`、合成点击、
    `AXFrontmost` 四种办法都做不到，为它白等过 90 秒）；把键发到 HID 等于把 1688 与六位代码
    敲进用户此刻正在用的那个文档。2026-10-24 实测定向投递会正常落进它自己的输入框
@@ -505,8 +505,9 @@ def judge_user_data_untouched(before: dict, after: dict) -> dict:
     return {"ok": not changed, "changed": changed}
 
 
-# 走查会接管真实鼠标和键盘；没有人工确认后，只有“用户最近没有输入”才能避免误触。
+# 鼠标和键盘只发给被测进程，用户正在操作也不用躲开。常量留下是为了旧调用还能传入。
 USER_INPUT_IDLE_MIN_SEC = 2.0
+_TARGET_PID: int | None = None
 
 
 def input_idle_seconds() -> float | None:  # pragma: no cover - 真查系统输入状态
@@ -537,8 +538,8 @@ def preflight_reasons(app: pathlib.Path, screen: dict, trusted: Any,
         reasons.append("display_asleep_or_unknown:%s" % screen.get("display_asleep"))
     if trusted is not True:
         reasons.append("accessibility_not_granted:%s" % trusted)
-    if idle_seconds is None or idle_seconds < USER_INPUT_IDLE_MIN_SEC:
-        reasons.append("user_input_active_or_unknown:%s" % idle_seconds)
+    # 用户正在打字或点别的程序不再挡走查：事件不进系统鼠标键盘通道。
+    del idle_seconds
     if not actions:
         reasons.append("no_action_selected")
     return reasons
@@ -615,7 +616,13 @@ def wait_stable(read_value, timeout: float, tick: float = SETTLE_TICK_SEC,
 
 
 def capture_region(rect: dict, out: pathlib.Path) -> Any:
-    """把菜单窗口整块截下来。CGWindowList 的 bounds 含窗口阴影，所以不能直接按 top 点。"""
+    """把菜单窗口整块截下来。只拍这个窗口，不把盖在上面的用户窗口拍进去。"""
+    number = int(rect.get("WindowNumber") or 0)
+    if number:
+        from popup_material_probe import capture_window_stack
+        captured = capture_window_stack([number], int(rect["X"]), int(rect["Y"]),
+                                         int(rect["Width"]), int(rect["Height"]), out)
+        return out if captured.returncode == 0 else None
     try:
         subprocess.run(["screencapture", "-x",
                         "-R%d,%d,%d,%d" % (int(rect["X"]), int(rect["Y"]),
@@ -697,12 +704,20 @@ def first_text_band_center(image_path: Any, rect: dict,
 
 def capture_pixel(point: dict, out: pathlib.Path) -> Any:  # pragma: no cover - 真调 screencapture
     """在指定屏幕点取一个像素：screencapture 截 3x3，再用 QImage 读中心。"""
-    try:
-        subprocess.run(["screencapture", "-x",
-                        "-R%d,%d,3,3" % (int(point["x"]) - 1, int(point["y"]) - 1), str(out)],
-                       check=True, capture_output=True, timeout=10)
-    except Exception:
-        return None
+    number = int(point.get("window") or 0)
+    if number:
+        from popup_material_probe import capture_window_stack
+        captured = capture_window_stack([number], int(point["x"]) - 1, int(point["y"]) - 1,
+                                         3, 3, out)
+        if captured.returncode != 0:
+            return None
+    else:
+        try:
+            subprocess.run(["screencapture", "-x",
+                            "-R%d,%d,3,3" % (int(point["x"]) - 1, int(point["y"]) - 1), str(out)],
+                           check=True, capture_output=True, timeout=10)
+        except Exception:
+            return None
     try:
         from PyQt6.QtGui import QImage
         image = QImage(str(out))
@@ -714,15 +729,23 @@ def capture_pixel(point: dict, out: pathlib.Path) -> Any:  # pragma: no cover - 
         return None
 
 
-def _post_mouse(kind: int, x: float, y: float, button) -> None:  # pragma: no cover - 真发 HID
+def bind_input_pid(pid: int) -> None:
+    """之后的鼠标事件只发给这个进程。没有目标时拒绝发送，避免落到用户正在用的程序上。"""
+    global _TARGET_PID
+    _TARGET_PID = int(pid)
+
+
+def _post_mouse(kind: int, x: float, y: float, button) -> None:  # pragma: no cover - 真发事件
     import Quartz
+    if not _TARGET_PID:
+        raise RuntimeError("mouse event has no target pid; refusing the HID tap")
     event = Quartz.CGEventCreateMouseEvent(None, kind, (float(x), float(y)), button)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+    Quartz.CGEventPostToPid(int(_TARGET_PID), event)
 
 
 def hid_click(x: float, y: float, right: bool = False, settle_sec: float = CLICK_SETTLE_SEC,
-              hold_sec: float = CLICK_DOWN_UP_SEC) -> None:  # pragma: no cover - 真发 HID
-    """真实鼠标点击（走 HID 通道，与手按一下同一条路）。
+              hold_sec: float = CLICK_DOWN_UP_SEC) -> None:  # pragma: no cover - 真发事件
+    """把点击只发给被测进程，不移动用户的光标。
 
     settle_sec 是"指针到位到按下"之间的停顿，hold_sec 是按下到松开。菜单那一行必须用
     慢档（0.25/0.2，实测）：QMenu 弹出后要先拿到系统鼠标抓取，快档那一下会被当成
@@ -824,6 +847,7 @@ def launch_frozen(app: pathlib.Path, home: pathlib.Path, seed: dict) -> subproce
     env.update({
         "HOME": str(home),
         "QT_QPA_PLATFORM": "cocoa",
+        "SF_YIELD_INPUT": "1",
         NETWORK_GUARD_ENV: "1",
         "http_proxy": NETWORK_BLOCK_PROXY,
         "https_proxy": NETWORK_BLOCK_PROXY,
@@ -1103,7 +1127,8 @@ def action_menu(ctx: Ctx) -> dict:
         return {"status": "fail",
                 "evidence": {"reason": "menu_window_not_on_screen", "click": point}}
     colour = judge_pixel_is_menu(capture_pixel(
-        {"x": menu["X"] + menu["Width"] // 2, "y": menu["Y"] + menu["Height"] // 2}, ctx.shot))
+        {"x": menu["X"] + menu["Width"] // 2, "y": menu["Y"] + menu["Height"] // 2,
+         "window": menu.get("WindowNumber") or 0}, ctx.shot))
     strip = capture_region(menu, ctx.shot.with_name("menu.png"))
     center_pt = first_text_band_center(strip, menu)
     if center_pt is None:
@@ -1449,7 +1474,8 @@ def _begin_menu(ctx: Ctx) -> tuple[dict | None, dict | None]:
     # 收起次数必须在菜单还开着时记。否则刚才那下 3 毫秒的收起会被当成这一次的结果。
     before = judge_menu_log(ctx.log())
     colour = judge_pixel_is_menu(capture_pixel(
-        {"x": menu["X"] + menu["Width"] // 2, "y": menu["Y"] + menu["Height"] // 2}, ctx.shot))
+        {"x": menu["X"] + menu["Width"] // 2, "y": menu["Y"] + menu["Height"] // 2,
+         "window": menu.get("WindowNumber") or 0}, ctx.shot))
     strip = capture_region(menu, ctx.shot.with_name("menu-rows.png"))
     bands = text_band_centers(strip, menu)
     return {"menu": menu, "colour": colour, "bands": bands, "strip": strip, "known": known,
@@ -1726,23 +1752,9 @@ def newest_zip(folder: pathlib.Path) -> pathlib.Path | None:
     return max(zips, key=lambda p: p.stat().st_mtime_ns)
 
 
-def close_finder_reveal(path: pathlib.Path) -> dict:  # pragma: no cover - 只关自己唤起的访达窗口
-    """导出诊断包时产品会 `open -R`。只尝试关掉指向这个文件的访达窗口，不退出访达。"""
-    script = (
-        'tell application "Finder"\n'
-        '  set targetName to "%s"\n'
-        '  repeat with w in windows\n'
-        '    try\n'
-        '      if name of w contains targetName then close w\n'
-        '    end try\n'
-        '  end repeat\n'
-        'end tell\n' % path.name.replace('"', "")
-    )
-    try:
-        subprocess.run(["osascript", "-e", script], check=False, capture_output=True, timeout=8)
-        return {"ok": True}
-    except Exception as exc:
-        return {"ok": False, "error": repr(exc)}
+def close_finder_reveal(path: pathlib.Path) -> dict:  # pragma: no cover - 核验不再打开访达
+    """核验进程不再把文件显示到访达，所以这里也不去关用户的访达窗口。"""
+    return {"ok": True, "skipped": True, "path": path.name}
 
 
 def action_menu_diagnostics(ctx: Ctx) -> dict:
@@ -2147,15 +2159,20 @@ def action_target_delete(ctx: Ctx) -> dict:
             "evidence": {"delete": delete, "alerts": cleared}}
 
 
-def restore_from_dock(name: str = DOCK_NAME) -> dict:  # pragma: no cover - 真点程序坞
-    """点程序坞里的本程序图标，把缩小后的窗口叫回来。点的是 Dock，不是别的程序。"""
+def restore_from_dock(name: str = DOCK_NAME) -> dict:  # pragma: no cover - 只取消本进程最小化
+    """把被测进程自己的窗口从最小化恢复，不把程序坞设成当前应用，也不移动鼠标。"""
+    del name
+    if not _TARGET_PID:
+        return {"ok": False, "reason": "no_target_pid"}
     script = (
         'tell application "System Events"\n'
-        '  tell process "Dock"\n'
-        '    set frontmost to true\n'
-        '    click UI element "%s" of list 1\n'
-        '  end tell\n'
-        'end tell\n' % name.replace('"', "")
+        '  set targetProcess to first process whose unix id is %d\n'
+        '  repeat with w in windows of targetProcess\n'
+        '    try\n'
+        '      set value of attribute "AXMinimized" of w to false\n'
+        '    end try\n'
+        '  end repeat\n'
+        'end tell\n' % int(_TARGET_PID)
     )
     try:
         done = subprocess.run(["osascript", "-e", script], check=False,
@@ -2201,6 +2218,7 @@ def _relaunch(ctx: Ctx, app: pathlib.Path) -> dict:
     """退出类动作把进程关掉之后，再起一个同样隔离的进程，后面的点击才有窗可点。"""
     home = pathlib.Path(tempfile.mkdtemp(prefix=HOME_PREFIX))
     proc = launch_frozen(app, home, seed_config())
+    bind_input_pid(proc.pid)
     startup = wait_startup(home, proc)
     if not startup["ok"] or proc.poll() is not None:
         return {"ok": False, "reason": "relaunch_failed", "startup": startup}
@@ -2258,30 +2276,17 @@ def action_cmd_q(ctx: Ctx) -> dict:
     return _quit_and_relaunch(ctx, lambda: hid_key(KVK["q"], ctx.pid, command=True))
 
 
-def dock_quit(name: str = DOCK_NAME) -> dict:  # pragma: no cover - 真点程序坞菜单
-    """点程序坞图标的菜单里「退出」。只对名字对得上的那一项，不退别的程序。"""
-    script = (
-        'tell application "System Events"\n'
-        '  tell process "Dock"\n'
-        '    set targetItem to UI element "%s" of list 1\n'
-        '    perform action "AXShowMenu" of targetItem\n'
-        '    delay 0.4\n'
-        '    repeat with itemName in {"退出", "Quit"}\n'
-        '      if exists menu item itemName of menu 1 of targetItem then\n'
-        '        click menu item itemName of menu 1 of targetItem\n'
-        '        return "clicked"\n'
-        '      end if\n'
-        '    end repeat\n'
-        '    key code 53\n'
-        '    return "missing"\n'
-        '  end tell\n'
-        'end tell\n' % name.replace('"', "")
-    )
+def dock_quit(name: str = DOCK_NAME) -> dict:  # pragma: no cover - 只退出被测进程
+    """让被测进程自己退出。不开程序坞菜单，也不向程序坞送按键。"""
+    del name
+    if not _TARGET_PID:
+        return {"ok": False, "reason": "no_target_pid"}
     try:
-        done = subprocess.run(["osascript", "-e", script], check=False,
-                              capture_output=True, timeout=8, text=True)
-        return {"ok": "clicked" in (done.stdout or ""), "stdout": (done.stdout or "")[:200],
-                "stderr": (done.stderr or "")[:200]}
+        from AppKit import NSRunningApplication
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(_TARGET_PID))
+        if app is None:
+            return {"ok": False, "reason": "pid_missing"}
+        return {"ok": bool(app.terminate()), "method": "terminate_pid"}
     except Exception as exc:
         return {"ok": False, "error": repr(exc)}
 
@@ -2521,6 +2526,7 @@ def run_walkthrough(app: pathlib.Path, out_dir: pathlib.Path, names: list[str]) 
     guard = network_guard_state(app)              # 只取一次：样本选择与证据里记的是同一份
     target_price = pick_target_price(guard["present"])
     proc = launch_frozen(app, home, seed_config())
+    bind_input_pid(proc.pid)
     results: list[dict] = []
     startup: dict = {}
     ctx: Ctx | None = None
@@ -2740,8 +2746,8 @@ def self_test() -> int:
     check("授权读不出来（None）必须拦住", bool(preflight_reasons(here, ok_screen, None, ["menu"], idle_seconds=idle)))
     check("正式版正在运行必须拦住", bool(preflight_reasons(here, ok_screen, True, ["menu"],
                                                         installed_running=True, idle_seconds=idle)))
-    check("用户正在操作必须拦住", bool(preflight_reasons(here, ok_screen, True, ["menu"], idle_seconds=0.0)))
-    check("无法读取输入状态必须拦住", bool(preflight_reasons(here, ok_screen, True, ["menu"], idle_seconds=None)))
+    check("用户正在操作也不拦住", preflight_reasons(here, ok_screen, True, ["menu"], idle_seconds=0.0) == [])
+    check("读不出输入状态也不拦住", preflight_reasons(here, ok_screen, True, ["menu"], idle_seconds=None) == [])
     check("一条动作都没选必须拦住", bool(preflight_reasons(here, ok_screen, True, [], idle_seconds=idle)))
     check("前提齐备时不该编出阻塞项（无人工点头且输入已空闲）",
           preflight_reasons(here, ok_screen, True, ["menu"], idle_seconds=idle) == [])
@@ -2915,7 +2921,7 @@ def main(argv=None) -> int:
     out_dir = (pathlib.Path(args.out) if args.out
                else ROOT / "build" / ("click-%s-%s" % (bundle_version(app) or "unknown", stamp)))
     out_dir.mkdir(parents=True, exist_ok=True)
-    print("证据目录: %s（接下来约 %d 秒会接管鼠标）"
+    print("证据目录: %s（约 %d 秒，不移动鼠标和键盘焦点）"
           % (out_dir, max(20, 25 * len(names))))
     evidence = run_walkthrough(app, out_dir, names)
     summary = evidence["summary"]

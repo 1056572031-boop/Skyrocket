@@ -52,6 +52,14 @@ class FeedbackMaterialTests(_FeedbackCase):
             self.dialog.repaint()
             self.assertTrue(any(call.args[0] is self.dialog for call in paint.call_args_list))
 
+    def test_show_installs_glass_before_the_event_loop_turns(self):
+        shots = []
+        with patch.object(self.dialog, "_inject_glass") as inject, \
+                patch("sf_feedback_ui.QTimer.singleShot", side_effect=lambda *args, bag=shots: bag.append(args)):
+            self.dialog.show()
+        inject.assert_called_once()
+        self.assertEqual(shots, [], "反馈窗不能把毛玻璃排到下一轮")
+
     def test_hide_reopen_detaches_and_reinjects_without_losing_draft(self):
         self.dialog.description.setPlainText("synthetic retained draft")
         with patch.object(self.dialog, "_inject_glass") as inject:

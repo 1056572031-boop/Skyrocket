@@ -90,6 +90,15 @@
       "allocated_at": "2026-12-24T15:30:55Z",
       "notes": "",
       "skip_reason": null
+    },
+    {
+      "sequence": 11,
+      "version": "1.50.0",
+      "stage": "stable",
+      "status": "allocated",
+      "allocated_at": "2026-12-28T02:06:10Z",
+      "notes": "",
+      "skip_reason": null
     }
   ]
 }

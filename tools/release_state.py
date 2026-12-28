@@ -695,10 +695,16 @@ def check_walkthrough(app: dict[str, Any], evidence_path: Path) -> dict[str, Any
         raise ValueError("装机点击走查不是当前候选包")
     if evidence_value.get("version") != _bundle_version(walked_app):
         raise ValueError("装机点击走查版本与安装包不一致")
+    from tools.post_release_click_walkthrough import ACTION_NAMES
+    expected = len(ACTION_NAMES)
     summary = evidence_value.get("summary", {})
+    results = evidence_value.get("results")
+    passed_names = {item.get("name") for item in results
+                    if isinstance(item, dict) and item.get("status") == "pass"} if isinstance(results, list) else set()
     if (not isinstance(summary, dict) or summary.get("ok") is not True
-            or summary.get("ran") != 6 or summary.get("passed") != 6
-            or summary.get("failed") != 0 or summary.get("skipped") != 0):
+            or summary.get("ran") != expected or summary.get("passed") != expected
+            or summary.get("failed") != 0 or summary.get("skipped") != 0
+            or any(name not in passed_names for name in ACTION_NAMES)):
         raise ValueError("装机点击走查未完整通过")
     user_data = evidence_value.get("user_data", {})
     if not isinstance(user_data, dict) or user_data.get("ok") is not True:

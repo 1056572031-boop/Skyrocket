@@ -152,7 +152,8 @@ def pid_window_bounds(pid: int) -> list[dict[str, int]]:  # pragma: no cover - r
         if int(row.get("kCGWindowOwnerPID", -1)) != pid:
             continue
         raw: Any = row.get("kCGWindowBounds") or {}
-        found.append({key: int(raw.get(key, 0)) for key in ("X", "Y", "Width", "Height")})
+        found.append({key: int(raw.get(key, 0)) for key in ("X", "Y", "Width", "Height")}
+                     | {"WindowNumber": int(row.get("kCGWindowNumber", 0))})
     return found
 
 

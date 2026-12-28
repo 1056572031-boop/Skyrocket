@@ -20,15 +20,28 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.4.129
+version 1.50.0
+# ---- v1.50.0：窗口一出现就有毛玻璃；港股休市日仍显示最近一笔行情。正式版，不再标 Beta。 ----
+check sf_glass::release_probe_yields_input
+check sf_system_alert::_set_paragraph_alignment
+checkfile Contents/Resources/docs/README.md::v1.50.0**
+checkfile Contents/Resources/docs/INSTALL.md::v1.50.0
+# 毛玻璃首帧与港股休市日只改了已有函数的做法，没有新的包内名字。
+testref tests/test_highrisk_paths.py::TestGlassFailureDegrades::test_show_installs_glass_before_the_event_loop_turns
+testref tests/test_popup_materials.py::PopupNativeSetup::test_waiting_popup_installs_when_owner_material_appears
+testref tests/test_overseas_quote_display.py::OverseasSessionTests::test_hk_holiday_keeps_last_close_for_lenovo_and_wuxi
+testref tests/test_overseas_quote_display.py::UnitedStatesQuoteTests::test_newer_extended_print_replaces_the_delayed_regular_close
+check sf_quote::_sina_us_extended_time
+
+# version 1.4.129
 # ---- v1.4.129：正常退出；断网时价格和标题一致；检查更新能指出停在哪 ----
 check sf_quote_frame::quote_frame
 check sf_quote_frame::frame_for
 check sf_update_phase::note_abandoned
 check sf_update_phase::phase_of
 check sf_logging::_pin_terminate_signature
-checkfile Contents/Resources/docs/README.md::v1.4.129 Beta**
-checkfile Contents/Resources/docs/INSTALL.md::v1.4.129
+# checkfile Contents/Resources/docs/README.md::v1.4.129 Beta**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.4.129
 testref tests/test_one_story.py::QuoteFrameTests::test_one_refresh_has_one_story
 testref tests/test_one_story.py::StaleCheckNamesTheExit::test_timed_out_check_is_abandoned_before_the_next_try
 testref tests/test_quit_forward.py::QuitForwardCocoaTest::test_system_terminate_marks_the_session_clean

@@ -3,9 +3,39 @@
 from __future__ import annotations
 
 import gc
+import os
 import statistics
 import subprocess
 from typing import Any
+
+
+class _CaptureResult:
+    def __init__(self, returncode: int, stderr: str = ""):
+        self.returncode = returncode
+        self.stderr = stderr
+
+
+def capture_window_stack(window_ids, x, y, width, height, path) -> _CaptureResult:
+    """只合成列出的窗口，不把用户正在看的内容拍进去。坐标与 screencapture -R 相同，左上角为原点。"""
+    try:
+        import Quartz
+        from AppKit import NSBitmapImageRep, NSPNGFileType
+        bounds = Quartz.CGRectMake(float(x), float(y), float(width), float(height))
+        image = Quartz.CGWindowListCreateImageFromArray(
+            bounds, [int(number) for number in window_ids], Quartz.kCGWindowImageDefault)
+        if image is None:
+            return _CaptureResult(1, "window stack capture returned nothing")
+        rep = NSBitmapImageRep.alloc().initWithCGImage_(image)
+        data = rep.representationUsingType_properties_(NSPNGFileType, None)
+        if data is None or not data.writeToFile_atomically_(str(path), True):
+            return _CaptureResult(1, "window stack capture could not be written")
+        return _CaptureResult(0)
+    except Exception as exc:
+        return _CaptureResult(1, repr(exc))
+
+
+def _yield_input() -> bool:
+    return os.environ.get("SF_YIELD_INPUT") == "1"
 
 
 class CaptureScene:
@@ -29,6 +59,20 @@ class CaptureScene:
     def activate(self):
         from sf_glass import TOOL_WINDOW_LEVEL
         self.timer.stop()
+        if _yield_input():
+            import AppKit
+            for window in self.windows:
+                window.setHidesOnDeactivate_(False)
+                window.setIgnoresMouseEvents_(True)
+                window.setLevel_(0)
+            # 从前到后 orderBack，最后一块衬底沉到最底，整组都在用户窗口后面。
+            for window in reversed(self.windows):
+                window.orderBack_(None)
+            previous = self.windows[0]
+            for window in self.windows[1:]:
+                window.orderWindow_relativeTo_(AppKit.NSWindowAbove, int(previous.windowNumber()))
+                previous = window
+            return
         for window, offset in zip(self.windows, self.OFFSETS):
             window.setHidesOnDeactivate_(False)
             window.setLevel_(TOOL_WINDOW_LEVEL + offset)
@@ -45,6 +89,9 @@ class CaptureScene:
         tree, only in the first scene, only when the timer happened to land inside it).
         """
         from sf_glass import TOOL_WINDOW_LEVEL
+        if _yield_input():
+            return [index for index, window in enumerate(self.windows)
+                    if int(window.level()) != 0 or not window.ignoresMouseEvents()]
         return [index for index, (window, offset) in enumerate(zip(self.windows, self.OFFSETS))
                 if int(window.level()) != TOOL_WINDOW_LEVEL + offset]
 
@@ -219,7 +266,12 @@ def verify_popups(main, app, out, check, wait, observe):
             native.setHasShadow_(False)
             native.setLevel_(content_ns_window(main).level() - 1)
             native.setCollectionBehavior_(content_ns_window(main).collectionBehavior())
-            native.orderFront_(None)
+            native.setIgnoresMouseEvents_(True)
+            if _yield_input():
+                native.setLevel_(0)
+                native.orderBack_(None)
+            else:
+                native.orderFront_(None)
             scene = CaptureScene(main, popup, backdrop)
             scene.activate()
             for color_name, rgb in (("light", (245, 245, 245)), ("dark", (42, 42, 42)),
@@ -228,7 +280,12 @@ def verify_popups(main, app, out, check, wait, observe):
                 backdrop.update()
                 path = out / ("popup-" + name + "-" + color_name + ".png")
 
-                def take(path=path):
+                def take(path=path, scene=scene):
+                    if _yield_input():
+                        # 数组按由后到前排列：衬底在底，弹层在上。
+                        return capture_window_stack(
+                            [int(window.windowNumber()) for window in scene.windows],
+                            group.x(), group.y(), group.width(), group.height(), path)
                     return subprocess.run(["/usr/sbin/screencapture", "-x", "-o",
                         f"-R{group.x()},{group.y()},{group.width()},{group.height()}", str(path)],
                         capture_output=True, text=True, check=False)

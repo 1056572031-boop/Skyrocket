@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """模块化拆分 v1.2.13：sf_glass —— 由 stock_float_window.py FloatWindow 方法搬移生成。"""
 
+import os
 import time
 import traceback
 import weakref
@@ -23,6 +24,11 @@ from sf_icons import _objc_deps
 # 保证跨应用进入该 Space。私有 CGS 路径只作为公开行为之后的兼容补充：失败时
 # 保持原有公开行为，连续失败后 60 秒再探，不造成每秒日志或资源泄漏。
 _CGS_REPROBE_INTERVAL = 60.0
+
+
+def release_probe_yields_input() -> bool:
+    """发版核验拉起的窗口让出鼠标、键盘和前台。正式使用不会设置这个变量。"""
+    return os.environ.get("SF_YIELD_INPUT") == "1"
 
 # 主窗/玻璃窗/工具窗统一使用的窗口层级：NSStatusWindowLevel(25)。
 # 唯一来源，避免 _force_top 与稳态体检两处各写一份字面量（体检读、动作写）。
@@ -1231,6 +1237,35 @@ class GlassMixin:
             """Follow the main window's actual backend rather than an unrelated theme."""
             self._surface_owner_ref = weakref.ref(owner)
 
+        def _remember_glass_waiter(self, owner, popup):
+            """主窗材质稍后才好时，记住这块已经打开的弹层，好了就补上。"""
+            note = getattr(owner, "_note_glass_waiter", None)
+            if note is not None:
+                note(popup)
+
+        def _note_glass_waiter(self, popup):
+            waiters = getattr(self, "_glass_waiters", None)
+            if waiters is None:
+                waiters = []
+                self._glass_waiters = waiters
+            if all(existing() is not popup for existing in waiters):
+                waiters.append(weakref.ref(popup))
+
+        def _flush_glass_waiters(self):
+            waiters = getattr(self, "_glass_waiters", None) or []
+            self._glass_waiters = []
+            for ref in waiters:
+                popup = ref()
+                if popup is None:
+                    continue
+                try:
+                    if sip.isdeleted(popup) or not popup.isVisible():
+                        continue
+                except Exception:
+                    continue
+                if getattr(popup, "_popup_surface", None) is None:
+                    popup._inject_glass()
+
         def _inject_glass(self):
             """Attach a material below Qt content inside the popup's existing NSWindow."""
             widget = cast(QWidget, self)
@@ -1246,7 +1281,10 @@ class GlassMixin:
                 if owner is not None:
                     self._bg_mode = owner._bg_mode
                     if not owner._bg_effect:
+                        # 主窗材质还没好就清掉待注入的话，这块弹层会一直停在平底上。
+                        self._glass_pending = True
                         self._glass_fallback_reason = "owner_has_no_native_surface"
+                        self._remember_glass_waiter(owner, widget)
                         return
                     self._prefer_liquid_glass = owner._glass_backend == "liquid"
                 window = content_ns_window(self)
@@ -1498,6 +1536,34 @@ class GlassMixin:
             """返回当前外观下主窗内侧玻璃受光边；每帧跟随系统外观更新。"""
             return glass_surface_rim_for_mode(detect_system_appearance())
 
+        def _yield_state_ok(self, window, gw):
+            """核验窗口已经在普通层级、不吃真实鼠标，就不必再惊动窗口服务器。"""
+            try:
+                if int(window.level()) != 0 or not window.ignoresMouseEvents() or not window.isVisible():
+                    return False
+                if gw is not None and (int(gw.level()) != 0 or not gw.ignoresMouseEvents()
+                                        or not gw.isVisible()):
+                    return False
+            except Exception:
+                return False
+            return True
+
+        def _yield_behind_user(self, window, gw):
+            """把核验窗口留在其他程序后面，真实点击穿过去。"""
+            try:
+                window.setLevel_(0)
+                window.setIgnoresMouseEvents_(True)
+                window.setHidesOnDeactivate_(False)
+                window.orderBack_(None)
+                if gw is not None:
+                    gw.setLevel_(0)
+                    gw.setIgnoresMouseEvents_(True)
+                    gw.setHidesOnDeactivate_(False)
+                    self._sync_glass_frame(use_server_origin=True)
+                    self._order_glass_below_content(window, gw)
+            except Exception as exc:
+                log_swallow("sf_glass._yield_behind_user", exc)
+
         def _force_top(self):
             """复核并维持置顶（可被稳态体检跳过的常规入口）。
 
@@ -1514,6 +1580,10 @@ class GlassMixin:
                 if not window:
                     return
                 gw = getattr(self, "_glass_window", None)
+                if release_probe_yields_input():
+                    if not self._yield_state_ok(window, gw):
+                        self._yield_behind_user(window, gw)
+                    return
                 self._top_checks = getattr(self, "_top_checks", 0) + 1
                 # v1.4.10 功耗：稳态体检先行。
                 # 本方法被 top_timer 每 250ms 调一次，原来**无条件**重做一整套动作

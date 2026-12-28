@@ -1257,10 +1257,10 @@ class TargetPanel(GlassMixin, QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._distance_timer.start()
-        # v1.2.87：首帧后延迟注入毛玻璃（复用 GlassMixin，非 macOS 自动降级）
+        # 第一帧绘制前装上材质。排到下一轮事件循环的话，面板会先闪一块平底。
         if getattr(self, "_glass_pending", False):
             self._glass_pending = False
-            QTimer.singleShot(0, self._inject_glass)
+            self._inject_glass()
         try:
             # 布局此时才有真实宽度，重刷一次让省略号截断按实际宽度计算
             self._refresh_list()

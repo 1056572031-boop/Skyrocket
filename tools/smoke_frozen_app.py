@@ -127,6 +127,9 @@ def run_smoke(app: pathlib.Path, platform: str = "offscreen",
     home = pathlib.Path(tempfile.mkdtemp(prefix="sf_smoke_"))
     env = isolation_env(app, home)
     env["QT_QPA_PLATFORM"] = platform
+    if platform == "cocoa":
+        # 真窗口只用来证明进程能画首帧，不抢用户的鼠标、键盘和前台。
+        env["SF_YIELD_INPUT"] = "1"
     log_path = pathlib.Path(env["SF_LOG_PATH"])
     report = {"app": str(app), "exe": str(exe), "platform": platform,
               "home": str(home), "started": False, "returncode": None}

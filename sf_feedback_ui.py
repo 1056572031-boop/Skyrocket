@@ -334,7 +334,7 @@ class _TitleDragDialog(GlassMixin, QDialog):
         super().showEvent(event)
         if self._glass_pending:
             self._glass_pending = False
-            QTimer.singleShot(0, self._inject_glass)
+            self._inject_glass()
 
     def hideEvent(self, event):
         self._drag_origin = None

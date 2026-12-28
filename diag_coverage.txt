@@ -29,6 +29,10 @@
 
 # 本轮 FinderInfo 修复位于候选 DMG 的构建与验证工具；客户端运行时没有新增独立运行态。
 # 其余本轮产品模块改动分别按现有诊断通路申报，避免把已发布 v1.4.121 的登记拿来覆盖新候选。
+version 1.50.0
+skip sf_editor 搜索编辑窗本轮只把毛玻璃提前到画出第一帧之前，不新增运行态；装不上材质时仍由 debug.log 的玻璃失败记录带出。
+skip sf_system_alert 更新弹窗本轮只改文案每一行的对齐，不新增运行态；弹窗结果和失败仍由 runtime.json 的 update 分组和 debug.log 输出。
+
 version 1.4.129
 # 菜单和程序坞退出由 sf_logging 记成正常结束，仍走既有 debug.log 与启动记录。
 # 检查更新停在哪一步仍由 runtime.json 的 update 分组输出。

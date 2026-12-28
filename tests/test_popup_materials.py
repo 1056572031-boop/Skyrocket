@@ -1,5 +1,6 @@
 """Cross-window material parity and same-window native view ownership."""
 
+import os
 import shutil
 import sys
 import tempfile
@@ -24,6 +25,8 @@ from tools.popup_material_probe import CaptureScene, capture_stable, sample_surf
 _paint_main = RenderMixin._paint_background  # discipline-ok(R5): Compare actual background pixels without the paintEvent exception guard.
 _init = GlassMixin._init_glass_state  # discipline-ok(R5): The test host must have the same render state as production popups.
 _inject = GlassMixin._inject_glass  # discipline-ok(R5): Exercise delayed native creation without relying on timer ordering.
+_flush = GlassMixin._flush_glass_waiters  # discipline-ok(R5): 被测的就是主窗材质就绪后给已打开弹层补上材质。
+_note = GlassMixin._note_glass_waiter  # discipline-ok(R5): 建立等待主窗材质的弹层名单。
 _close = GlassMixin._close_glass  # discipline-ok(R5): Test idempotent native teardown directly.
 
 
@@ -74,6 +77,26 @@ class SharedMaterialPixels(SFCase):
                                 expected = render(main, lambda w, p: _paint_main(w, p, w.width()), scale)
                             self.assertEqual(actual, expected, "Popup material drifted from the main card")
                             self.assertEqual(actual.pixelColor(0, 0).alpha(), 0)
+
+    def test_real_popups_install_material_before_the_event_loop_turns(self):
+        import sf_editor
+        import target_panel as panel_mod
+        with mock.patch("target_panel.load_alerts", return_value=[]):
+            pairs = [(self.track_widget(EditorWindow("sh600183", lambda code: None, QPoint(), 200)), sf_editor),
+                     (self.track_widget(TargetPanel("sh600183", "test", lambda alerts: True, lambda: True)), panel_mod)]
+        for popup, module in pairs:
+            shots = []
+            timer = getattr(module, "QTimer", None)
+            if timer is None:
+                with mock.patch.object(popup, "_inject_glass") as inject:
+                    popup.show()
+            else:
+                with mock.patch.object(popup, "_inject_glass") as inject, \
+                        mock.patch.object(timer, "singleShot", side_effect=lambda *args, bag=shots: bag.append(args)):
+                    popup.show()
+            self.assertEqual(inject.call_count, 1, type(popup).__name__)
+            self.assertFalse(any(len(args) >= 2 and args[1] is inject for args in shots),
+                             type(popup).__name__ + " 不能把毛玻璃排到下一轮")
 
     def test_native_dimming_has_no_gray_or_blue_tint(self):
         host = self.track_widget(SurfaceHost())
@@ -226,11 +249,26 @@ class _NativeWindow(_LevelWindow):
     def setCollectionBehavior_(self, value):
         pass
 
+    def setIgnoresMouseEvents_(self, value):
+        self.ignores_mouse = value
+
     def collectionBehavior(self):
         return 0
 
     def orderFront_(self, sender):
         pass
+
+    def orderBack_(self, sender):
+        pass
+
+    def orderWindow_relativeTo_(self, order, number):
+        pass
+
+    def windowNumber(self):
+        return 1
+
+    def ignoresMouseEvents(self):
+        return True
 
 
 class _FakeTimer:
@@ -334,6 +372,14 @@ class VerifyPopupsStack(SFCase):
 
     def stable_checks(self, checks):
         return {name: value for name, value in checks.items() if name.endswith("_stack_stable")}
+
+    def test_yield_capture_stacks_windows_behind_the_user(self):
+        stacked = mock.Mock(return_value=probe._CaptureResult(0))  # discipline-ok(R5): 截图结果类型没有公开构造入口
+        with mock.patch.dict(os.environ, {"SF_YIELD_INPUT": "1"}), \
+                mock.patch.object(probe, "capture_window_stack", stacked):
+            checks, _shots = self.run_probe()
+        self.assertTrue(checks["editor_material_below_qt"][0])
+        self.assertTrue(stacked.called)
 
     def test_a_steady_stack_is_reported_stable_for_every_popup_and_colour(self):
         checks, shots = self.run_probe()
@@ -477,6 +523,59 @@ class PopupNativeSetup(SFCase):
         create.assert_not_called()
         self.assertEqual(vars(host)["_bg_mode"], "solid")
         self.assertFalse(vars(host)["_bg_effect"])
+        self.assertTrue(vars(host)["_glass_pending"], "主窗材质还没好，弹层不能放弃补装")
+        self.assertIn(host, [ref() for ref in vars(owner)["_glass_waiters"]])
+
+    def test_waiting_popup_installs_when_owner_material_appears(self):
+        host, owner = self.make_host(), self.make_host()
+        vars(owner).update(_bg_effect=False, _bg_mode="translucent", _glass_backend="legacy")
+        host.set_surface_owner(owner)
+        window, view = mock.Mock(), mock.Mock()
+        window.appearance.return_value = "original"
+        api = types.SimpleNamespace(NSViewWidthSizable=2, NSViewHeightSizable=16, NSWindowBelow=-1,
+                                    NSAppearanceNameDarkAqua="dark",
+                                    NSAppearance=types.SimpleNamespace(appearanceNamed_=lambda name: name))
+        with mock.patch.dict(sys.modules, AppKit=api), \
+                mock.patch.object(sf_glass, "content_ns_window", return_value=window), \
+                mock.patch.object(sf_glass, "create_glass_surface", return_value=(view, "legacy", "")) as create, \
+                mock.patch.object(host, "_set_glass_mask"), \
+                mock.patch.object(sf_glass, "log_line"), mock.patch.object(sf_glass, "log_swallow"):
+            _inject(host)
+            create.assert_not_called()
+            self.assertTrue(vars(host)["_glass_pending"])
+            vars(owner)["_bg_effect"] = True
+            _flush(owner)
+        create.assert_called_once()
+        self.assertTrue(vars(host)["_bg_effect"])
+        self.assertFalse(vars(host)["_glass_pending"])
+
+    def test_flush_skips_dead_hidden_and_unreadable_waiters(self):
+        owner = self.make_host()
+        alive, hidden, broken = self.make_host(), self.make_host(), self.make_host()
+
+        class _Dead:
+            pass
+
+        dead = _Dead()
+        for popup in (dead, hidden, broken, alive):
+            _note(owner, popup)
+        del dead
+        hidden.hide()
+        window, view = mock.Mock(), mock.Mock()
+        window.appearance.return_value = "original"
+        api = types.SimpleNamespace(NSViewWidthSizable=2, NSViewHeightSizable=16, NSWindowBelow=-1,
+                                    NSAppearanceNameDarkAqua="dark",
+                                    NSAppearance=types.SimpleNamespace(appearanceNamed_=lambda name: name))
+        with mock.patch.dict(sys.modules, AppKit=api), \
+                mock.patch.object(sf_glass, "content_ns_window", return_value=window), \
+                mock.patch.object(sf_glass, "create_glass_surface", return_value=(view, "legacy", "")) as create, \
+                mock.patch.object(alive, "_set_glass_mask"), \
+                mock.patch.object(sf_glass, "log_line"), mock.patch.object(sf_glass, "log_swallow"), \
+                mock.patch.object(broken, "isVisible", side_effect=RuntimeError("gone")):
+            _flush(owner)
+        create.assert_called_once()
+        self.assertTrue(vars(alive)["_bg_effect"])
+        self.assertEqual(vars(owner)["_glass_waiters"], [])
 
     def test_failed_creation_leaves_no_native_state_and_records_the_reason(self):
         host = self.make_host()

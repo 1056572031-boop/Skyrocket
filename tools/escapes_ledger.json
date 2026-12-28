@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-24",
+  "updated": "2026-12-28",
   "notes": {
     "口径": "台账只登记【已进入已发布产物】的缺陷。发版前人工复核与关卡当场抓到、没上线的问题不在这里，它们留在 DELIVERY_CHECKLIST.md 的版本记录里 —— 有意不留分母，避免把两类数字混成一个比率。",
     "channel": "online_user=线上用户实机反馈 / second_machine=双机(外机)验收 / installed_field=装机现场复现 / shipped_unnoticed=已上线但用户看不见或没人报 / gate_liar=关卡与度量自己说假话",
@@ -6481,6 +6481,17 @@
         "检查更新停住时能说明停在哪一步，由 tests/test_one_story.py 守住"
       ],
       "zero_reason": "本轮没有新的已发布缺陷记录。正常退出、行情显示和检查更新都有对应测试；完整回归由发版关卡执行，不能把这条声明当成测试已经通过。"
+    },
+    {
+      "version": "1.50.0",
+      "date": "2026-12-28",
+      "reviewed": true,
+      "escapes_this_round": 0,
+      "defense_added": [
+        "窗口一出现就带毛玻璃，由 tests/test_highrisk_paths.py 与 tests/test_popup_materials.py 守住",
+        "港股休市日仍显示最近一笔行情，由 tests/test_overseas_quote_display.py 守住"
+      ],
+      "zero_reason": "本轮没有新的已发布缺陷记录。毛玻璃首帧和港股休市日都有对应测试；完整回归由发版关卡执行，不能把这条声明当成测试已经通过。"
     }
   ],
   "comparison_policy": {

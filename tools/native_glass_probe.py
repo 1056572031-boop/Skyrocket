@@ -95,6 +95,9 @@ def main():
         os.environ[name] = str(temporary / filename)
     os.environ["QT_QPA_PLATFORM"] = "cocoa"
     os.environ["SF_SEED_FIRST_SCREEN"] = "1"
+    # 圆角门禁要看真实置顶和看门狗把层次拉回来。让出鼠标会把窗口压到后面，圆角就量不准。
+    if not (args.fullscreen or args.continuous_video or args.quality_sequence or args.corners):  # pragma: no cover
+        os.environ["SF_YIELD_INPUT"] = "1"  # pragma: no cover
     os.environ["SF_UNIVERSE_DISABLE"] = "1"
     sys.path.insert(0, str(ROOT))
 
@@ -110,6 +113,13 @@ def main():
 
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
+    if os.environ.get("SF_YIELD_INPUT") == "1":
+        try:  # pragma: no cover
+            import AppKit  # pragma: no cover
+            AppKit.NSApplication.sharedApplication().setActivationPolicy_(  # pragma: no cover
+                AppKit.NSApplicationActivationPolicyAccessory)
+        except Exception:  # pragma: no cover
+            pass  # pragma: no cover
     product.load_bundled_fonts()
     if args.snapshot:
         snapshot = json.loads(args.snapshot.read_text())
@@ -413,7 +423,12 @@ def main():
                 win._restore_window()
                 check("restore_shows_content_above_glass", wait(aligned))
                 background = glass_window()
-                background.orderFront_(None)
+                if os.environ.get("SF_YIELD_INPUT") == "1":
+                    import AppKit  # pragma: no cover
+                    background.orderWindow_relativeTo_(AppKit.NSWindowAbove,  # pragma: no cover
+                                                       int(content_ns_window(win).windowNumber()))
+                else:
+                    background.orderFront_(None)
                 check("inverted_order_observed", wait(lambda: bool(state() and state()["glass_on_top"])))
                 check("watchdog_recovers_order", wait(aligned))
             win._sync_dot_timer()
@@ -470,13 +485,27 @@ def main():
                 native.setHasShadow_(False)
                 native.setHidesOnDeactivate_(False)
                 native.setCollectionBehavior_(main_window.collectionBehavior())
-                native.setLevel_(int(glass_window().level()) - 1)
-                native.orderFront_(None)
+                native.setIgnoresMouseEvents_(True)  # pragma: no cover
+                if os.environ.get("SF_YIELD_INPUT") == "1":  # pragma: no cover
+                    native.setLevel_(0)  # pragma: no cover
+                    native.orderBack_(None)  # pragma: no cover
+                else:
+                    native.setLevel_(int(glass_window().level()) - 1)  # pragma: no cover
+                    native.orderFront_(None)  # pragma: no cover
                 observe(0.25)
-            capture = subprocess.run(["/usr/sbin/screencapture", "-x", "-o",
-                f"-R{int(bounds['X'])},{int(bounds['Y'])},{int(bounds['Width'])},{int(bounds['Height'])}",
-                str(args.out / "window.png")], capture_output=True, text=True, check=False)
-            check("real_compositor_capture", capture.returncode == 0 and not QImage(str(args.out / "window.png")).isNull())
+            shot = args.out / "window.png"
+            if os.environ.get("SF_YIELD_INPUT") == "1":
+                from popup_material_probe import capture_window_stack  # pragma: no cover
+                stack = [int(main_window.windowNumber()), int(glass_window().windowNumber())]  # pragma: no cover
+                if backdrop is not None:  # pragma: no cover
+                    stack.append(int(content_ns_window(backdrop).windowNumber()))  # pragma: no cover
+                capture = capture_window_stack(stack, int(bounds["X"]), int(bounds["Y"]),  # pragma: no cover
+                                                int(bounds["Width"]), int(bounds["Height"]), shot)
+            else:
+                capture = subprocess.run(["/usr/sbin/screencapture", "-x", "-o",
+                    f"-R{int(bounds['X'])},{int(bounds['Y'])},{int(bounds['Width'])},{int(bounds['Height'])}",
+                    str(shot)], capture_output=True, text=True, check=False)
+            check("real_compositor_capture", capture.returncode == 0 and not QImage(str(shot)).isNull())
             if args.corners:
                 from sf_constants import GLASS_INSET, R
                 from verify_card_corners import native_corner_problems

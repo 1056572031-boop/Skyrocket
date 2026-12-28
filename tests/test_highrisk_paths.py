@@ -93,6 +93,38 @@ class TestGlassFailureDegrades(_WindowCase):
         self.assertIs(ret, False,
                       "内部链路不可用时 _setup_glass 必须返回 False 而不是抛异常")
 
+    def test_show_installs_glass_before_the_event_loop_turns(self):
+        """显示返回时材质必须已经生效。排到 singleShot(0) 会落在第一帧之后。"""
+        shots = []
+
+        def capture(delay, callback):
+            shots.append(callback)
+
+        state = vars(self.win)
+        state["_glass_pending"] = True
+        state["_bg_effect"] = False
+        with mock.patch.object(m.QTimer, "singleShot", side_effect=capture), \
+                mock.patch.object(m.FloatWindow, "_setup_glass", lambda win: True):
+            self.win.show()
+        self.assertTrue(state["_bg_effect"], "窗口已经显示，毛玻璃却还没装上")
+        self.assertFalse(state["_glass_pending"])
+        inject = self.win._inject_glass  # discipline-ok(R5): 确认这次显示没有把注入排进定时器
+        self.assertNotIn(inject, shots, "毛玻璃不能再排到下一轮事件循环")
+
+    def test_show_glass_keeps_working_if_waiting_popups_fail(self):
+        state = vars(self.win)
+        state["_glass_pending"] = True
+        state["_bg_effect"] = False
+        with mock.patch.object(m.QTimer, "singleShot"), \
+                mock.patch.object(m.FloatWindow, "_setup_glass", lambda win: True), \
+                mock.patch("stock_float_window.FloatWindow._flush_glass_waiters",
+                           side_effect=RuntimeError("popup boom")), \
+                mock.patch.object(m, "log_swallow") as swallow:
+            self.win.show()
+        self.assertTrue(state["_bg_effect"], "等待中的弹层失败不能把主窗玻璃打回降级")
+        swallow.assert_called_once()
+        self.assertIn("flush_glass_waiters", swallow.call_args.args[0])
+
     def test_window_survives_glass_failure(self):
         """即使毛玻璃建不起来，窗口本体仍要能正常显示（不能白屏/消失）。"""
         self.win._glass_pending = True

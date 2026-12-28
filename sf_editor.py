@@ -4,7 +4,7 @@ from sf_i18n import i18n_text
 
 import threading
 
-from PyQt6.QtCore import (QThread, Qt, QTimer, pyqtSignal, QRectF)
+from PyQt6.QtCore import (QThread, Qt, pyqtSignal, QRectF)
 from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen)
 from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 from sf_constants import FG_BRIGHT_HEX, FG_HINT_HEX, FG_TEXT_HEX
@@ -380,11 +380,11 @@ class EditorWindow(GlassMixin, QWidget):
         self.setTabOrder(cancel, ok)
 
     def showEvent(self, e):
-        """v1.2.87：首帧后延迟注入毛玻璃（复用 GlassMixin，非 macOS 自动降级）。"""
+        """第一帧绘制前装上材质。排到下一轮的话，编辑窗会先闪一块平底。"""
         super().showEvent(e)
         if getattr(self, "_glass_pending", False):
             self._glass_pending = False
-            QTimer.singleShot(0, self._inject_glass)
+            self._inject_glass()
 
     def moveEvent(self, e):
         super().moveEvent(e)

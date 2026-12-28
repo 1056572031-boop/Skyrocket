@@ -67,7 +67,8 @@ from sf_ui_render import GREEN, RED
 
 # ---- 模块化拆分 sf_glass：显式导入 ----
 from sf_glass import (GlassMixin, TOOL_WINDOW_LEVEL, active_space_id, install_space_join_filter,
-                      native_cocoa_active, content_ns_window, make_popup_nonactivating)
+                      native_cocoa_active, content_ns_window, make_popup_nonactivating,
+                      release_probe_yields_input)
 # v1.4.29：`_objc_deps` 原来只在 sf_glass 里有名分（sf_glass 从 sf_icons 导入它），
 # 而本模块的 `_raise_tool_window` 直接裸调它 → 每次调用抛 NameError、被自己下面的
 # `except Exception: pass` 吞掉，工具窗抬层从写下那天起一次也没执行过（真机实测：
@@ -1458,8 +1459,20 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         # 2.0 v1.2.0：最近一次行情成功更新的时间（HH:MM:SS），断网时名称栏显示
         self._last_ok_time = None
 
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
-        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+        if release_probe_yields_input():
+            # 发版核验不置顶、不抢键盘焦点，真实点击穿到用户正在用的程序。
+            self.setWindowFlags(flags)
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            try:
+                from sf_icons import hide_dock
+                hide_dock()
+            except Exception:
+                pass
+        else:
+            self.setWindowFlags(flags | Qt.WindowType.WindowStaysOnTopHint)
+            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         # 弹层（右键菜单 / 目标价面板 / 编辑器 / 目标价气泡）的 Space 补齐，挂在
         # QApplication 的 Show 事件上，一处实现覆盖四类（实测依据见
         # sf_glass.join_active_space 的注释）。为什么写在主窗构造里而不是 main()：
@@ -1658,23 +1671,21 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
 
     # ---------- 背景：毛玻璃 ----------
     def showEvent(self, e):
-        """窗口首次显示后延迟注入毛玻璃：contentView 此时才就绪，addSubview 安全。
-        冷启动优化：毛玻璃 NSVisualEffectView 创建约 40-55ms，若在 showEvent 内同步
-        执行会阻塞首帧渲染与首个事件循环 tick，拖慢首条行情上屏；改为 singleShot(0)
-        排到首帧渲染完成后注入，视觉上玻璃效果仅晚一个事件循环 tick（<50ms）出现。"""
+        """显示这一下原生窗口已经能挂材质。必须在第一帧绘制前装好，
+        否则用户先看见半透明底，毛玻璃要等事件循环有空才补上。"""
         super().showEvent(e)
         from sf_startup_health import schedule as schedule_startup_health
         schedule_startup_health(self)
         if self._glass_pending:
             self._glass_pending = False
-            QTimer.singleShot(0, self._inject_glass)
+            self._inject_glass()
         # show / Dock 恢复 / Space 切换都必须要求一帧完整内容，不能复用价格局部脏区。
         self._partial_price = None
         self._chart_changed = True
         self.update()
 
     def _inject_glass(self):
-        """首帧渲染后执行毛玻璃注入（延迟自 showEvent，避免阻塞首帧/首 poll）"""
+        """把毛玻璃装上。调用方必须在第一帧绘制之前进来。"""
         try:
             if self._setup_glass():
                 self._bg_effect = True
@@ -1693,6 +1704,11 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
             self._partial_price = None
             self._chart_changed = True
             self.update()
+        if self._bg_effect:
+            try:
+                self._flush_glass_waiters()
+            except Exception as exc:
+                log_swallow("stock_float_window.flush_glass_waiters", exc)
 
     def moveEvent(self, e):
         super().moveEvent(e)
@@ -3383,11 +3399,12 @@ QMenu::separator {
         message = i18n_text(self, 'diagnostic.export_failed_see_log') if error else i18n_text(self, 'diagnostic.exported', path=output)
         if output:
             log_line("diagnostics exported -> %s" % output)
-            try:
-                import subprocess
-                subprocess.Popen(["/usr/bin/open", "-R", output])
-            except OSError as exc:
-                log_swallow("stock_float_window.reveal_diagnostics", exc)
+            if not release_probe_yields_input():
+                try:
+                    import subprocess
+                    subprocess.Popen(["/usr/bin/open", "-R", output])
+                except OSError as exc:
+                    log_swallow("stock_float_window.reveal_diagnostics", exc)
         QToolTip.showText(self.mapToGlobal(QPoint(self.width() // 2, 10)), message, self)
 
     def open_editor(self):
@@ -3422,12 +3439,13 @@ QMenu::separator {
             ed.destroyed.connect(_clear)   # 兜底：真正销毁时也清引用
             ed.show()
             self._raise_tool_window(ed)
-            ed.activateWindow()
-            try:
-                from AppKit import NSApp
-                NSApp.activateIgnoringOtherApps_(True)
-            except Exception:
-                pass
+            if not release_probe_yields_input():
+                ed.activateWindow()
+                try:
+                    from AppKit import NSApp
+                    NSApp.activateIgnoringOtherApps_(True)
+                except Exception:
+                    pass
         except Exception as exc:
             log_line("open_editor error: %r" % (exc,))
             self._editor = None
@@ -4376,7 +4394,8 @@ QMenu::separator {
         if not self._dock_applied:
             if _appkit_ready.is_set() or time.monotonic() - self._start_ts > 5.0:
                 self._dock_applied = True
-                show_dock()
+                if not release_probe_yields_input():
+                    show_dock()
         icon_arrived = False
         try:
             while True:
@@ -6790,8 +6809,18 @@ QMenu::separator {
             objc, c_void_p = _objc_deps()
             ns_window = objc.objc_object(c_void_p=int(tool.winId())).window()
             if ns_window is not None:
-                ns_window.setLevel_(TOOL_WINDOW_LEVEL)
-                ns_window.orderFrontRegardless()
+                if release_probe_yields_input():
+                    import AppKit
+                    ns_window.setIgnoresMouseEvents_(True)
+                    ns_window.setLevel_(0)
+                    ns_window.orderBack_(None)
+                    main = content_ns_window(self)
+                    if main is not None:
+                        ns_window.orderWindow_relativeTo_(AppKit.NSWindowAbove,
+                                                          int(main.windowNumber()))
+                else:
+                    ns_window.setLevel_(TOOL_WINDOW_LEVEL)
+                    ns_window.orderFrontRegardless()
         except Exception as exc:
             # 限流留痕：这条日志就是"抬层又静默失效"的唯一探测器
             log_line_throttled("raise_tool_window",
@@ -7383,6 +7412,9 @@ QMenu::separator {
         反而多一条会失败的路径。装不上 pyobjc 的环境（裸 python 跑测试）里
         这里必然抛，所以整段兜住并记日志 —— 但**不许静默**。
         """
+        if release_probe_yields_input():
+            log_line("face_guard 核验模式不打开系统设置", "INFO")
+            return False
         try:
             from AppKit import NSWorkspace
             from Foundation import NSURL
@@ -7670,7 +7702,7 @@ QMenu::separator {
     def minimize_to_dock(self):
         """缩小悬浮窗到 Dock 程序坞：隐藏窗口，Dock 显示应用图标"""
         log_line("minimize_to_dock called")
-        ctl = self._dock_motion()
+        ctl = None if release_probe_yields_input() else self._dock_motion()
         if ctl is not None:
             ctl.cancel()             # 放大到一半又要收起：先收掉在飞的代理窗
         # 编辑器可能已被 Qt 销毁而 Python 引用尚存；任何残留都不能阻断缩小主窗。
@@ -7735,7 +7767,8 @@ QMenu::separator {
             anim_driver.flash_drop_count = 0
         if self.timer.interval() != int(POLL_INTERVAL_MINIMIZED * 1000):
             self.timer.setInterval(int(POLL_INTERVAL_MINIMIZED * 1000))
-        show_dock()
+        if not release_probe_yields_input():
+            show_dock()
         # v1.4.40 人脸守卫：窗口一收，摄像头该不该继续开着，取决于"是谁收的"——
         # 被第二张脸逼着收起的必须继续看着，否则"只剩一张脸就自动恢复"没有数据来源；
         # 用户自己点缩小的直接停（绿灯灭、不耗电），恢复只由人点 Dock 图标驱动。
@@ -7748,9 +7781,8 @@ QMenu::separator {
 
         动画接手时真实窗口要等放大结束才显示（`_restore_window_now` 作为结束回调）。
         """
-        if self._dock_motion_expand():
-            return
-        self._restore_window_now()
+        if release_probe_yields_input() or not self._dock_motion_expand():
+            self._restore_window_now()
 
     def _restore_window_now(self):
         """在 Qt 事件循环中恢复悬浮窗显示（Dock 图标常驻）。
@@ -7770,16 +7802,20 @@ QMenu::separator {
         # v1.2.41：恢复门控下沉 sf_runtime（exit_dock 清 _minimized，恢复后的
         # _update_nap_policy(交易态) 负责重新按交易状态启用 App Nap）
         self._runtime.exit_dock()
-        self.show()
-        self.raise_()
-        self.activateWindow()
-        # 恢复独立毛玻璃窗（缩小期间被隐藏，需重新显示）
+        # 玻璃层先回到屏幕上，再显示内容。反过来的话，第一帧是透过去的空底，
+        # 毛玻璃要等这次 orderFront 之后才出现。
         gw = getattr(self, "_glass_window", None)
-        if gw is not None:
+        if gw is not None and not release_probe_yields_input():
             try:
                 gw.orderFront_(None)
             except Exception as _swallow_exc:
                 log_swallow("stock_float_window._restore_window", _swallow_exc)
+        self.show()
+        if release_probe_yields_input():
+            self._yield_behind_user(content_ns_window(self), getattr(self, "_glass_window", None))
+        else:
+            self.raise_()
+            self.activateWindow()
         # v1.4.26：这里必须**强制**重做一次完整置顶，不能被稳态体检跳过。
         # 主窗与玻璃窗同为 NSStatusWindowLevel(25)，谁压住谁只取决于最后一次
         # orderFront；上面刚把玻璃层提到最前，若置顶复核因为"层级/可见/frame/

@@ -253,11 +253,15 @@ class ReleaseStateCase(SFCase):
         if not walked.exists():
             walked.mkdir()
             (walked / "payload").write_bytes(b"other")
+        from tools.post_release_click_walkthrough import ACTION_NAMES
         path = self.root / "build/click-result.json"
+        count = len(ACTION_NAMES)
         path.write_text(json.dumps({
             "app": str(walked), "version": self.version,
-            "summary": {"ok": passed, "ran": 6, "passed": 6 if passed else 5,
+            "summary": {"ok": passed, "ran": count, "passed": count if passed else count - 1,
                         "failed": 0 if passed else 1, "skipped": 0},
+            "results": [{"name": name, "status": "pass" if passed else ("fail" if name == ACTION_NAMES[0] else "pass")}
+                        for name in ACTION_NAMES],
             "user_data": {"ok": passed, "changed": [] if passed else ["config.json"]},
         }))
         return path

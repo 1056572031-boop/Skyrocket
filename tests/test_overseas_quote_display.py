@@ -127,6 +127,76 @@ class UnitedStatesQuoteTests(SFCase):
         self.assertEqual(quote["low"], "336.0000")
         self.assertEqual(quote.source_time.isoformat(), "2026-12-22T05:00:00+08:00")
 
+    def test_same_day_delayed_quote_stays_current_past_fifteen_minutes(self):
+        now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)
+        stamp = datetime.datetime(2026, 12, 22, 9, 44, tzinfo=_NY)
+        quote = q.QuoteData({"price": "342.01"}, stamp.strftime("%Y-%m-%d %H:%M:%S"), source_code="usAAPL")
+        self.assertTrue(q.quote_is_current(quote, now))
+
+    def test_short_sina_row_has_no_extended_print(self):
+        self.assertEqual(q._sina_us_extended_time([""] * 10), ("", ""))  # discipline-ok(R5): 盘前价解析没有公开入口
+
+    def test_newer_extended_print_replaces_the_delayed_regular_close(self):
+        fields = [""] * 38
+        fields[0] = "苹果"
+        fields[1] = "345.67"
+        fields[6] = "345.83"
+        fields[7] = "342.60"
+        fields[21] = "345.54"
+        fields[24] = "Dec 27 10:36PM EST"
+        fields[25] = "Dec 24 01:00PM EST"
+        fields[26] = "342.43"
+        fields[29] = "2026"
+        raw = 'var hq_str_gb_aapl="%s";' % ",".join(fields)
+        now = datetime.datetime(2026, 12, 28, 11, 36, 20, tzinfo=_TZ)
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            quote = q.fetch_quote("usaapl")
+        self.assertEqual(quote["price"], "345.54")
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-28T11:36:00+08:00")
+        self.assertAlmostEqual(float(quote["change"]), 345.54 - 342.43, places=6)
+        self.assertTrue(q.quote_is_current(quote, now))
+        self.assertEqual(q.get_last_quote_source(), "sina")
+
+    def _extended_payload(self, regular, extended, regular_clock, extended_clock):
+        fields = [""] * 38
+        fields[0] = "苹果"
+        fields[1] = regular
+        fields[21] = extended
+        fields[24] = extended_clock
+        fields[25] = regular_clock
+        fields[26] = "342.43"
+        fields[29] = "2026"
+        return 'var hq_str_gb_aapl="%s";' % ",".join(fields)
+
+    def test_open_session_uses_todays_newer_extended_print(self):
+        # 纽约 10:00，常规交易正在进行。更新的那一笔如果是今天的，就不要停在延时价上。
+        now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)
+        raw = self._extended_payload("345.67", "346.10", "Dec 22 09:45AM EST", "Dec 22 09:58AM EST")
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            quote = q.fetch_quote_fallback("usaapl")
+        self.assertEqual(quote["price"], "346.10")
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-22T22:58:00+08:00")
+        self.assertTrue(q.quote_is_current(quote, now))
+
+    def test_open_session_ignores_yesterdays_extended_print(self):
+        now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)
+        raw = self._extended_payload("345.67", "345.54", "Dec 22 09:45AM EST", "Dec 21 10:36PM EST")
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            quote = q.fetch_quote_fallback("usaapl")
+        self.assertEqual(quote["price"], "345.67")
+        self.assertEqual(quote.source_time.isoformat(), "2026-12-22T22:45:00+08:00")
+
+    def test_older_extended_print_does_not_replace_regular_price(self):
+        now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)
+        raw = self._extended_payload("345.67", "345.20", "Dec 22 09:45AM EST", "Dec 22 09:20AM EST")
+        with mock.patch.object(q, "http_get", return_value=raw), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            quote = q.fetch_quote_fallback("usaapl")
+        self.assertEqual(quote["price"], "345.67")
+
     def test_regular_session_delayed_quote_is_current_but_expires_later(self):
         now = datetime.datetime(2026, 12, 22, 23, 0, tzinfo=_TZ)   # 纽约 10:00 EST
         fresh = q.QuoteData({"price": "342.01"}, "2026-12-22 09:50:00", source_code="usAAPL")
@@ -223,7 +293,8 @@ class OverseasSessionTests(SFCase):
         close = q.QuoteData({"price": "350.400"}, "2026/12/24 16:08:00", source_code="hk00700")
         self.assertFalse(q._is_trading_time(holiday, "hk00700"))  # discipline-ok(R5): 会话判定本身是被测对象
         self.assertEqual(q.market_status(holiday, "hk00700")[0], "休市")
-        self.assertFalse(q.quote_is_current(close, holiday))
+        # 全日休市仍展示上一交易日收市价。当成“不是当下行情”丢掉后，界面会报网络异常。
+        self.assertTrue(q.quote_is_current(close, holiday))
 
     def test_us_weekday_holiday_is_closed_and_not_current(self):
         holiday = datetime.datetime(2026, 12, 25, 23, 0, tzinfo=_TZ)  # 纽约 10:00 EST
@@ -306,6 +377,29 @@ class OverseasSessionTests(SFCase):
         self.assertTrue(q.market_trading_day("hk00700", "2026-12-22"))
         self.assertEqual(q.market_clear_at("usAAPL", "2026-12-22").isoformat(),
                          "2026-12-23T05:00:30+08:00")
+
+    def test_hk_holiday_keeps_last_close_for_lenovo_and_wuxi(self):
+        holiday = datetime.datetime(2026, 12, 25, 11, 15, tzinfo=_TZ)
+        for code, price in (("hk00992", "18.930"), ("hk02269", "52.500")):
+            with self.subTest(code=code):
+                close = q.QuoteData({"price": price}, "2026/12/24 11:59:59", source_code=code)
+                self.assertFalse(q._is_trading_time(holiday, code))  # discipline-ok(R5): 会话判定本身是被测对象
+                self.assertEqual(q.market_status(holiday, code)[0], "休市")
+                self.assertTrue(q.quote_is_current(close, holiday))
+                self.assertIs(q.ensure_current_quote(code, close, holiday), close)
+
+    def test_hk_christmas_eve_afternoon_is_closed(self):
+        morning = datetime.datetime(2026, 12, 24, 10, 30, tzinfo=_TZ)
+        afternoon = datetime.datetime(2026, 12, 24, 15, 30, tzinfo=_TZ)
+        noon_close = q.QuoteData({"price": "18.930"}, "2026/12/24 11:59:59", source_code="hk00992")
+        fresh = q.QuoteData({"price": "18.800"}, "2026/12/24 10:29:30", source_code="hk00992")
+        stale = q.QuoteData({"price": "18.100"}, "2026/12/24 09:30:00", source_code="hk00992")
+        self.assertTrue(q._is_trading_time(morning, "hk00992"))  # discipline-ok(R5): 时段判定本身是被测对象
+        self.assertTrue(q.quote_is_current(fresh, morning))
+        self.assertFalse(q.quote_is_current(stale, morning))
+        self.assertFalse(q._is_trading_time(afternoon, "hk00992"))  # discipline-ok(R5): 同上
+        self.assertEqual(q.market_status(afternoon, "hk00992")[0], "已收盘")
+        self.assertTrue(q.quote_is_current(noon_close, afternoon))
 
     def test_hk_afternoon_session_extends_to_1600(self):
         afternoon = datetime.datetime(2026, 12, 22, 15, 30, tzinfo=_TZ)

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import pathlib
 import plistlib
 import sys
@@ -1173,6 +1174,7 @@ class ReadingAndCli(WalkthroughStage):
             self.assertEqual(env["https_proxy"], W.NETWORK_BLOCK_PROXY)
             self.assertEqual(env["HTTPS_PROXY"], W.NETWORK_BLOCK_PROXY)
             self.assertEqual(env["QT_QPA_PLATFORM"], "cocoa")
+            self.assertEqual(env["SF_YIELD_INPUT"], "1")
             self.assertTrue((home / "config.json").exists())
 
     def test_启动没画首帧就必须判红且不执行动作(self):
@@ -1332,8 +1334,6 @@ class ReadingAndCli(WalkthroughStage):
             ("辅助功能读不出", awake, None, False, True, "accessibility_not_granted:None"),
             ("正式版正在运行", awake, True, True, True, "installed_app_running"),
             ("产物不存在", awake, True, False, False, "app_missing:"),
-            ("用户刚刚还在操作", awake, True, False, True, "user_input_active_or_unknown:0.5", 0.5),
-            ("输入状态读不出", awake, True, False, True, "user_input_active_or_unknown:None", None),
         ]
         for case in cases:
             label, screen, trusted, running, app_exists, expected = case[:6]
@@ -1363,17 +1363,40 @@ class ReadingAndCli(WalkthroughStage):
                                       True, [], idle_seconds=W.USER_INPUT_IDLE_MIN_SEC)
         self.assertEqual(reasons, ["no_action_selected"])
 
-    def test_输入空闲刚好达到门槛才放行_差一点就拒(self):
+    def test_用户正在操作也不挡走查_事件不进鼠标键盘通道(self):
         screen = {"locked": False, "display_asleep": False}
         args = (pathlib.Path("/tmp"), screen, True, ["menu"])
-        floor = W.USER_INPUT_IDLE_MIN_SEC
-        self.assertEqual(W.preflight_reasons(*args, idle_seconds=floor), [])
-        self.assertEqual(W.preflight_reasons(*args, idle_seconds=floor + 100.0), [])
-        just_under = W.preflight_reasons(*args, idle_seconds=floor - 0.1)
-        self.assertEqual(len(just_under), 1)
-        self.assertTrue(just_under[0].startswith("user_input_active_or_unknown:"), just_under)
-        self.assertEqual(W.preflight_reasons(*args, idle_seconds=None),
-                         ["user_input_active_or_unknown:None"])
+        self.assertEqual(W.preflight_reasons(*args, idle_seconds=0.0), [])
+        self.assertEqual(W.preflight_reasons(*args, idle_seconds=None), [])
+
+    def test_鼠标事件只发给被测进程_没有目标就拒绝(self):
+        posted = []
+
+        class Quartz:
+            kCGMouseButtonLeft = 0
+            kCGEventLeftMouseDown = 1
+
+            @staticmethod
+            def CGEventCreateMouseEvent(src, kind, point, button):
+                return ("event", kind, point, button)
+
+            @staticmethod
+            def CGEventPost(tap, event):
+                posted.append(("hid", tap, event))
+
+            @staticmethod
+            def CGEventPostToPid(pid, event):
+                posted.append(("pid", pid, event))
+
+        W.bind_input_pid(4242)
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}):
+            W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口，测的就是只发给被测进程
+        self.assertEqual(posted, [("pid", 4242, ("event", Quartz.kCGEventLeftMouseDown, (10.0, 20.0), 0))])
+        W._TARGET_PID = None  # discipline-ok(R5): 清掉投递目标才能证明没有目标时拒绝，而不是发到前台
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}):
+            with self.assertRaises(RuntimeError):
+                W._post_mouse(Quartz.kCGEventLeftMouseDown, 1, 2, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 同上，没有目标时必须拒绝
+        self.assertFalse(any(item[0] == "hid" for item in posted))
 
     def test_未知参数退2(self):
         with self.assertRaises(SystemExit) as caught:
@@ -2221,6 +2244,58 @@ class NewClickCoverage(WalkthroughStage):
         short = self.make_ctx(120)
         self.assertIn(W.action_chart_drag(short)["status"], ("skip", "fail"))
         self.assertIn(W.action_target_return(ctx)["status"], ("pass", "fail"))
+
+
+class YieldInput(SFCase):
+    def test_核验窗口让到其他程序后面且不接收真实鼠标(self):
+        import sf_glass
+
+        class Host:
+            def __init__(self):
+                self.calls = []
+
+            def _sync_glass_frame(self, use_server_origin=False):
+                self.calls.append("sync")
+
+            def _order_glass_below_content(self, window, glass):
+                self.calls.append("below")
+
+        class Win:
+            def __init__(self):
+                self.level = 25
+                self.ignores = False
+
+            def setLevel_(self, level):
+                self.level = level
+
+            def ignoresMouseEvents(self):
+                return self.ignores
+
+            def setIgnoresMouseEvents_(self, value):
+                self.ignores = value
+
+            def setHidesOnDeactivate_(self, value):
+                return None
+
+            def orderBack_(self, sender):
+                host.calls.append("back")
+
+            def orderFrontRegardless(self):
+                host.calls.append("front")
+
+        host = Host()
+        main = Win()
+        glass = Win()
+        with mock.patch.dict(os.environ, {"SF_YIELD_INPUT": "1"}):
+            self.assertTrue(sf_glass.release_probe_yields_input())
+            sf_glass.GlassMixin._yield_behind_user(host, main, glass)  # discipline-ok(R5): 核验让窗没有公开入口，直接调用才能证明不置顶
+        self.assertEqual(main.level, 0)
+        self.assertTrue(main.ignores)
+        self.assertEqual(glass.level, 0)
+        self.assertTrue(glass.ignores)
+        self.assertIn("back", host.calls)
+        self.assertNotIn("front", host.calls)
+        self.assertFalse(sf_glass.release_probe_yields_input())
 
 
 if __name__ == "__main__":
