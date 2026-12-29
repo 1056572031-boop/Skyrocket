@@ -337,6 +337,7 @@ class OverseasSessionTests(SFCase):
                 after = datetime.datetime(day.year, day.month, day.day, post[0], post[1], tzinfo=_NY)
                 self.assertTrue(q._is_trading_time(before, "usAAPL"))  # discipline-ok(R5): 时段判定本身是被测对象
                 self.assertEqual(q.market_session("usAAPL", before).phase, "regular")
+                self.assertEqual(q.market_session("usAAPL", before).clear_at.astimezone(_NY).strftime("%H:%M:%S"), "13:00:30")
                 self.assertFalse(q._is_trading_time(after, "usAAPL"))  # discipline-ok(R5): 同上
                 self.assertEqual(q.market_session("usAAPL", after).phase, "closed")
                 self.assertEqual(q.market_clear_at("usAAPL", day).astimezone(_NY).strftime("%H:%M:%S"), "13:00:30")
@@ -494,9 +495,11 @@ class OverseasMinuteWindowTests(SFCase):
 
     def test_us_early_close_fallback_uses_1300_cutoff(self):
         import json
+        keep = datetime.datetime(2026, 11, 27, 12, 59, tzinfo=_NY)
+        drop = datetime.datetime(2026, 11, 27, 13, 1, tzinfo=_NY)
         raw = json.dumps({"data": {"trends": [
-            "2026-11-27 12:59,1,341.0,1,1,1,1,341.0",
-            "2026-11-27 13:01,1,342.0,1,1,1,1,342.0",
+            "%s,1,341.0,1,1,1,1,341.0" % keep.astimezone(_TZ).strftime("%Y-%m-%d %H:%M"),
+            "%s,1,342.0,1,1,1,1,342.0" % drop.astimezone(_TZ).strftime("%Y-%m-%d %H:%M"),
         ]}})
         now = datetime.datetime(2026, 11, 27, 13, 1, tzinfo=_NY)
         with mock.patch.object(q, "http_get", return_value=raw), \
@@ -537,3 +540,212 @@ class OverseasChartAxisTests(SFCase):
         self.assertEqual(_chart_minute_offset("1130", 0, 10), 120)
         self.assertEqual(_chart_minute_offset("1300", 0, 10), 120)
         self.assertEqual(_chart_minute_offset("1500", 0, 10), 240)
+
+class UnitedStatesLiveGapTests(SFCase):
+    def _http(self, sina, tencent):
+        def http(url, *args, **kwargs):
+            if "sinajs" in url:
+                return sina
+            return tencent
+        return http
+
+    def test_zero_sina_quote_uses_tencent_and_keeps_internal_code(self):
+        fields = [""] * 38
+        fields[0] = "BRKB"
+        fields[1] = "0.0000"
+        fields[25] = "Dec 28 09:10AM EST"
+        fields[26] = "0.0000"
+        fields[29] = "2026"
+        sina = 'var hq_str_gb_brkb="%s";' % ",".join(fields)
+        now = datetime.datetime(2026, 12, 28, 22, 55, 20, tzinfo=_TZ)
+        with mock.patch.object(q, "http_get", side_effect=self._http(sina, _us_payload("2026-12-28 09:55:00"))), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            quote = q.fetch_quote("usbrk.b")
+        self.assertEqual(quote["price"], "342.01")
+        self.assertEqual(quote["code"], "usbrk.b")
+        self.assertEqual(q.get_last_quote_source(), "tencent")
+
+    def test_sina_minute_curve_used_when_eastmoney_is_down(self):
+        primary = json.dumps({"data": {"usBRK.B": {"data": {"date": "", "data": ["1032 589.5 1"]}}}})
+        sina = ('var({"minline_1":[{"first_min":["2026-12-28","09:30:00","587.84","589.08","100"],'
+                '"other_min":[["589.10","10"],["589.50","10"]]}]});')
+        now = datetime.datetime(2026, 12, 28, 22, 32, tzinfo=_TZ)
+
+        def http(url, *args, **kwargs):
+            if "eastmoney" in url:
+                raise ConnectionError("down")
+            if "Minline" in url:
+                self.assertIn("symbol=brk.b", url)
+                return sina
+            return primary
+
+        q._us_minute_secid.clear()  # discipline-ok(R5): 段位缓存没有公开清空口
+        q._us_minute_series.clear()  # discipline-ok(R5): 曲线缓存没有公开清空口
+        q._us_minute_secid_dead.clear()  # discipline-ok(R5): 同上
+        with mock.patch.object(q, "http_get", side_effect=http), \
+                mock.patch.object(q, "_beijing_now", return_value=now):
+            points = q.fetch_minute("usbrk.b")
+        self.assertEqual([point[0] for point in points], ["09:30", "09:31", "09:32"])
+        self.assertEqual(points.day, "2026-12-28")
+
+    def test_brkb_search_retries_the_dotted_ticker(self):
+        def http(url, *args, **kwargs):
+            text = str(url).lower()
+            if "brk.b" in text or "brk%2eb" in text:
+                return 'v_hint="us~brk.b~Berkshire~x~GP";'
+            return 'v_hint="N";'
+
+        with mock.patch.object(q, "http_get", side_effect=http), \
+                mock.patch.object(q, "eastmoney_search_bj", return_value=[]):
+            rows = q.search_stocks("brkb")
+        self.assertEqual(rows[0][0], "usbrk.b")
+
+
+
+class UnitedStatesBranchTests(SFCase):
+    """改动行必须真的被跑到：废报价、空曲线、坏分时包。"""
+
+    def setUp(self):
+        super().setUp()
+        self._secid = dict(q._us_minute_secid)  # discipline-ok(R5): 段位缓存没有公开读写口
+        self._dead = dict(q._us_minute_secid_dead)  # discipline-ok(R5): 冷却缓存没有公开读写口
+        self._series = dict(q._us_minute_series)  # discipline-ok(R5): 曲线缓存没有公开读写口
+        q._us_minute_secid.clear()  # discipline-ok(R5): 段位缓存没有公开清空口
+        q._us_minute_secid_dead.clear()  # discipline-ok(R5): 同上
+        q._us_minute_series.clear()  # discipline-ok(R5): 曲线缓存没有公开清空口
+
+    def tearDown(self):
+        q._us_minute_secid.clear()  # discipline-ok(R5): 还回这条用例开始前的缓存
+        q._us_minute_secid.update(self._secid)  # discipline-ok(R5): 段位缓存没有公开读写口
+        q._us_minute_secid_dead.clear()  # discipline-ok(R5): 同上
+        q._us_minute_secid_dead.update(self._dead)  # discipline-ok(R5): 冷却缓存没有公开读写口
+        q._us_minute_series.clear()  # discipline-ok(R5): 同上
+        q._us_minute_series.update(self._series)  # discipline-ok(R5): 曲线缓存没有公开读写口
+        super().tearDown()
+
+    def test_previous_trading_day_skips_the_weekend_and_then_stops(self):
+        monday = datetime.date(2026, 12, 28)
+        self.assertEqual(q._previous_us_trading_day(monday), datetime.date(2026, 12, 24))  # discipline-ok(R5): 上一交易日函数本身是被测对象
+        with mock.patch.object(q, "_market_holiday", return_value=True):
+            self.assertEqual(
+                q._previous_us_trading_day(monday),  # discipline-ok(R5): 上一交易日函数本身是被测对象
+                monday - datetime.timedelta(days=11))
+
+    def test_bad_beijing_clock_does_not_invent_a_new_york_minute(self):
+        self.assertEqual(q._beijing_text_to_new_york("not-a-time"), ("", ""))  # discipline-ok(R5): 时区换算本身是被测对象
+
+    def test_unusable_sina_quote_is_not_used_when_tencent_is_down(self):
+        dead = {"price": "0", "timestamp": ""}
+        with mock.patch.object(q, "fetch_quote_fallback", return_value=dead), \
+                mock.patch.object(q, "_fetch_quote_primary", side_effect=q.QuoteDataError("bad")):
+            with self.assertRaises(q.QuoteDataError):
+                q.fetch_quote("usbrk.b")
+        with mock.patch.object(q, "fetch_quote_fallback", return_value=dead), \
+                mock.patch.object(q, "_fetch_quote_primary", side_effect=ConnectionError("down")):
+            with self.assertRaises(ConnectionError):
+                q.fetch_quote("usaapl")
+
+    def test_cached_eastmoney_segment_and_empty_answers(self):
+        q._us_minute_secid_dead["brk.b"] = 10**12  # discipline-ok(R5): 判据就是这段冷却
+        self.assertEqual(q._load_minute_trends("usbrk.b"), [])  # discipline-ok(R5): 分时段位选择本身是被测对象
+        q._us_minute_secid_dead.clear()  # discipline-ok(R5): 接着测有缓存的段位
+        q._us_minute_secid["brk.b"] = "105.brk.b"  # discipline-ok(R5): 同上
+        with mock.patch.object(q, "http_get", return_value='{"data":{"trends":["2026-12-28 22:30,1,1,1"]}}'):
+            self.assertEqual(q._load_minute_trends("usbrk.b"), ["2026-12-28 22:30,1,1,1"])  # discipline-ok(R5): 分时段位选择本身是被测对象
+
+        def empty(url, *args, **kwargs):
+            if "105.brk.b" in url:
+                raise ConnectionError("cached down")
+            return '{"data":{"trends":[]}}'
+
+        with mock.patch.object(q, "http_get", side_effect=empty):
+            self.assertEqual(q._load_minute_trends("usbrk.b"), [])  # discipline-ok(R5): 分时段位选择本身是被测对象
+        self.assertEqual(q._us_minute_secid.get("brk.b"), "105.brk.b")  # discipline-ok(R5): 段位缓存没有公开读写口
+        q._us_minute_secid["brk.b"] = "106.brk.b"  # discipline-ok(R5): 空包要忘掉这个段位
+        with mock.patch.object(q, "http_get", return_value='{"data":{"trends":[]}}'):
+            self.assertEqual(q._load_minute_trends("usbrk.b"), [])  # discipline-ok(R5): 分时段位选择本身是被测对象
+        self.assertGreater(q._us_minute_secid_dead.get("brk.b", 0), 0)  # discipline-ok(R5): 冷却缓存没有公开读写口
+
+    def test_saved_curve_merges_the_latest_minute(self):
+        now = datetime.datetime(2026, 12, 28, 22, 40, tzinfo=_TZ)
+        rows = [("09:30", 1.0, None), ("09:32", 1.2, None)]
+        with mock.patch.object(q, "_beijing_now", return_value=now):
+            q._us_minute_series["brk.b"] = ("2026-12-27", rows)  # discipline-ok(R5): 缓存没有公开写入口
+            self.assertIsNone(q._merge_us_minutes("usbrk.b", None))  # discipline-ok(R5): 分时合并本身是被测对象
+            q._us_minute_series["brk.b"] = ("2026-12-28", [])  # discipline-ok(R5): 同上
+            self.assertIsNone(q._merge_us_minutes("usbrk.b", None))  # discipline-ok(R5): 分时合并本身是被测对象
+            q._us_minute_series["brk.b"] = ("2026-12-28", list(rows))  # discipline-ok(R5): 同上
+            kept = q._merge_us_minutes("usbrk.b", None)  # discipline-ok(R5): 分时合并本身是被测对象
+            self.assertEqual([point[0] for point in kept], ["09:30", "09:32"])
+            odd = q.MinutePoints([("abcd", "9", None)], day="2026-12-28")
+            self.assertEqual(len(q._merge_us_minutes("usbrk.b", odd)), 2)  # discipline-ok(R5): 分时合并本身是被测对象
+            gap = q.MinutePoints([("09:31", "1.1", None)], day="2026-12-28")
+            merged = q._merge_us_minutes("usbrk.b", gap)  # discipline-ok(R5): 分时合并本身是被测对象
+            self.assertEqual([point[0] for point in merged], ["09:30", "09:32"])
+            mid = q.MinutePoints([("09:32", "9.9", None)], day="2026-12-28")
+            merged = q._merge_us_minutes("usbrk.b", mid)  # discipline-ok(R5): 分时合并本身是被测对象
+            self.assertEqual(merged[1][1], "9.9")
+            later = q.MinutePoints([("0933", "1.3", "8")], day="2026-12-28")
+            q._us_minute_series["brk.b"] = ("2026-12-28", list(rows))  # discipline-ok(R5): 同上
+            merged = q._merge_us_minutes("usbrk.b", later)  # discipline-ok(R5): 分时合并本身是被测对象
+            self.assertEqual(merged[-1][0], "09:33")
+
+    def _minute(self, body):
+        with mock.patch.object(q, "http_get", return_value=body), \
+                mock.patch.object(q, "_beijing_now",
+                                  return_value=datetime.datetime(2026, 12, 28, 22, 30, tzinfo=_TZ)):
+            return q._sina_us_minute_points("usbrk.b")  # discipline-ok(R5): 新浪分时解析本身是被测对象
+
+    def test_sina_minute_packet_rejects_bad_shapes(self):
+        self.assertIsNone(q._sina_us_minute_points("us"))  # discipline-ok(R5): 新浪分时解析本身是被测对象
+        self.assertIsNone(self._minute("no-brace"))
+        self.assertIsNone(self._minute('{"minline_1":[null]}'))
+        self.assertIsNone(self._minute('{"minline_1":[{"first_min":["2026-12-28","09:30:00"]}]}'))
+        self.assertIsNone(self._minute('{"minline_1":[{"first_min":["2026-12-28","09:30:00","1","0"]}]}'))
+        self.assertIsNone(self._minute('{"minline_1":[{"first_min":["bad-day","09:30:00","1","10"]}]}'))
+        self.assertIsNone(self._minute(
+            '{"minline_1":[{"first_min":["2026-12-28","09:30:00","1","10"],'
+            '"other_min":[["11"],["12"]]}]}'))
+        with mock.patch.object(q, "http_get", return_value=(
+                '{"minline_1":[{"first_min":["2026-12-24","09:30:00","1","10"],'
+                '"other_min":[["nope"],["0"],["11"]]}]}')), \
+                mock.patch.object(q, "_beijing_now",
+                                  return_value=datetime.datetime(2026, 12, 28, 22, 30, tzinfo=_TZ)):
+            points = q._sina_us_minute_points("usbrk.b")  # discipline-ok(R5): 新浪分时解析本身是被测对象
+        self.assertEqual([point[0] for point in points], ["09:30", "09:33"])
+
+    def test_minute_fallback_uses_cache_or_the_single_point(self):
+        now = datetime.datetime(2026, 12, 28, 22, 40, tzinfo=_TZ)
+        one = q.MinutePoints([("10:00", "1", None)], day="2026-12-28")
+        rows = [("09:30", 1.0, None), ("09:31", 1.1, None)]
+
+        def degraded(code, points):
+            return bool(points) and len(points) == 1
+
+        q._us_minute_series["brk.b"] = ("2026-12-28", list(rows))  # discipline-ok(R5): 曲线缓存没有公开写入口
+        with mock.patch.object(q, "_beijing_now", return_value=now), \
+                mock.patch.object(q, "_is_trading_time", lambda *args, **kwargs: True), \
+                mock.patch.object(q, "minute_points_degraded", side_effect=degraded), \
+                mock.patch.object(q, "_fetch_minute_primary", return_value=one), \
+                mock.patch.object(q, "fetch_minute_fallback", return_value=[]), \
+                mock.patch.object(q, "_sina_us_minute_points", side_effect=RuntimeError("sina")):
+            kept = q.fetch_minute("usbrk.b")
+        self.assertEqual([point[0] for point in kept], ["09:30", "09:31", "10:00"])
+
+        q._us_minute_series.clear()  # discipline-ok(R5): 没有缓存时应退回主源那一个点
+        with mock.patch.object(q, "_is_trading_time", lambda *args, **kwargs: True), \
+                mock.patch.object(q, "minute_points_degraded", side_effect=degraded), \
+                mock.patch.object(q, "_fetch_minute_primary", return_value=one), \
+                mock.patch.object(q, "fetch_minute_fallback", return_value=[]), \
+                mock.patch.object(q, "_sina_us_minute_points", return_value=None):
+            only = q.fetch_minute("usbrk.b")
+        self.assertEqual(len(only), 1)
+
+        with mock.patch.object(q, "_is_trading_time", lambda *args, **kwargs: True), \
+                mock.patch.object(q, "minute_points_degraded", side_effect=degraded), \
+                mock.patch.object(q, "_fetch_minute_primary", return_value=[]), \
+                mock.patch.object(q, "fetch_minute_fallback", return_value=one), \
+                mock.patch.object(q, "_sina_us_minute_points", return_value=None):
+            stale = q.fetch_minute("usbrk.b")
+        self.assertEqual(q.get_last_minute_source(), "fallback")
+        self.assertEqual(len(stale), 1)

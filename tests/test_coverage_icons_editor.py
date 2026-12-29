@@ -47,7 +47,7 @@ class MenuIconFailureResultTests(SFCase):
 
 APP_ICON_PX = 512      # Dock 用的应用图标边长；新用例引用它，不写裸 512（AGENTS §6 第 6 条）
 
-# 2026-10-23 用户要求图标带色块底（浅色外观浅灰、深色外观深色）。实测：色块占画布 80.5%，
+# 2026-10-23 用户要求图标带色块底；2026-12-29 起亮暗都用白底。实测：色块占画布 80.5%，
 # 四周各留约 10% 透明边；标志图形占色块宽约 56%、高约 55%。下面三个范围都留了余量，
 # 只拦"明显缩回去 / 撑满 / 贴边"，不拦抗锯齿与渲染器的细小差异。
 PLATE_MIN_FRACTION = 0.75           # 色块占画布边长的下限（实测 0.805）
@@ -57,7 +57,7 @@ MARK_MAX_FRACTION_OF_PLATE = 0.65   # 上限：再大就几乎贴住色块边缘
 # 随包 icon.png 与运行时出图的外框允许相差的像素（抗锯齿边缘），超过说明两者不同源。
 SHIPPED_ICON_BBOX_TOLERANCE_PX = 2
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLATE_HEX = {"light": "#e8ebf0", "dark": "#12151d"}   # 定稿底色；测试自己写一份，不引用被测常量
+PLATE_HEX = {"light": "#ffffff", "dark": "#ffffff"}   # 亮暗都是白底；测试自己写一份，不引用被测常量
 # 系统图标遮罩的左上角实测（2026-10-23，macOS 27.0.1，对已装 Skyrocket.app 取 NSWorkspace.iconForFile_
 # 的处理图、1024 像素、色块边长 824）。每项 = (距色块顶边的相对高度, 该行左缘离直边的相对距离)，
 # 都按色块边长归一。测试自己存一份，不引用被测常量，免得改常量时判据跟着一起变。
@@ -297,10 +297,10 @@ class TestAppIcon(IconCase):
         with self.assertRaises(AssertionError):
             self._assert_corner_matches_system_mask(old, "旧形状")
 
-    def test_light_plate_colour_is_the_approved_light_grey(self):
-        """浅色外观的底色是定稿的浅灰 #e8ebf0：取色块左侧中段一点（避开图形与圆角）。"""
+    def test_light_plate_colour_is_white(self):
+        """浅色外观的底色是白 #ffffff：取色块左侧中段一点（避开图形与圆角）。"""
         img = sf_icons.make_app_icon()
-        self.assertEqual(_plate_sample(img).name(), "#e8ebf0")
+        self.assertEqual(_plate_sample(img).name(), "#ffffff")
 
     def test_shipped_icon_png_is_drawn_at_the_same_scale_as_the_runtime_icon(self):
         """包体 icon.png（及由它同批出图的 icon.icns）必须与运行时 make_app_icon 同一个缩放。
@@ -323,22 +323,16 @@ class TestAppIcon(IconCase):
         这里不比像素外框，只确认它读得出来、且底色是浅灰：换了底色没重出 icns 会在这里红。"""
         shipped = QImage(os.path.join(REPO_ROOT, "icon.icns"))
         self.assertFalse(shipped.isNull(), "icon.icns 读不出来")
-        self.assertEqual(_plate_sample(shipped).name(), "#e8ebf0")
+        self.assertEqual(_plate_sample(shipped).name(), "#ffffff")
 
-    def test_dark_icon_has_the_dark_plate_and_the_light_ink(self):
-        """深色外观那一张：底 #12151d，红箭 #fe0118，浅墨 #f2f4f8；中心点仍是红箭。"""
+    def test_dark_mode_uses_the_same_white_icon(self):
+        """暗色外观不再另出黑底：底色、红箭都和浅色那张一样。"""
         img = sf_icons.make_app_icon("dark")
-        self.assertEqual(_plate_sample(img).name(), "#12151d")
+        self.assertEqual(_plate_sample(img).name(), "#ffffff")
         c = img.pixelColor(256, 256)
-        self.assertEqual((c.red(), c.green(), c.blue()), (0xFE, 0x01, 0x18), "中心应是深色档的红：%s" % c.name())
-        def count_light_ink(image):
-            # 浅墨 #f2f4f8 的最小通道是 242；浅灰底 #e8ebf0 是 232，所以阈值取两者之间的 238
-            return sum(1 for y in range(0, 512, 2) for x in range(0, 512, 2)
-                       if (lambda p: p.alpha() > 250 and min(p.red(), p.green(), p.blue()) > 238)(image.pixelColor(x, y)))
-
-        self.assertGreater(count_light_ink(img), 300, "深色档的浅墨竖笔缺失")
-        # 浅色那一张里不该有浅墨像素：证明两档确实是两套配色而不是同一张
-        self.assertEqual(count_light_ink(sf_icons.make_app_icon("light")), 0)
+        self.assertEqual((c.red(), c.green(), c.blue()), (0xF4, 0x00, 0x00), "中心应是浅色档的红：%s" % c.name())
+        light = sf_icons.make_app_icon("light")
+        self.assertEqual(_plate_sample(light).name(), _plate_sample(img).name())
 
     def test_dark_and_light_icons_share_the_same_geometry(self):
         """两档只换颜色，形状一个点不动：色块外框与图形外框逐点相同。"""
@@ -349,7 +343,7 @@ class TestAppIcon(IconCase):
 
     def test_unknown_mode_falls_back_to_the_light_icon(self):
         """传了不认识的档位，出浅色而不是抛错或出一张错图。"""
-        self.assertEqual(_plate_sample(sf_icons.make_app_icon("sepia")).name(), "#e8ebf0")
+        self.assertEqual(_plate_sample(sf_icons.make_app_icon("sepia")).name(), "#ffffff")
 
     def test_dark_icon_does_not_overwrite_the_light_copy_on_disk(self):
         """ICON_PATH 那份副产物只属于浅色档：深色档出图不能碰它，
@@ -359,7 +353,7 @@ class TestAppIcon(IconCase):
         self.assertFalse(before.isNull())
         sf_icons.make_app_icon("dark")
         after = QImage(sf_icons.ICON_PATH)
-        self.assertEqual(_plate_sample(after).name(), "#e8ebf0", "深色档把盘上的图覆盖了")
+        self.assertEqual(_plate_sample(after).name(), "#ffffff", "深色档把盘上的图覆盖了")
         self.assertEqual(before, after)
 
     def test_dark_icon_is_not_written_when_nothing_was_written_before(self):
@@ -570,8 +564,8 @@ class TestObjcDepsAndWorker(IconCase):
         self.assertEqual([k for k, _ in items], ["app_icon", "app_icon_dark"], "只发布浅、深两张，且浅色在前")
         light, dark = items[0][1], items[1][1]
         self.assertIsInstance(light, QImage)
-        self.assertEqual(_plate_sample(light).name(), "#e8ebf0", "第一张必须是浅色档")
-        self.assertEqual(_plate_sample(dark).name(), "#12151d", "第二张必须是深色档")
+        self.assertEqual(_plate_sample(light).name(), "#ffffff", "第一张必须是浅色档")
+        self.assertEqual(_plate_sample(dark).name(), "#ffffff", "暗色也必须是白底")
 
     def test_a_failing_dark_render_does_not_cost_the_light_icon(self):
         """两档各自成败：深色档渲染炸了，浅色那张照样已经发布。"""

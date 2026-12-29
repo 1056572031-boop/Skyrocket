@@ -174,6 +174,79 @@ class RuntimeState(object):
                 "activity": self._nap.diagnostics()}
 
 
+
+class SystemWakeWatch(object):
+    """Mac 从睡眠醒来时立刻回调。装不上就保持 armed=False，调用方继续用 5 秒帽。"""
+
+    def __init__(self):
+        self.armed = False
+        self._center = None
+        self._token = None
+        self._callback = None
+        self._block = None
+
+
+    def system_workspace(self):
+        import AppKit
+        return (AppKit.NSWorkspace.sharedWorkspace(),
+                AppKit.NSWorkspaceDidWakeNotification)
+
+    def start(self, callback, workspace=None):
+        if self.armed:
+            return True
+        self._callback = callback
+        try:
+            if workspace is None:
+                import sys
+                testing = "unittest" in sys.modules and not getattr(sys, "frozen", False)
+                if testing and not getattr(self, "use_system_workspace", False):
+                    return False
+                workspace, wake_name = self.system_workspace()
+            else:
+                wake_name = workspace.didWakeNotification()
+            center = workspace.notificationCenter()
+
+            def _fire(_note):
+                fn = self._callback
+                if fn is None:
+                    return
+                try:
+                    fn()
+                except Exception:
+                    return
+
+            self._block = _fire
+            token = center.addObserverForName_object_queue_usingBlock_(
+                wake_name, None, None, _fire)
+            if token is None:
+                self._block = None
+                return False
+            self._center = center
+            self._token = token
+            self.armed = True
+            return True
+        except Exception:
+            self.armed = False
+            self._block = None
+            self._center = None
+            self._token = None
+            return False
+
+    def stop(self):
+        center, token = self._center, self._token
+        self._center = None
+        self._token = None
+        self._callback = None
+        self._block = None
+        self.armed = False
+        if center is None or token is None:
+            return
+        try:
+            center.removeObserver_(token)
+        except Exception:
+            return
+
+
 def restore_ui_interval(trading):
     """恢复窗口后 UI 兜底看门狗的间隔：一律 1000ms。
 

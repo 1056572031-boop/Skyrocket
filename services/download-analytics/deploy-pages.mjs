@@ -351,7 +351,7 @@ for (let attempt = 0; attempt < 6 && !liveOk && Date.now() - readbackStarted < R
         method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(30000),
       });
       const target = entry.headers.get("location") || "";
-      if (entry.status !== 302 || target !== `https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0/${encodeURIComponent(asset)}`) {
+      if (entry.status !== 302 || target !== `https://github.com/1056572031-boop/Skyrocket/releases/download/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0/${encodeURIComponent(asset)}`) {
         return { asset, entry: entry.status, github: 0, ok: false };
       }
       const github = await fetch(target, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(30000) });

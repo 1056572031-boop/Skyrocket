@@ -84,6 +84,7 @@ from target_panel import TargetBubble
 # ---- 模块化拆分 sf_icons：显式导入（含私有名） ----
 from sf_icons import show_dock, start_icon_worker, button_pixmaps
 from sf_icons import system_icon_mode, connect_appearance_changed   # 图标随系统浅/深色外观切换
+from sf_icons import dock_should_keep_bundle_icon, clear_application_dock_icon
 from sf_icons import menu_icon   # v1.4.69：右键菜单行首图标（用户看图要求）
 from sf_icons import _ICON_QUEUE, _app_ready, _appkit_ready
 
@@ -123,7 +124,7 @@ from sf_target_controller import TargetController
 from sf_face_guard_controller import FaceGuardController, FaceGuardPort
 
 # ---- 模块化拆分 sf_runtime（v1.2.41 上帝类拆分第三步）：App Nap 省电 / 置顶 / 缩 Dock 运行状态 ----
-from sf_runtime import RuntimeState, restore_ui_interval
+from sf_runtime import RuntimeState, SystemWakeWatch, restore_ui_interval
 from sf_performance import PerformanceMonitor
 from sf_maintenance import BackgroundMaintenance
 from sf_anim_driver import AnimDriver
@@ -1363,6 +1364,8 @@ class FloatWindow(GlassMixin, RenderMixin, QWidget):
         # worker's notification if that worker is still finishing a request.
         self._quote_resched = threading.Event()
         self._minute_resched = threading.Event()
+        self._system_wake = SystemWakeWatch()
+        self._system_wake.start(self._resched_loops)
         # v1.2.71：立即拉取标志（切股 / 手动刷新 / Dock 恢复）。置位后由常驻
         # 行情线程与分时线程被叫醒后消费（在途请求先完成），取代原先"每次调用新建
         # 两条线程"的做法 —— 单次拉取最坏阻塞约 35s，连续触发会无上限堆积线程，
@@ -4204,6 +4207,12 @@ QMenu::separator {
         except Exception:
             boundary = 0.0
         try:
+            release = False
+            if self is not None:
+                watch = getattr(self, "_system_wake", None)
+                release = bool(getattr(watch, "armed", False))
+            if release:
+                return sched.nap_seconds(now, interval, boundary, release_cap=True)
             return sched.nap_seconds(now, interval, boundary)
         except Exception:
             return getattr(sched, "tick_seconds", 0.1)
@@ -4421,9 +4430,22 @@ QMenu::separator {
 
         深色那张没出好（后台失败）时沿用浅色，不会没有图标。外观没变、图也没变
         就什么都不做。QApplication.setWindowIcon 是 Qt 在 macOS 上换 Dock 图标的入口，
-        只设窗口图标不会动 Dock。"""
-        icon = self.app_icon_dark if (system_icon_mode() == "dark" and self.app_icon_dark is not None) \
-            else self.app_icon
+        只设窗口图标不会动 Dock。
+
+        包里的图标已经是当前外观时不再换程序坞：启动前系统显示的就是它，再贴一张
+        自己画的，底色和圆角都会变。窗口图标仍然换，那不会动程序坞。
+        """
+        mode = system_icon_mode()
+        if dock_should_keep_bundle_icon(mode):
+            if self._icon_shown == "bundle":
+                return
+            self._icon_shown = "bundle"
+            icon = self.app_icon_dark if (mode == "dark" and self.app_icon_dark is not None) else self.app_icon
+            if icon is not None:
+                self.setWindowIcon(icon)
+            clear_application_dock_icon()
+            return
+        icon = self.app_icon_dark if (mode == "dark" and self.app_icon_dark is not None) else self.app_icon
         if icon is None or icon is self._icon_shown:
             return
         self._icon_shown = icon
@@ -4554,6 +4576,7 @@ QMenu::separator {
                 self._minute_stale = False
                 self._need_redraw = True
                 self._repaint_now()
+            self._resched_loops()
         except Exception as exc:
             log_swallow("stock_float_window._on_session_boundary", exc)
         self._sync_dot_timer()
@@ -4628,12 +4651,28 @@ QMenu::separator {
         except Exception as _swallow_exc:
             log_swallow("stock_float_window._snap_to_edge", _swallow_exc)
 
+    def _poke_wake_reschedule(self):
+        """墙钟相对单调钟突然前跳，就是刚从睡眠回来，立刻重算拉取。"""
+        detector = getattr(self, "_ui_wake_detector", None)
+        if detector is None:
+            detector = WakeDetector()
+            self._ui_wake_detector = detector
+        try:
+            if detector.check(time.time(), time.monotonic()):
+                self._resched_loops()
+        except Exception:
+            return
+
     def _poll(self):
         # v1.2.48：running 门控 —— 退出流程将 self.running 置 False 后，任何仍可能
         # 触发的 _poll（如 QTimer.singleShot(0) 排队残留、收尾阶段的迟到轮询）直接
         # 返回，杜绝退出后残留的 UI 更新与网络访问。
         if not self.running:
             return
+        try:
+            self._poke_wake_reschedule()
+        except AttributeError:
+            pass
         ticks = getattr(self, "_target_ticks", None)
         if ticks is not None and ticks.persistent and ticks.unsaved_count() == 0:
             self._target_unsaved_warned = False
@@ -5736,6 +5775,7 @@ QMenu::separator {
                     self._dot_timer.start()
             elif self._dot_timer.isActive():
                 self._dot_timer.stop()
+                self._chart_raster = None
         except Exception:
             pass
 
@@ -5790,6 +5830,7 @@ QMenu::separator {
                 self._dot_timer.stop()
             except Exception:
                 pass
+            self._chart_raster = None
             self.update()
             return
         # 收展动画进行中，动画每帧的 resize 已经排过一次整窗帧（resizeEvent 里），
@@ -8076,6 +8117,12 @@ QMenu::separator {
         if runtime is not None:
             runtime.request_stop()
         self.running = False
+        watch = getattr(self, "_system_wake", None)
+        if watch is not None:
+            try:
+                watch.stop()
+            except Exception as exc:
+                log_swallow("stock_float_window.system_wake_stop", exc)
         # 唤醒所有可能在 _sleep/Event.wait 上长睡的线程，消除残余等待
         editor_wake = None
         try:

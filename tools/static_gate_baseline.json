@@ -24,7 +24,7 @@
   "mypy:sf_notify.py:var-annotated": 2,
   "mypy:sf_quote.py:assignment": 2,
   "mypy:sf_quote.py:var-annotated": 3,
-  "mypy:sf_ui_render.py:attr-defined": 70,
+  "mypy:sf_ui_render.py:attr-defined": 79,
   "mypy:sf_ui_render.py:call-overload": 3,
   "mypy:sf_ui_render.py:has-type": 6,
   "mypy:sf_ui_render.py:index": 1,

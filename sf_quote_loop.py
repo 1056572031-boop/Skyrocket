@@ -195,7 +195,8 @@ class QuoteLoopSchedule:
         """
         self.last = now
 
-    def nap_seconds(self, now, interval, boundary_seconds=0.0, cap=LOOP_TICK_CAP):
+    def nap_seconds(self, now, interval, boundary_seconds=0.0, cap=LOOP_TICK_CAP,
+                    release_cap=False):
         """本步该睡多久（v1.4.10 功耗）。返回秒数。
 
         原实现恒睡 tick_seconds(0.1s)，只为"到点能及时发现"。实测盘后两条常驻
@@ -210,12 +211,15 @@ class QuoteLoopSchedule:
         - min(…, boundary)：唯一允许早于 tick 醒来的理由 —— 09:30 开盘必须当场
           发现，不能等到下个节拍。boundary_seconds<=0 表示"算不出来/无边界"，
           此时不参与 min，退回纯节拍行为。
-        - min(…, cap)：兜底上限，任何未登记的状态变化最迟 cap 秒后被重新评估。
+        - min(…, cap)：兜底上限。边界未知时，任何未登记的状态变化最迟 cap 秒后
+          被重新评估。release_cap 只在边界已知且唤醒会立刻叫醒时才关掉。
         """
         due_in = (self.last + interval) - now if self.last is not None else 0.0
         nap = due_in if due_in > self.tick_seconds else self.tick_seconds
-        if boundary_seconds and boundary_seconds > 0:
+        bounded = bool(boundary_seconds and boundary_seconds > 0)
+        if bounded:
             nap = min(nap, boundary_seconds)
-        if cap and cap > 0:
-            nap = min(nap, cap)
+        if not (release_cap and bounded):
+            if cap and cap > 0:
+                nap = min(nap, cap)
         return nap if nap > 0 else self.tick_seconds

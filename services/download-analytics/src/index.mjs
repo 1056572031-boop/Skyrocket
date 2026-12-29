@@ -1,7 +1,7 @@
 import { landingPage } from "./landing.mjs";
 
 const RELEASE_BASE =
-  "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0/";
+  "https://github.com/1056572031-boop/Skyrocket/releases/download/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0/";
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const CURRENT_VERSION = "__CURRENT_VERSION__";
 // 构建时替换成数字（本版 DMG 的字节数）；未注入时保持字符串，页面就不显示大小。
@@ -25,9 +25,9 @@ const AUTOMATED_USER_AGENT = new RegExp([
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const ROUTES = new Set(["public", "release-check"]);
 const RELEASE_PAGE =
-  "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0";
+  "https://github.com/1056572031-boop/Skyrocket/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0";
 const MANIFEST_URL =
-  "https://raw.githubusercontent.com/1056572031-boop/StockFloat-TargetPrice-Releases/main/Skyrocket-update.json";
+  "https://raw.githubusercontent.com/1056572031-boop/Skyrocket/main/Skyrocket-update.json";
 const VERSION_CACHE_KEY = "https://skyrocket-downloads.pages.dev/__version-cache";
 // 只有正式域名允许搜索引擎收录首页；预览分支（review-*.pages.dev）等其他域名一律不收录。
 const PRODUCTION_HOST = "skyrocket-downloads.pages.dev";
@@ -307,7 +307,7 @@ function privacyPage() {
 <p>只打开本页不会保存任何标识。点击下载时，浏览器才会保存一个随机生成的标识（cookie，不含姓名等身份信息），并记录版本、文件、时间，以及该标识的哈希值。统计库不保存 IP、账号、设备信息或浏览器类型。</p>
 <p>同一浏览器在 ${EVENT_DEDUPE_SECONDS} 秒内重复下载同一文件只记录一次；搜索引擎、链接预览和明确标识的自动访问不写入统计，也不会创建 cookie。它们仍会正常跳转到官方下载。</p>
 <p>记录保存 ${RETENTION_DAYS} 天，到期后在访问或每日清理时删除。清除本站 cookie 后，新的下载不会再与之前的记录关联。</p>
-<p>需要查询或删除记录，请到 <a href="https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/issues">GitHub 问题页</a>留言说明需求。请不要在公开页面贴出 cookie 的值，维护者回复后再商定核对方式。</p>
+<p>需要查询或删除记录，请到 <a href="https://github.com/1056572031-boop/Skyrocket/issues">GitHub 问题页</a>留言说明需求。请不要在公开页面贴出 cookie 的值，维护者回复后再商定核对方式。</p>
 <p>应用内的自动更新不经过这里。</p>
 <p><a href="/">返回下载页</a></p></body></html>`, { "cache-control": "no-cache" });
 }

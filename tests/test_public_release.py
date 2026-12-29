@@ -1081,7 +1081,10 @@ class PublicReleaseCase(SFCase):
         owner = public.REPO.split("/", 1)[0].encode()
         number = owner.split(b"-", 1)[0]
         self.assertEqual(public.privacy_problems(public.REPO.encode(), "unused"), [])
+        previous = b"1056572031-boop/StockFloat-TargetPrice-Releases"
+        self.assertEqual(public.privacy_problems(previous, "unused"), [])
         self.assertTrue(public.privacy_problems(number, "unused"))
+        self.assertTrue(public.privacy_problems(previous + b"-copy", "unused"))
 
     def test_no_python_source_carries_a_personal_mailbox_the_public_export_would_refuse(self):
         # The public export refuses the whole release on the first such address, and it only runs at

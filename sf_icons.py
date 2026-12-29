@@ -4,6 +4,7 @@
 import math
 import os
 import queue
+import sys
 import threading
 from PyQt6.QtCore import (QPointF, QRectF, Qt)
 from PyQt6.QtGui import (QColor, QGuiApplication, QIcon, QImage, QLinearGradient, QPainter, QPainterPath,
@@ -65,7 +66,8 @@ MENU_ICON_KEYS = ("refresh", "eye_open", "eye_closed", "update", "diag")
 # 描边会不会把形状放大，QtSvg 与 Chrome 的口径不同（本轮实测：同一份描边markup，
 # 两个渲染器的外框差到 2 个图形单位），而 icon.icns 由 QtSvg 出图、
 # 设计稿由 Chrome 出图，靠描边撑形的话两边会画成两个东西。
-# 取色用定稿的浅色配色（浅灰底 #e8ebf0 / 偏橙红 #f40000 / 墨 #14181f），底色不画、留透明。
+# 取色用定稿的浅色图形色（偏橙红 #f40000 / 墨 #14181f）。底色不画在这份 SVG 里、留透明，
+# 由 render_app_icon 另铺白底。亮色和暗色都用这一张，不再出黑底。
 BRAND_LOGO_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="110" viewBox="-5 -5 110 110">'
     '<path fill="#f40000" d="M29.08 44.52A1 1 0 0 1 28.61 45.7L32.81 58.95A1 1 0 0 1 34.23 59.53L72.08 39.14A1 1 0 0 1 72.56 37.96L68.36 24.71A1 1 0 0 1 66.93 24.13L29.08 44.52Z"/>'
@@ -77,10 +79,9 @@ BRAND_LOGO_SVG = (
 
 # ---- 应用图标的色块底（2026-10-23，用户要求"跟程序图标一样有个色块底"）----
 # 上面的 BRAND_LOGO_SVG 本身仍然不带底（图形文件只有图形）；色块底由 render_app_icon 在出图时
-# 先画一块圆角方形、再把标志叠上去。浅色外观用浅灰底、深色外观用深色底，两档配色都是
-# 2026-10-22 定稿的那两套（浅：灰 #e8ebf0 / 偏橙红 #f40000 / 墨 #14181f；
-# 深：#12151d / 偏橙红 #fe0118 / 浅墨 #f2f4f8）。
-APP_ICON_PLATE_HEX = {"light": "#e8ebf0", "dark": "#12151d"}
+# 先画一块圆角方形、再把标志叠上去。2026-12-29 用户要求程序坞只保留白底：亮色和暗色都用
+# 同一张白底 #ffffff，图形仍是浅色档的偏橙红 #f40000 / 墨 #14181f，不再出黑底。
+APP_ICON_PLATE_HEX = {"light": "#ffffff", "dark": "#ffffff"}
 # 深色档只换两种图形色，形状一个点都不动：按"浅色 hex → 深色 hex"逐字替换。
 _BRAND_DARK_SWAP = {"#f40000": "#fe0118", "#14181f": "#f2f4f8"}
 
@@ -116,6 +117,62 @@ def brand_logo_svg(mode="light"):
 def icon_mode_from_scheme(scheme):
     """纯函数：Qt 的 ColorScheme → 'dark' | 'light'。Unknown（含离屏平台）按浅色。"""
     return "dark" if scheme == Qt.ColorScheme.Dark else "light"
+
+
+def plate_mode_of_color(red, green, blue, alpha):
+    """色块取样点是哪一档。只认纯白和纯黑，旧的灰底返回 None，免得误判后不换图。"""
+    if alpha < 200:
+        return None
+    if red >= 250 and green >= 250 and blue >= 250:
+        return "light"
+    if red <= 8 and green <= 8 and blue <= 8:
+        return "dark"
+    return None
+
+
+def bundle_icon_mode():
+    """已打包的程序坞图标是白底还是黑底。开发运行、读不到图时返回 None。"""
+    if not getattr(sys, "frozen", False):
+        return None
+    path = os.path.normpath(os.path.join(os.path.dirname(sys.executable), os.pardir, "Resources", "icon.icns"))
+    if not os.path.isfile(path):
+        return None
+    try:
+        img = QImage(path)
+        if img.isNull():
+            return None
+        color = img.pixelColor(int(img.width() * 0.18), img.height() // 2)
+        return plate_mode_of_color(color.red(), color.green(), color.blue(), color.alpha())
+    except Exception as exc:
+        log_swallow("sf_icons.bundle_icon_mode", exc)
+        return None
+
+
+def dock_should_keep_bundle_icon(system_mode):
+    """包里是白底时，亮色和暗色都沿用它，不要再 setWindowIcon。
+
+    程序没启动时，程序坞显示的就是这张图。启动后再贴一张自己画的，颜色和圆角都会变。
+    system_mode 保留给调用方，两档外观现在都不换底色。
+    """
+    return system_mode in ("light", "dark") and bundle_icon_mode() == "light"
+
+
+def clear_application_dock_icon():
+    """撤掉运行时贴上的程序坞图标，让系统重新显示包里的那张。
+
+    NSApp 只是外壳，离屏启动时它不是空的，里面的应用却是空的。
+    要先取出真正的应用；没有应用就跳过，不记成故障。
+    """
+    try:
+        from AppKit import NSApplication
+        app = NSApplication.sharedApplication()
+        if app is None:
+            return False
+        app.setApplicationIconImage_(None)
+        return True
+    except Exception as exc:
+        log_swallow("sf_icons.clear_application_dock_icon", exc)
+        return False
 
 
 def system_icon_mode():
@@ -212,8 +269,10 @@ def render_app_icon(mode="light", s=512):
     自绘蓝底蜡烛，并留一条 SWALLOWED：图标是用户天天看的东西，缺依赖时宁可旧造型，
     也不能静默没有图标。
     """
+    # 亮暗都用白底和浅色图形。传入 dark 不再换黑底（用户要求程序坞只有白底）。
     if mode not in APP_ICON_PLATE_HEX:
         mode = "light"
+    mode = "light"
     mark = svg_pixmap(brand_logo_svg(mode), s, content_scale=APP_ICON_CONTENT_SCALE)
     if mark is None:
         log_swallow("sf_icons.make_app_icon.logo", RuntimeError("品牌标志渲染不可用，退回旧自绘图标"))

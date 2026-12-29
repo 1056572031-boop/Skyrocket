@@ -44,9 +44,9 @@ MINUTE_URL = 'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/minute/query?c
 SEARCH_URL = 'https://smartbox.gtimg.cn/s3/?v=2&q=%s&t=all'
 EASTMONEY_SEARCH_URL = 'https://searchapi.eastmoney.com/api/suggest/get?input=%s&type=14&token=%s&count=%s'
 EASTMONEY_TOKEN_DEFAULT = 'D43BF722C8E33BDC906FB84D85E326E8'
-APP_VERSION = '1.50.0'
+APP_VERSION = '1.60.0'
 # 强制更新协议的发布序号；由 tools/release_sequence.py 分配并由发布链核对账本。
-RELEASE_SEQUENCE = 11
+RELEASE_SEQUENCE = 12
 # PREFETCH_GAP / FORCE_GAP 从无副作用模块再导出，供产品常量兼容访问。
 # v1.3.52：测试隔离改为**自动生效**（不再只靠 run_tests.sh 设环境变量）
 #   实测：工程师直接敲 `python -m unittest tests.test_xxx` 会绕过 run_tests.sh 的
@@ -105,7 +105,8 @@ VERSION_TEXT = 'v' + APP_VERSION
 # v1.4.68（2026-10-13）：复核批六件（含两处用户可见的"点了没反应"），默认 'beta'。
 #   稳定基线仍是 v1.4.64 —— 上面那句"下一版开工时必须翻回 'beta'"这轮照旧执行。
 # v1.50.0（2026-12-28）：用户明确本版起为正式版，并且以后都不再标注 Beta。
-#   不要把 RELEASE_STAGE 翻回 'beta'。当前稳定基线 = v1.50.0。
+#   不要把 RELEASE_STAGE 翻回 'beta'。
+# v1.60.0（2026-12-29）：沿用正式版。当前稳定基线在本版发出后改为 v1.60.0。
 RELEASE_STAGE = 'stable'
 # v1.4.108（2026-10-29）：用户口头确认"把当前版本定义为稳定版"，并明确选择同号转正（重新打包、
 #   删除线上同名资产后重传），所以这一版的包里是 'stable'。**下一版开工时必须翻回 'beta'**，
@@ -465,7 +466,7 @@ APP_DISPLAY_NAME = 'Skyrocket'
 BUNDLE_ID = 'com.skyrocket.app'
 # Public release identity. Keep these as string literals: standalone tools read
 # only these assignments without importing Qt or executing product configuration.
-RELEASE_REPO = '1056572031-boop/StockFloat-TargetPrice-Releases'
+RELEASE_REPO = '1056572031-boop/Skyrocket'
 RELEASE_TAG = '版本更新'
 SUPPORT_EMAIL = '1056572031@qq.com'
 UPDATE_MANIFEST_NAME = 'Skyrocket-update.json'

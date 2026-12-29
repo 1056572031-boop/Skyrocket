@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import threading
+import time
 import urllib.error
 from pathlib import Path
 from unittest import mock
@@ -311,6 +312,105 @@ class TestDownloadReuse(SFCase):
                  self.assertRaises(sf_update.UpdateError):
                 sf_update.download_update(info(digest="0" * 64))
             self.assertEqual(list(self.root.glob("*.zip")), [])
+
+    def test_timeout_after_finished_parts_continues_instead_of_failing(self):
+        rounds = []
+
+        def adaptive(update, part_path, state_path, cancel_event, timeout, progress_callback=None):
+            rounds.append(timeout)
+            cache = sf_update_cache.UpdateCache(part_path.parent)
+            if len(rounds) == 1:
+                part_path.write_bytes(b"\0" * update.archive_size)
+                cache.mark_resume(update, {0})
+                raise sf_update.UpdateError("The update request exceeded the total time limit.")
+            part_path.write_bytes(BODY)
+
+        self.track_patch(mock.patch.object(sf_update, "_download_adaptive", adaptive))
+        archive = sf_update.download_update(info(), timeout=300)
+        self.assertEqual(Path(archive).read_bytes(), BODY)
+        self.assertEqual(rounds, [300, 300])
+
+    def test_timeout_without_finished_parts_is_not_retried(self):
+        calls = []
+
+        def adaptive(update, part_path, state_path, cancel_event, timeout, progress_callback=None):
+            calls.append(timeout)
+            raise sf_update.UpdateError("The update request exceeded the total time limit.")
+
+        self.track_patch(mock.patch.object(sf_update, "_download_adaptive", adaptive))
+        with self.assertRaises(sf_update.UpdateError):
+            sf_update.download_update(info(), timeout=300)
+        self.assertEqual(calls, [300])
+
+    def test_repeated_timeout_stops_after_three_rounds(self):
+        calls = []
+
+        def adaptive(update, part_path, state_path, cancel_event, timeout, progress_callback=None):
+            calls.append(1)
+            part_path.write_bytes(b"\0" * update.archive_size)
+            sf_update_cache.UpdateCache(part_path.parent).mark_resume(update, set(range(len(calls))))
+            raise sf_update.UpdateError("The update request exceeded the total time limit.")
+
+        self.track_patch(mock.patch.object(sf_update, "_download_adaptive", adaptive))
+        with self.assertRaises(sf_update.UpdateError):
+            sf_update.download_update(info(), timeout=300)
+        self.assertEqual(len(calls), 3)
+
+    def test_cancel_between_rounds_discards_partial_download(self):
+        def adaptive(update, part_path, state_path, cancel_event, timeout, progress_callback=None):
+            part_path.write_bytes(b"\0" * update.archive_size)
+            sf_update_cache.UpdateCache(part_path.parent).mark_resume(update, {0})
+            cancel_event.set()
+            raise sf_update.UpdateError("The update request exceeded the total time limit.")
+
+        self.track_patch(mock.patch.object(sf_update, "_download_adaptive", adaptive))
+        with self.assertRaises(sf_update.UpdateCancelled):
+            sf_update.download_update(info(), timeout=300)
+        self.assertEqual(list(self.root.glob("*.part")), [])
+        self.assertEqual(list(self.root.glob("*.resume.json")), [])
+
+    def test_last_slice_interruption_continues_once_without_a_new_part(self):
+        update = info()
+        cache = sf_update_cache.UpdateCache(self.root)
+        cache.part_path(update).write_bytes(b"\0" * update.archive_size)
+        cache.mark_resume(update, {0})
+        calls = []
+
+        def adaptive(item, part_path, state_path, cancel_event, timeout, progress_callback=None):
+            calls.append(1)
+            if len(calls) == 1:
+                raise sf_update.UpdateInterrupted("The partial download read was interrupted.")
+            part_path.write_bytes(BODY)
+
+        self.track_patch(mock.patch.object(sf_update, "_download_adaptive", adaptive))
+        archive = sf_update.download_update(update, timeout=300)
+        self.assertEqual(Path(archive).read_bytes(), BODY)
+        self.assertEqual(len(calls), 2)
+
+    def test_same_parts_and_ordinary_error_are_not_retried(self):
+        update = info()
+        cache = sf_update_cache.UpdateCache(self.root)
+        cache.part_path(update).write_bytes(b"\0" * update.archive_size)
+        cache.mark_resume(update, {0})
+        calls = []
+
+        def adaptive(item, part_path, state_path, cancel_event, timeout, progress_callback=None):
+            calls.append(1)
+            raise sf_update.UpdateError("connect failed")
+
+        self.track_patch(mock.patch.object(sf_update, "_download_adaptive", adaptive))
+        with self.assertRaises(sf_update.UpdateError):
+            sf_update.download_update(update, timeout=300)
+        self.assertEqual(calls, [1])
+
+    def test_live_bytes_extend_budget_but_a_short_timeout_stays_fixed(self):
+        Budget = sf_update._DownloadBudget  # discipline-ok(R5): 时限对象没有公开入口，只验证「有数据就延长、短时限不延长」
+        live = Budget(1, stall=30, cap=100)
+        live.touch()
+        self.assertGreater(live - time.monotonic(), 20)
+        hard = Budget(1)
+        hard.touch()
+        self.assertLess(hard - time.monotonic(), 1.5)
 
 
 class TestDownloadResolution(SFCase):

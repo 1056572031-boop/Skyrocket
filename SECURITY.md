@@ -6,7 +6,7 @@
 
 ## 私下报告漏洞
 
-请使用发行仓库的 [GitHub 私密漏洞报告](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/security/advisories/new)。这需要登录 GitHub，报告内容不会作为公开 Issue 展示。普通使用问题请走 Issues。
+请使用发行仓库的 [GitHub 私密漏洞报告](https://github.com/1056572031-boop/Skyrocket/security/advisories/new)。这需要登录 GitHub，报告内容不会作为公开 Issue 展示。普通使用问题请走 Issues。
 
 报告中请提供版本、macOS 版本、最少复现步骤、影响及脱敏后的证据。不需要提供真实账号、密码、更新私钥、个人配置或完整诊断包；可以用测试数据复现。
 

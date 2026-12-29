@@ -85,6 +85,10 @@ class UpdateFatal(UpdateError):
     """
 
 
+class UpdateInterrupted(UpdateError):
+    """这一轮的连接或时限断了。已经落盘的分片还可以接着下。"""
+
+
 @dataclasses.dataclass(frozen=True)
 class UpdateInfo:
     """一份**已验签且已校验过**的线上更新清单，字段全部来自清单 JSON。
@@ -387,6 +391,45 @@ def _check_for_update(current_version, attempts, *, sequence_aware=False):
 #   从"整轮重来"降到"补一小段"。
 _PART_COUNT = 16
 _PART_ATTEMPTS = 4
+# 一轮总时限经常在最后几个分片用完。已完成的分片还在，就换一轮新时限接着下。
+# 没有新分片、也不是「最后一段中断」就停止，避免断网时把同一次失败重复三轮。
+_DOWNLOAD_ROUNDS = 3
+_DOWNLOAD_STALL_SEC = 60.0
+_DOWNLOAD_SLOW_BYTES_PER_SEC = 16 * 1024
+_DOWNLOAD_BUDGET_CAP_SEC = 1800.0
+
+
+class _DownloadBudget:
+    """还能收到数据就把截止时间往后推；没数据则停在调用方给的时限上。
+
+    remaining_budget 用「截止时间 - 现在」判断。__sub__ 每次读当前截止时间，
+    所以正在进行的读取也能看见延长后的时限。
+    """
+
+    def __init__(self, timeout, *, stall=_DOWNLOAD_STALL_SEC, cap=None):
+        now = time.monotonic()
+        self.stall = float(stall)
+        self.limit = now + (float(timeout) if cap is None else float(cap))
+        self.deadline = now + float(timeout)
+
+    def touch(self):
+        now = time.monotonic()
+        self.deadline = min(self.limit, max(self.deadline, now + self.stall))
+
+    def __sub__(self, other):
+        return self.deadline - other
+
+    def head(self, extra):
+        return min(self.deadline, time.monotonic() + extra)
+
+
+def _download_budget(timeout, size):
+    """短时限保持硬墙（测试用）。默认 300 秒则按慢速留够整包时间，上限 30 分钟。"""
+    if timeout < 300 or not isinstance(size, int) or size < 1:
+        return _DownloadBudget(timeout, cap=timeout)
+    slow = (size + _DOWNLOAD_SLOW_BYTES_PER_SEC - 1) // _DOWNLOAD_SLOW_BYTES_PER_SEC
+    cap = min(_DOWNLOAD_BUDGET_CAP_SEC, max(float(timeout), float(slow)))
+    return _DownloadBudget(timeout, cap=cap)
 
 
 def _download_ranges(size, parts=_PART_COUNT):
@@ -411,7 +454,7 @@ def _update_remaining(deadline, cancel_event=None):
     except ResponseCancelledError as exc:
         raise UpdateCancelled(i18n_text(None, 'update.download_cancelled')) from exc
     except ResponseDeadlineError as exc:
-        raise UpdateError(i18n_text(None, 'update.request_timeout')) from exc
+        raise UpdateInterrupted(i18n_text(None, 'update.request_timeout')) from exc
 
 
 def resolve_download_url(info, cancel_event, timeout, deadline=None):
@@ -424,7 +467,8 @@ def resolve_download_url(info, cancel_event, timeout, deadline=None):
     request = RestrictedRequest(
         _request_url(info.archive_url), method="HEAD",
         allowed_hosts=_ALLOWED_HOSTS,
-        deadline=min(deadline, time.monotonic() + UPDATE_MANIFEST_TIMEOUT_SEC),
+        deadline=deadline.head(UPDATE_MANIFEST_TIMEOUT_SEC) if isinstance(deadline, _DownloadBudget)
+        else min(deadline, time.monotonic() + UPDATE_MANIFEST_TIMEOUT_SEC),
         cancel_event=cancel_event,
         headers={"User-Agent": "Skyrocket-Updater", "Cache-Control": "no-cache"})
     try:
@@ -591,10 +635,10 @@ def _download_range(url, start, end, part_path, cancel_event, timeout,
                 raise UpdateCancelled(i18n_text(None, 'update.download_cancelled')) from exc
             except OSError:
                 # 读到一半连接断了/超时：换一条连接从断点接着来。
-                last_error = UpdateError(i18n_text(None, 'update.range_read_interrupted'))
+                last_error = UpdateInterrupted(i18n_text(None, 'update.range_read_interrupted'))
                 continue
         if offset != end + 1:
-            last_error = UpdateError(i18n_text(None, 'update.download_size_invalid'))
+            last_error = UpdateInterrupted(i18n_text(None, 'update.download_size_invalid'))
             continue
         return
     raise last_error or UpdateError(i18n_text(None, 'update.range_failed'))
@@ -633,7 +677,8 @@ def _worker_ladder(parts):
 def _download_adaptive(info, part_path, state_path, cancel_event, timeout,
                        progress_callback=None):
     # This budget is shared across HEAD, all workers, retries and fallback levels.
-    deadline = time.monotonic() + timeout
+    # 还有字节进来就把截止时间往后推，避免慢链路在 99% 被 300 秒整段掐断。
+    deadline = _download_budget(timeout, info.archive_size)
     ranges = _download_ranges(info.archive_size)
     cache = UpdateCache(part_path.parent)
     cache.ensure_identity_paths_safe(info)
@@ -655,6 +700,8 @@ def _download_adaptive(info, part_path, state_path, cancel_event, timeout,
         def report(delta):
             nonlocal received
             received += delta
+            if delta:
+                deadline.touch()
             with progress_lock:
                 # A retried part overwrites bytes already counted, rather than adding new coverage.
                 covered[index] = max(covered[index], min(received, ranges[index][1] - ranges[index][0] + 1))
@@ -729,27 +776,43 @@ def download_update(info, cancel_event=None, timeout=300, progress_callback=None
             cache.require_space(info)
             part_path = cache.part_path(info)
             state_path = cache.resume_path(info)
-            try:
-                _download_adaptive(info, part_path, state_path, local_cancel, timeout,
-                                   progress_callback)
+            no_progress_continuations = 0
+            for round_index in range(_DOWNLOAD_ROUNDS):
                 if local_cancel.is_set():
+                    cache.discard_partial_download(info)
                     raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
-                if not _file_matches(part_path, info.archive_size, info.archive_sha256):
-                    raise UpdateFatal(i18n_text(None, 'update.download_digest_failed'))
-                if local_cancel.is_set():
-                    raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
-                os.replace(part_path, cache.archive_path(info))
-                state_path.unlink(missing_ok=True)
-                return str(cache.archive_path(info))
-            except UpdateCancelled:
-                cache.discard_partial_download(info)
-                raise
-            except UpdateFatal:
-                cache.discard_partial_download(info)
-                raise
-            except UpdateError:
-                cache.preserve_interrupted_download(info)
-                raise
+                before = cache.load_resume(info) if part_path.is_file() else set()
+                try:
+                    _download_adaptive(info, part_path, state_path, local_cancel, timeout,
+                                       progress_callback)
+                    if local_cancel.is_set():
+                        raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
+                    if not _file_matches(part_path, info.archive_size, info.archive_sha256):
+                        raise UpdateFatal(i18n_text(None, 'update.download_digest_failed'))
+                    if local_cancel.is_set():
+                        raise UpdateCancelled(i18n_text(None, 'update.download_cancelled'))
+                    os.replace(part_path, cache.archive_path(info))
+                    state_path.unlink(missing_ok=True)
+                    return str(cache.archive_path(info))
+                except UpdateCancelled:
+                    cache.discard_partial_download(info)
+                    raise
+                except UpdateFatal:
+                    cache.discard_partial_download(info)
+                    raise
+                except UpdateError as exc:
+                    cache.preserve_interrupted_download(info)
+                    after = cache.load_resume(info) if part_path.is_file() else set()
+                    grew = after > before
+                    # 最后一段常常只写了一部分，完成名单还没变，界面已经是 99%。
+                    last_slice = (not grew and bool(after) and isinstance(exc, UpdateInterrupted)
+                                  and no_progress_continuations < 1)
+                    if (not grew and not last_slice) or round_index + 1 == _DOWNLOAD_ROUNDS:
+                        raise
+                    if not grew:
+                        no_progress_continuations += 1
+                    log_line("update download continuing after interruption; parts %d -> %d"
+                             % (len(before), len(after)), "WARNING")
     except UpdateCacheBusyError as exc:
         raise UpdateError(i18n_text(None, 'update.download_already_running')) from exc
     except UpdateCacheSpaceError as exc:

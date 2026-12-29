@@ -2209,10 +2209,12 @@ class RenderMixin:
             # 基准线、均价线、渐变填充、折线、末端呼吸点、"加载中"提示全不画，
             # 也不读写折线/均价线的 path 缓存（跳过即不碰，不会留脏值）。
             if rect.height() < CHART_MIN_DRAW_H:
+                self._chart_raster = None
                 _loading_note("chart", False)   # 图区没画出来，用户看不到“加载中”
                 return
             pts = self.minute_points
             if not pts:
+                self._chart_raster = None
                 p.setFont(self._font(FONT, FONT_CHART_HINT))
                 p.setPen(FG_DIM)
                 # 非交易时段（休市/未开盘/午间休市/已收盘）数据为空属正常，显示市场状态；
@@ -2226,24 +2228,125 @@ class RenderMixin:
                 return
             _loading_note("chart", False)
             m = self._chart_metrics(pts, rect)
-            # v1.4.14：这里**试过**把静态四项（基准线/均价线/渐变填充/折线）缓存成
-            # QPixmap，好让呼吸灯的 60 帧/秒不必然带来 6 倍绘制开销 —— 实测**不通过**：
-            # 主窗是 WA_TranslucentBackground，背景层本身带 alpha。把图表元素先合成到
-            # 透明底、再整块贴回来，等于让背景那一层被重复合成一次。逐像素比对结果是
-            # 13432 个采样像素里 46.2% 有差异、最大单通道差 255、差异像素平均差 63.2
-            # —— 肉眼可见，不是舍入噪声。要做对必须连背景一起缓存并用
-            # CompositionMode_Source 覆盖式贴回，那是另一场改动。
-            # 老板定的优先级是"帧率第一、功耗第二"，所以这里保留直接重绘，
-            # 用 CPU 换呼吸灯满帧。缓存方案留作后续（见 DELIVERY_CHECKLIST v1.4.14）。
-            self._draw_chart_base(p, rect, m)
-            self._draw_chart_avg(p, rect, m)
-            self._draw_chart_fill(p, rect, m)
-            self._draw_chart_line(p, rect, m)
+            try:
+                use_cache = self._chart_cache_applies(p)
+            except AttributeError:
+                use_cache = False
+            if not use_cache:
+                self._draw_chart_base(p, rect, m)
+                self._draw_chart_avg(p, rect, m)
+                self._draw_chart_fill(p, rect, m)
+                self._draw_chart_line(p, rect, m)
+                self._draw_chart_dot(p, rect, m)
+                if getattr(self, "_minute_stale", False):
+                    self._draw_chart_stale(p, rect, m)
+                return
+            key = self._chart_raster_key(rect, m)
+            cached = self._chart_raster if isinstance(getattr(self, "_chart_raster", None), tuple) else None
+            image = cached[1] if cached is not None and len(cached) >= 3 and cached[0] == key else None
+            origin = cached[2] if image is not None else None
+            if image is None or origin is None:
+                image, origin = self._render_chart_raster(rect, m)
+                self._chart_raster = (key, image, origin)
+            self._blit_chart_raster(p, image, origin)
             self._draw_chart_dot(p, rect, m)
+
+        def _chart_cache_applies(self, painter):
+            """只在画布和本窗口一样大时缓存。别的离屏尺寸仍直接画。"""
+            try:
+                if self._chart_raster_bypass:
+                    return False
+            except AttributeError:
+                return False
+            try:
+                device = painter.device()
+                if device is self:
+                    return True
+                if not isinstance(device, QImage):
+                    return False
+                dpr = float(device.devicePixelRatio() or 1.0)
+                if dpr <= 0:
+                    dpr = 1.0
+                return (abs(device.width() / dpr - float(self.width())) <= 1.0
+                        and abs(device.height() / dpr - float(self.height())) <= 1.0)
+            except Exception:
+                return False
+
+        def _draw_chart_static_direct(self, painter, rect, m):
+            self._draw_chart_base(painter, rect, m)
+            self._draw_chart_avg(painter, rect, m)
+            self._draw_chart_fill(painter, rect, m)
+            self._draw_chart_line(painter, rect, m)
+            self._draw_chart_dot(painter, rect, m)
             if getattr(self, "_minute_stale", False):
-                # v1.4.7：盘中重连中 —— 曲线保留，状态由顶部标签标识，
-                # 不再用遮罩压暗走势。
-                self._draw_chart_stale(p, rect, m)
+                self._draw_chart_stale(painter, rect, m)
+
+        def _color_rgba(self, color):
+            try:
+                return (int(color.red()), int(color.green()), int(color.blue()), int(color.alpha()))
+            except Exception:
+                return None
+
+        def _chart_raster_key(self, rect, m):
+            try:
+                dim = self._glass_dim()
+            except Exception:
+                dim = None
+            try:
+                dpr = float(self.devicePixelRatioF() or 1.0)
+            except Exception:
+                dpr = 1.0
+            if dpr <= 0:
+                dpr = 1.0
+            return (
+                getattr(self, "_line_ver", 0), getattr(self, "code", ""),
+                m.get("n"), m.get("lo"), m.get("hi"), m.get("pre_close"),
+                self._color_rgba(m.get("color")), chart_current_price(self),
+                float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()),
+                int(self.width()), int(self.height()), round(dpr, 3),
+                getattr(self, "_bg_mode", None), bool(getattr(self, "_bg_effect", False)),
+                getattr(self, "_glass_backend", None), dim,
+                bool(getattr(self, "_minute_stale", False)), id(self._draw_chart_fill),
+            )
+
+        def _render_chart_raster(self, rect, m):
+            dpr = float(self.devicePixelRatioF() or 1.0)
+            if dpr <= 0:
+                dpr = 1.0
+            width, height = int(self.width()), int(self.height())
+            image = QImage(max(1, int(round(width * dpr))), max(1, int(round(height * dpr))),
+                           QImage.Format.Format_ARGB32_Premultiplied)
+            image.setDevicePixelRatio(dpr)
+            image.fill(0)
+            painter = QPainter(image)
+            try:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                self._paint_background(painter, width)
+                self._draw_chart_base(painter, rect, m)
+                self._draw_chart_avg(painter, rect, m)
+                self._draw_chart_fill(painter, rect, m)
+                self._draw_chart_line(painter, rect, m)
+                if getattr(self, "_minute_stale", False):
+                    self._draw_chart_stale(painter, rect, m)
+            finally:
+                painter.end()
+            pad = 2.0
+            left, top = max(0.0, rect.left() - pad), max(0.0, rect.top() - pad)
+            right, bottom = min(float(width), rect.right() + pad), min(float(height), rect.bottom() + pad)
+            crop = image.copy(int(round(left * dpr)), int(round(top * dpr)),
+                              max(1, int(round((right - left) * dpr))),
+                              max(1, int(round((bottom - top) * dpr))))
+            crop.setDevicePixelRatio(dpr)
+            return crop, QPointF(left, top)
+
+        def _blit_chart_raster(self, painter, image, origin):
+            painter.save()
+            try:
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+                painter.drawImage(origin, image)
+            finally:
+                painter.restore()
 
         def _draw_chart_stale(self, p, rect, m=None):
             """只记录顶部滞后标签与基准线的净空，不向图内绘制任何像素。"""

@@ -36,7 +36,7 @@ PyQt6 采用 **GPLv3** 许可证。GPLv3 要求：将包含 GPL 组件的程序�
 
 - 本项目自身源码：GPL-3.0-only，完整许可见随包 `licenses/LICENSE` 或源码根目录 `LICENSE`。
   每次发行均提供对应源码 ZIP，公开源码位于
-  https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/tree/public-source 。
+  https://github.com/1056572031-boop/Skyrocket/tree/public-source 。
 - 界面图标等资源：本应用自有资源，不涉及第三方许可。
 
 ## 内置数字字体 — D-DIN（SIL Open Font License 1.1）

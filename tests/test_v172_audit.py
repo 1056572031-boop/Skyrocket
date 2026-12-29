@@ -19,7 +19,8 @@ class TestMinuteFallbackEntry(unittest.TestCase):
         pts = [("10:00", 10.0, 10.0)]
         with patch.object(sf_quote, "_fetch_minute_primary", return_value=[]), \
              patch.object(sf_quote, "fetch_minute_fallback", return_value=pts) as fallback, \
-             patch.object(sf_quote, "_is_trading_time", return_value=True):
+             patch.object(sf_quote, "_is_trading_time", return_value=True), \
+             patch.object(sf_quote, "minute_auction_waiting", return_value=False):
             self.assertEqual(sf_quote.fetch_minute("sh600519"), pts)
         fallback.assert_called_once_with("sh600519")
 

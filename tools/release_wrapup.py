@@ -105,15 +105,30 @@ def find_unique(tree: Path, version: str, digest: str) -> Path:
     return hits[0]
 
 
+def _same_published_package(candidate_fp: Any, complete_fp: Any) -> bool:
+    """候选记录保留凭据当时的源码指纹；完成记录保留冻结构建指纹。两边的安装包哈希必须相同。"""
+    if candidate_fp == complete_fp:
+        return True
+    if not isinstance(candidate_fp, dict) or not isinstance(complete_fp, dict):
+        return False
+    artifacts = candidate_fp.get("artifacts")
+    if not isinstance(artifacts, list) or not artifacts or artifacts != complete_fp.get("artifacts"):
+        return False
+    candidate_source = candidate_fp.get("source")
+    complete_source = complete_fp.get("source")
+    return (isinstance(candidate_source, str) and bool(candidate_source.strip())
+            and isinstance(complete_source, str) and bool(complete_source.strip()))
+
+
 def find_complete(tree: Path, version: str, fingerprint: Any) -> Path:
-    """The one stage=complete record bound to the same artifact fingerprint as the candidate."""
+    """The one stage=complete record for the same published package as the candidate."""
     hits = []
     for path in sorted(tree.glob("quality-v%s*.json" % version)):
         if path.name.endswith(".manifest.json"):
             continue
         data = read_json(path)
         stage = (data.get("release_qualification") or {}).get("stage")
-        if stage == "complete" and data.get("artifact_fingerprint") == fingerprint:
+        if stage == "complete" and _same_published_package(fingerprint, data.get("artifact_fingerprint")):
             hits.append(path)
     if len(hits) != 1:
         raise WrapupError("expected exactly one complete-stage record bound to the candidate, found %d"

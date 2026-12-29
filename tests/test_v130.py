@@ -164,7 +164,8 @@ class TestFetchMinuteReturn(_WinBase):
 
     def test_empty_returns_false(self):
         with patch.object(m, "fetch_minute", return_value=[]), \
-             patch.object(m, "_is_trading_time", return_value=True):
+             patch.object(m, "_is_trading_time", return_value=True), \
+             patch.object(m, "minute_auction_waiting", return_value=False):
             self.assertFalse(self.win._fetch_minute())
 
     def test_exception_returns_false(self):

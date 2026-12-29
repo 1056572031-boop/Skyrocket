@@ -118,6 +118,15 @@ def _us_clear_clock(local_date):
     return datetime.time(13, 0, 30) if local_date is not None and local_date.isoformat() in _US_EARLY_CLOSE else datetime.time(16, 0, 30)
 
 
+def _previous_us_trading_day(day):
+    day = day - datetime.timedelta(days=1)
+    for _ in range(10):
+        if day.weekday() < 5 and not _market_holiday("us", day):
+            return day
+        day -= datetime.timedelta(days=1)
+    return day
+
+
 def _market_holiday(market, local_date):
     if market == "a":
         return is_holiday(local_date)
@@ -175,9 +184,13 @@ def market_session(code="", now=None):
             phase = "closed"
         else:
             phase = "regular"
-    clear_local = _datetime_module.datetime.combine(local_date, _datetime_module.time(16, 10, 30) if market == "hk"
-                                                    else _datetime_module.time(16, 0, 30) if market == "us"
-                                                    else _datetime_module.time(15, 0, 30), tzinfo=local_now.tzinfo)
+    if market == "hk":
+        clear_clock = _datetime_module.time(16, 10, 30)
+    elif market == "us":
+        clear_clock = _us_clear_clock(local_date)
+    else:
+        clear_clock = _datetime_module.time(15, 0, 30)
+    clear_local = _datetime_module.datetime.combine(local_date, clear_clock, tzinfo=local_now.tzinfo)
     if market == "us":
         clear_at = clear_local.astimezone(_BEIJING_TZ)
     else:
@@ -336,6 +349,15 @@ def quote_is_current(quote, now=None):
             return stamp.date() == day
         day -= datetime.timedelta(days=1)
     return False
+
+
+def _usable_us_quote(quote):
+    """美股这条能不能拿来显示：价格得是正数，而且时间是当前这一档。"""
+    try:
+        price = float(quote.get("price"))
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return math.isfinite(price) and price > 0 and quote_is_current(quote)
 
 
 def ensure_current_quote(code, quote, now=None):
@@ -896,10 +918,9 @@ def fetch_quote(code):
             quick = fetch_quote_fallback(code)
         except Exception:
             quick = None
-        if quick is not None:
+        if _usable_us_quote(quick):
             _reset_format_error("quote")
-            if quote_is_current(quick):
-                _reset_degraded_source()
+            _reset_degraded_source()
             _LAST_QUOTE_SOURCE = "sina"
             return quick
     try:
@@ -918,6 +939,8 @@ def fetch_quote(code):
         _bump_format_error("quote", "QUOTE", code, exc)
         try:
             q = fetch_quote_fallback(code)
+            if _market_of(code) == "us" and not _usable_us_quote(q):
+                raise exc
             log_line("quote fallback(tencent->sina) ok code=%s" % code, "WARNING")
             _LAST_QUOTE_SOURCE = "sina"
             # v1.2.69：备源成功即视为有效数据，复位格式错误计数，避免主源偶发
@@ -934,6 +957,8 @@ def fetch_quote(code):
         # 网络异常（主源不可达）也尝试备用源：单源故障可降级，界面不至于长期"网络异常"
         try:
             q = fetch_quote_fallback(code)
+            if _market_of(code) == "us" and not _usable_us_quote(q):
+                raise exc
             log_line("quote net-fail fallback(tencent->sina) ok code=%s" % code, "WARNING")
             _LAST_QUOTE_SOURCE = "sina"
             # v1.2.69：同上，备源成功复位格式错误计数
@@ -992,7 +1017,8 @@ def _fetch_quote_primary(code):
         pass
     return QuoteData({
         # v1.2.65：同 fallback —— 出口处归一小数位，保证主备源宽度一致
-        "name": fields[1], "code": fields[2], "price": _norm_price(code, fields[3]),
+        "name": fields[1], "code": code if _market_of(code) == "us" else fields[2],
+        "price": _norm_price(code, fields[3]),
         "pre_close": fields[4],
         "change": _optional_quote_field(fields, 31), "pct": _optional_quote_field(fields, 32),
         "high": _optional_quote_field(fields, 33), "low": _optional_quote_field(fields, 34),
@@ -1370,15 +1396,157 @@ def _ordered_minute_points(points):
     return points
 
 
+_us_minute_secid: dict[str, str] = {}
+_us_minute_secid_dead: dict[str, float] = {}
+_us_minute_series: dict[str, tuple[str, list[tuple[str, float, float | None]]]] = {}
+_SINA_US_MINUTE_URL = (
+    "https://stock.finance.sina.com.cn/usstock/api/jsonp.php/var/"
+    "US_MinlineService.getMinline?symbol=%s&type=1"
+)
+
+
+def _beijing_text_to_new_york(text):
+    try:
+        naive = datetime.datetime.strptime(str(text).strip(), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return "", ""
+    ny = naive.replace(tzinfo=_BEIJING_TZ).astimezone(_NEW_YORK_TZ)
+    return ny.date().isoformat(), ny.strftime("%H:%M")
+
+
+def _trend_rows(secid, retries):
+    raw = http_get(MINUTE_URL_FALLBACK % secid, gbk=False,
+                   timeout=MINUTE_HTTP_TIMEOUT, retries=retries)
+    data = json.loads(raw).get("data") or {}
+    return data.get("trends") or []
+
+
+def _load_minute_trends(code):
+    if _market_of(code) != "us":
+        return _trend_rows(_secid(code), MINUTE_HTTP_RETRIES)
+    ticker = (code or "").strip().lower()[2:]
+    cached = _us_minute_secid.get(ticker)
+    now_m = time.monotonic()
+    if not cached and _us_minute_secid_dead.get(ticker, 0) > now_m:
+        return []
+    if cached:
+        responded = False
+        for _attempt in range(2):
+            try:
+                trends = _trend_rows(cached, 1)
+            except Exception:
+                continue
+            responded = True
+            if trends:
+                _us_minute_secid_dead.pop(ticker, None)
+                return trends
+            break
+        if not responded:
+            return []
+        _us_minute_secid.pop(ticker, None)
+    saw_empty = False
+    for segment in ("105", "106", "107"):
+        for form in (ticker, ticker.upper()):
+            secid = "%s.%s" % (segment, form)
+            try:
+                trends = _trend_rows(secid, 0)
+            except Exception:
+                continue
+            saw_empty = True
+            if trends:
+                _us_minute_secid[ticker] = secid
+                _us_minute_secid_dead.pop(ticker, None)
+                return trends
+    if saw_empty:
+        _us_minute_secid_dead[ticker] = now_m + 60
+    return []
+
+
+def _remember_us_minutes(code, points):
+    if _market_of(code) != "us" or not points or minute_points_degraded(code, points):
+        return
+    ticker = (code or "").strip().lower()[2:]
+    _us_minute_series[ticker] = (getattr(points, "day", ""), [tuple(point) for point in points])
+
+
+def _merge_us_minutes(code, primary_pts):
+    ticker = (code or "").strip().lower()[2:]
+    saved = _us_minute_series.get(ticker)
+    if not saved:
+        return None
+    day, rows = saved
+    today = _beijing_now().astimezone(_NEW_YORK_TZ).date().isoformat()
+    if day != today:
+        return None
+    points = MinutePoints((tuple(point) for point in rows), day=day)
+    if not primary_pts or not points:
+        return points or None
+    last = primary_pts[-1]
+    key = str(last[0]).replace(":", "")[:4]
+    if not (len(key) == 4 and key.isdigit()):
+        return points
+    for index, point in enumerate(points):
+        if str(point[0]).replace(":", "")[:4] == key:
+            points[index] = (point[0], last[1], point[2] if len(point) > 2 else None)
+            return points
+    if key >= str(points[-1][0]).replace(":", "")[:4]:
+        points.append((key[:2] + ":" + key[2:], last[1], last[2] if len(last) > 2 else None))
+    return _ordered_minute_points(points)
+
+
+def _sina_us_minute_points(code):
+    ticker = (code or "").strip().lower()[2:]
+    if not ticker:
+        return None
+    raw = http_get(
+        _SINA_US_MINUTE_URL % urllib.parse.quote(ticker),
+        gbk=False, timeout=MINUTE_HTTP_TIMEOUT, retries=1,
+        headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"})
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    block = (json.loads(raw[start:end + 1]).get("minline_1") or [None])[0]
+    if not isinstance(block, dict):
+        return None
+    first = block.get("first_min") or []
+    if len(first) < 4:
+        return None
+    day = str(first[0])
+    hour_text, minute_text = str(first[1]).split(":")[:2]
+    minute = int(hour_text) * 60 + int(minute_text)
+    price = float(first[3])
+    if not math.isfinite(price) or price <= 0:
+        return None
+    now_et = _beijing_now().astimezone(_NEW_YORK_TZ)
+    same_day = day == now_et.date().isoformat()
+    try:
+        session_day = datetime.date.fromisoformat(day)
+    except ValueError:
+        return None
+    limit = (min(now_et.hour * 60 + now_et.minute, _us_close_minute(now_et.date()))
+             if same_day else _us_close_minute(session_day))
+    points = MinutePoints(day=day)
+    if 9 * 60 + 30 <= minute <= limit:
+        points.append(("%02d:%02d" % (minute // 60, minute % 60), price, None))
+    for row in block.get("other_min") or []:
+        minute += 1
+        if minute > limit:
+            break
+        try:
+            price = float(row[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not math.isfinite(price) or price <= 0:
+            continue
+        points.append(("%02d:%02d" % (minute // 60, minute % 60), price, None))
+    if len(points) < 2:
+        return None
+    return points
+
+
 def fetch_minute_fallback(code):
-    """备用分时源（东财 trends2）：主源异常/网络失败时降级。
-    返回与 _fetch_minute_primary 同构的 points [(time, price, avg), ...]；
-    东财 trends 行：时间,开,收,高,低,量,额,均价（收=parts[2]，均价=parts[7]）。"""
-    secid = _secid(code)
-    j = json.loads(http_get(MINUTE_URL_FALLBACK % secid, gbk=False,
-                            timeout=MINUTE_HTTP_TIMEOUT, retries=MINUTE_HTTP_RETRIES))
-    d = j.get("data") or {}
-    trends = d.get("trends") or []
+    """备用分时源（东财 trends2）：主源异常/网络失败时降级。"""
+    trends = _load_minute_trends(code)
     # v1.2.72 第6轮走查：备用源也必须以北京时间裁剪。此前主源已改为
     # _beijing_now()，备用源却仍读本机时间；系统时区不在 UTC+8 时，北京盘中会
     # 错判为休市/前一日，分时图可能保留昨日全量或被错误裁短。
@@ -1396,14 +1564,16 @@ def fetch_minute_fallback(code):
         if len(parts) < 8:
             continue
         t_part = parts[0].strip()
-        # 东财时间形如 "2026-08-21 09:30"，取 HH:MM 与主源格式对齐
-        hm_part = t_part.split()[-1] if " " in t_part else t_part
-        source_day = _minute_source_day(t_part.split()[0]) if " " in t_part else ""
+        if market == "us" and " " in t_part:
+            source_day, hm_part = _beijing_text_to_new_york(t_part)
+        else:
+            hm_part = t_part.split()[-1] if " " in t_part else t_part
+            source_day = _minute_source_day(t_part.split()[0]) if " " in t_part else ""
         if " " in t_part and (not source_day or source_day > now_local.date().isoformat()):
             continue
-        # 交易时段严格校验日期为当日，防 fallback 返回昨日/缓存数据画错进度
         if cur_only and " " in t_part:
-            if t_part.split()[0] not in today_strs:
+            day_text = source_day if market == "us" else t_part.split()[0]
+            if day_text not in today_strs:
                 continue
         hm = hm_part.replace(":", "")
         if len(hm) != 4 or not hm.isdigit() or int(hm[:2]) > 23 or int(hm[2:]) > 59:
@@ -1510,27 +1680,52 @@ def fetch_minute(code):
     """
     global _LAST_MINUTE_SOURCE
     primary_empty = False
+    degraded = False
+    primary_pts = None
     try:
-        pts = _fetch_minute_primary(code)
-        if pts or not _is_trading_time(code=code) or minute_auction_waiting(code=code):
+        primary_pts = _fetch_minute_primary(code)
+        trading = _is_trading_time(None, code) and not minute_auction_waiting(None, code)
+        degraded = bool(primary_pts) and trading and minute_points_degraded(code, primary_pts)
+        if primary_pts and not degraded:
             _reset_format_error("minute")
-            if pts:
-                _LAST_MINUTE_SOURCE = "primary"
-                _reset_minute_fallback()      # 主源活着：降级日志的计数与手表归零
-            return pts
-        # 主源结构完整但盘中没有点集：这是降级条件，不是接口格式坏了，不能
-        # 累加 FORMAT ERROR（否则备用源正常时仍会把日志刷成"接口格式变更"）。
-        primary_empty = True
-        raise QuoteDataError("minute primary returned empty points during trading")
+            _LAST_MINUTE_SOURCE = "primary"
+            _reset_minute_fallback()
+            return primary_pts
+        if not trading:
+            _reset_format_error("minute")
+            return primary_pts
+        primary_empty = not primary_pts
+        raise QuoteDataError("minute primary unusable during trading")
     except Exception as exc:
-        if not primary_empty and isinstance(exc, (ValueError, TypeError, KeyError,
-                                                   AttributeError, QuoteDataError)):
+        if (not primary_empty and not degraded and isinstance(
+                exc, (ValueError, TypeError, KeyError, AttributeError, QuoteDataError))):
             _bump_format_error("minute", "MINUTE", code, exc)
         try:
             t0 = time.monotonic()
             pts = fetch_minute_fallback(code)
             elapsed_ms = int((time.monotonic() - t0) * 1000)
             _reset_format_error("minute")
+            if pts and not minute_points_degraded(code, pts):
+                _remember_us_minutes(code, pts)
+                _LAST_MINUTE_SOURCE = "fallback"
+                _note_minute_fallback(code, exc, elapsed_ms)
+                return pts
+            if _market_of(code) == "us":
+                try:
+                    sina_pts = _sina_us_minute_points(code)
+                except Exception:
+                    sina_pts = None
+                if sina_pts and not minute_points_degraded(code, sina_pts):
+                    _remember_us_minutes(code, sina_pts)
+                    _LAST_MINUTE_SOURCE = "fallback"
+                    return sina_pts
+            kept = _merge_us_minutes(code, primary_pts)
+            if kept:
+                _LAST_MINUTE_SOURCE = "fallback"
+                return kept
+            if primary_pts:
+                _LAST_MINUTE_SOURCE = "primary"
+                return primary_pts
             if pts:
                 _LAST_MINUTE_SOURCE = "fallback"
                 _note_minute_fallback(code, exc, elapsed_ms)
@@ -1703,7 +1898,10 @@ def _fetch_minute_primary(code):
             except (TypeError, ValueError, OverflowError):
                 continue
         points.append((parts[0], price, avg))
-    return _ordered_minute_points(points)
+    points = _ordered_minute_points(points)
+    if market == "us" and points and not points.day and cur_only:
+        points.day = today.isoformat()
+    return points
 
 def eastmoney_search_bj(keyword, count=8):
     """东财 suggest 搜索兜底，仅返回北交所(京A/_TB)股票，代码统一为 bj 前缀。
@@ -1783,7 +1981,7 @@ def _search_security(market, symbol, kind):
     return "", ""
 
 
-def search_stocks(keyword):
+def search_stocks(keyword, _dot_retry=True):
     """股票搜索编排器：缓存 → 本地确定匹配 → 腾讯主搜 ∥ 东财北交所兜底 → 本地模糊救场。
 
     名称搜索只在没有任何股票命中时，才把沪深 ETF / LOF 和指数作为候选（搜「沪深300」
@@ -1912,6 +2110,15 @@ def search_stocks(keyword):
             out = list(universe.match_fuzzy(kw, SEARCH_MAX_RESULTS))
         except Exception:
             out = []
+    if (_dot_retry and not out and not wanted and kw.isascii() and kw.isalpha()
+            and len(kw) >= 3 and "." not in kw):
+        dotted = kw[:-1] + "." + kw[-1]
+        if us_ticker(dotted):
+            alt = [row for row in search_stocks(dotted, _dot_retry=False)
+                   if row[0].startswith("us") and row[0][2:].replace(".", "") == kw]
+            if alt:
+                out = alt
+                answered = True
     # 只缓存"主搜索确实答复过、且有结果"的搜索。空结果一律不缓存：联网失败、腾讯答了
     # 但东财北交所兜底静默失败，两种情况从这里看都是 []，分不出"确实没有"。占 5 分钟
     # 缓存会让同一个词在网络恢复、字典装载后仍然搜不到（2026-10-29 走查实测：断网搜

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """应用图标随系统浅/深色外观切换（2026-10-23，用户要求）。
 
-要的效果：系统是浅色外观，图标用浅灰色块底；系统是深色外观，图标用深色色块底。
-包体 icon.icns 是固定的一张（浅灰底），运行时的 Dock 图标与窗口图标按外观换。
+要的效果：亮色和暗色都用白底，程序坞不跟着外观换另一张底色。
+包体 icon.icns 是这一张白底。外观和包里一致时，运行时不再另贴程序坞图标。
 
 判据分三层，每层都配反向对照：
   1. 纯函数层：深色 markup 只换两种颜色、形状不动；外观枚举到档位的映射；
@@ -35,7 +35,7 @@ except ImportError:                                            # 以包形式被
     from tests._base import SFCase                             # noqa: E402
 
 
-LIGHT_PLATE, DARK_PLATE = "#e8ebf0", "#12151d"     # 定稿底色；测试自己写一份，不引用被测常量
+LIGHT_PLATE, DARK_PLATE = "#ffffff", "#ffffff"     # 亮暗都是白底；测试自己写一份，不引用被测常量
 ICON_PROBE_PX = 128                                 # 窗口层用的小图边长，够取样又快
 PLATE_SAMPLE_X = 0.18                               # 色块左侧中段，在标志左边、避开圆角
 
@@ -76,6 +76,65 @@ class TestBrandLogoMarkup(SFCase):
     def test_unknown_mode_is_treated_as_light(self):
         self.assertEqual(sf_icons.brand_logo_svg("sepia"), sf_icons.BRAND_LOGO_SVG)
         self.assertEqual(sf_icons.brand_logo_svg(None), sf_icons.BRAND_LOGO_SVG)
+
+
+class TestBundleIconMatchesAppearance(SFCase):
+    def test_only_pure_white_and_pure_black_count(self):
+        self.assertEqual(sf_icons.plate_mode_of_color(255, 255, 255, 255), "light")
+        self.assertEqual(sf_icons.plate_mode_of_color(0, 0, 0, 255), "dark")
+        self.assertIsNone(sf_icons.plate_mode_of_color(232, 235, 240, 255), "旧浅灰不能当成已经对上的白底")
+        self.assertIsNone(sf_icons.plate_mode_of_color(18, 21, 29, 255), "旧深灰不能当成已经对上的黑底")
+        self.assertIsNone(sf_icons.plate_mode_of_color(255, 255, 255, 0))
+
+    def test_an_unfrozen_process_does_not_keep_the_bundle_icon(self):
+        """测试和直接跑源码都没有「启动前的程序坞图标」，必须照常贴图。"""
+        self.assertFalse(sf_icons.dock_should_keep_bundle_icon("dark"))
+        self.assertFalse(sf_icons.dock_should_keep_bundle_icon("light"))
+
+    def test_a_frozen_white_bundle_is_kept_in_both_appearances(self):
+        """打包后的白底图标，亮色和暗色都不要再换程序坞。"""
+        import shutil
+        import tempfile
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        exe = os.path.join(root, "Skyrocket.app", "Contents", "MacOS", "Skyrocket")
+        icon = os.path.join(root, "Skyrocket.app", "Contents", "Resources", "icon.icns")
+        os.makedirs(os.path.dirname(exe))
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        with mock.patch.object(sf_icons.sys, "frozen", True, create=True), \
+                mock.patch.object(sf_icons.sys, "executable", exe):
+            self.assertIsNone(sf_icons.bundle_icon_mode(), "还没有图标文件时不能假装是白底")
+            os.makedirs(os.path.dirname(icon))
+            shutil.copy(os.path.join(os.path.dirname(__file__), os.pardir, "icon.icns"), icon)
+            self.assertEqual(sf_icons.bundle_icon_mode(), "light")
+            self.assertTrue(sf_icons.dock_should_keep_bundle_icon("light"))
+            self.assertTrue(sf_icons.dock_should_keep_bundle_icon("dark"))
+            blank = mock.Mock()
+            blank.isNull.return_value = True
+            with mock.patch.object(sf_icons, "QImage", return_value=blank):
+                self.assertIsNone(sf_icons.bundle_icon_mode())
+            with mock.patch.object(sf_icons, "QImage", side_effect=RuntimeError("unreadable")), \
+                    mock.patch.object(sf_icons, "log_swallow") as swallow:
+                self.assertIsNone(sf_icons.bundle_icon_mode())
+            self.assertEqual(swallow.call_count, 1)
+
+    def test_clearing_the_dock_icon_reports_success_and_failure(self):
+        appkit = mock.Mock()
+        app = appkit.NSApplication.sharedApplication.return_value
+        with mock.patch.dict(sys.modules, {"AppKit": appkit}):
+            self.assertTrue(sf_icons.clear_application_dock_icon())
+        app.setApplicationIconImage_.assert_called_once_with(None)
+        app.setApplicationIconImage_.side_effect = RuntimeError("no dock")
+        with mock.patch.dict(sys.modules, {"AppKit": appkit}), \
+                mock.patch.object(sf_icons, "log_swallow") as swallow:
+            self.assertFalse(sf_icons.clear_application_dock_icon())
+        self.assertEqual(swallow.call_count, 1)
+        appkit.NSApplication.sharedApplication.return_value = None
+        with mock.patch.dict(sys.modules, {"AppKit": appkit}), \
+                mock.patch.object(sf_icons, "log_swallow") as swallow:
+            self.assertFalse(sf_icons.clear_application_dock_icon())
+        self.assertEqual(swallow.call_count, 0)
 
 
 class TestModeFromScheme(SFCase):
@@ -293,6 +352,19 @@ class TestWindowFollowsSystemAppearance(_WindowCase):
                 self.win._on_appearance_changed()     # discipline-ok(R5): 信号槽，没有对外入口
                 self.win._on_appearance_changed()     # discipline-ok(R5): 同上
             self.assertEqual(set_app_icon.call_count, 0)
+
+    def test_matching_bundle_icon_is_left_on_the_dock(self):
+        """包里已经是当前外观时，不准再设应用图标，否则启动前后程序坞会换一张图。"""
+        with mock.patch.object(m, "system_icon_mode", return_value="dark"), \
+                mock.patch.object(m, "dock_should_keep_bundle_icon", return_value=True), \
+                mock.patch.object(m, "clear_application_dock_icon") as clear, \
+                mock.patch.object(m.QApplication, "setWindowIcon") as set_app_icon:
+            self.deliver()
+            self.assertEqual(set_app_icon.call_count, 0, "程序坞图标被换成了另一张")
+            self.assertEqual(clear.call_count, 1)
+            self.assertEqual(_plate_of(self.win.windowIcon()), LIGHT_PLATE, "窗口图标也是白底")
+            self.win._on_appearance_changed()   # discipline-ok(R5): 第二次仍是包内图标，不应再清一次
+            self.assertEqual(clear.call_count, 1)
 
     def test_a_failing_sync_is_logged_not_raised(self):
         """回调在 Qt 信号里跑，抛出去会变成未捕获异常；必须留 SWALLOWED 并吞掉。"""

@@ -349,6 +349,22 @@ class TestArchiveRefusals(ArchiveCase):
                                                       "release_qualification": {"stage": "complete"}}, self.tree)
         self.assert_refused("found 0")
 
+    def test_complete_record_with_a_non_object_fingerprint_is_refused(self):
+        self.put("quality-v%s-complete.json" % VER, {
+            "artifact_fingerprint": "not-an-object",
+            "release_qualification": {"stage": "complete"}}, self.tree)
+        self.assert_refused("found 0")
+
+    def test_complete_record_may_keep_the_frozen_source_when_packages_match(self):
+        artifacts = [{"path": "app", "sha256": "a" * 64}]
+        fingerprint = {"source": "receipt-tree", "artifacts": artifacts}
+        self.stage(self.tree, fingerprint=fingerprint)
+        self.put("quality-v%s-complete.json" % VER, {
+            "artifact_fingerprint": {"source": "frozen-build", "artifacts": artifacts},
+            "release_qualification": {"stage": "complete"}}, self.tree)
+        names = [name for _, name in w.plan_archive(self.tree, VER)]
+        self.assertIn("quality-v%s-complete.json" % VER, names)
+
     def test_missing_manifest_next_to_a_record_is_refused(self):
         self.quality("-complete.manifest").unlink()
         self.assert_refused("missing manifest next to")

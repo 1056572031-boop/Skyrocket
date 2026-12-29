@@ -119,6 +119,11 @@ def privacy_problems(data: bytes, home: str, secrets=()) -> list[str]:
     public_data = re.sub(
         rb"(?<![A-Za-z0-9_./\-])" + re.escape(REPO.encode())
         + rb"(?![A-Za-z0-9_.\-])", b"public-repository", public_data)
+    # 改名之前已经公开的仓库全名。只放过这一整段，裸数字仍然拒绝。
+    for legacy in (b"1056572031-boop/StockFloat-TargetPrice-Releases",):
+        public_data = re.sub(
+            rb"(?<![A-Za-z0-9_./\-])" + re.escape(legacy)
+            + rb"(?![A-Za-z0-9_.\-])", b"public-repository", public_data)
     # Only these approved functional namespaces; raw credentials are checked above.
     public_data = re.sub(
         rb"(?<![A-Za-z0-9_./:\-])" + re.escape(PUBLIC_FEEDBACK_REPO)

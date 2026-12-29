@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "notes": {
     "口径": "台账只登记【已进入已发布产物】的缺陷。发版前人工复核与关卡当场抓到、没上线的问题不在这里，它们留在 DELIVERY_CHECKLIST.md 的版本记录里 —— 有意不留分母，避免把两类数字混成一个比率。",
     "channel": "online_user=线上用户实机反馈 / second_machine=双机(外机)验收 / installed_field=装机现场复现 / shipped_unnoticed=已上线但用户看不见或没人报 / gate_liar=关卡与度量自己说假话",
@@ -6492,6 +6492,18 @@
         "港股休市日仍显示最近一笔行情，由 tests/test_overseas_quote_display.py 守住"
       ],
       "zero_reason": "本轮没有新的已发布缺陷记录。毛玻璃首帧和港股休市日都有对应测试；完整回归由发版关卡执行，不能把这条声明当成测试已经通过。"
+    },
+    {
+      "version": "1.60.0",
+      "date": "2026-12-29",
+      "reviewed": true,
+      "escapes_this_round": 0,
+      "defense_added": [
+        "美股价格不对时改问另一路，分时断线时改用新浪，由 tests/test_overseas_quote_display.py 守住",
+        "收盘后不再空醒，分时图不再一直重画，由 tests/test_idle_power.py 与 tests/test_chart_raster_cache.py 守住",
+        "程序坞亮暗都用白底，打开后不再另贴一张，由 tests/test_app_icon_appearance.py 守住"
+      ],
+      "zero_reason": "本轮没有新的已发布缺陷记录。备用行情、收盘省电和程序坞白底都有对应测试；完整回归由发版关卡执行，不能把这条声明当成测试已经通过。"
     }
   ],
   "comparison_policy": {

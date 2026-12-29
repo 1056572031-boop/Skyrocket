@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         内容公开可见，请勿填写个人配置、账号、凭据或上传完整诊断包。
-        安全问题请按 [安全政策](https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/blob/public-source/SECURITY.md) 私下报告。
+        安全问题请按 [安全政策](https://github.com/1056572031-boop/Skyrocket/blob/public-source/SECURITY.md) 私下报告。
         本项目是行情展示与用户自设目标价提醒工具，不连接券商账户、不下单、不提供个性化投资建议。
   - type: textarea
     id: problem

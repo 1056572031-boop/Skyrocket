@@ -20,12 +20,26 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.50.0
+version 1.60.0
+# ---- v1.60.0：美股改走另一路；收盘后不再空醒；程序坞白底且打开前后不换图。正式版。 ----
+check sf_icons::dock_should_keep_bundle_icon
+check sf_icons::bundle_icon_mode
+check sf_runtime::SystemWakeWatch
+check sf_quote::_usable_us_quote
+check sf_update::_DOWNLOAD_ROUNDS
+testref tests/test_update_download_reuse.py::TestDownloadReuse::test_timeout_after_finished_parts_continues_instead_of_failing
+checkfile Contents/Resources/docs/README.md::v1.60.0**
+checkfile Contents/Resources/docs/INSTALL.md::v1.60.0
+testref tests/test_app_icon_appearance.py::TestBundleIconMatchesAppearance::test_a_frozen_white_bundle_is_kept_in_both_appearances
+testref tests/test_idle_power.py::TestNapWiring::test_armed_watch_releases_the_cap
+testref tests/test_overseas_quote_display.py::UnitedStatesLiveGapTests::test_zero_sina_quote_uses_tencent_and_keeps_internal_code
+
+# version 1.50.0
 # ---- v1.50.0：窗口一出现就有毛玻璃；港股休市日仍显示最近一笔行情。正式版，不再标 Beta。 ----
 check sf_glass::release_probe_yields_input
 check sf_system_alert::_set_paragraph_alignment
-checkfile Contents/Resources/docs/README.md::v1.50.0**
-checkfile Contents/Resources/docs/INSTALL.md::v1.50.0
+# checkfile Contents/Resources/docs/README.md::v1.50.0**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.50.0
 # 毛玻璃首帧与港股休市日只改了已有函数的做法，没有新的包内名字。
 testref tests/test_highrisk_paths.py::TestGlassFailureDegrades::test_show_installs_glass_before_the_event_loop_turns
 testref tests/test_popup_materials.py::PopupNativeSetup::test_waiting_popup_installs_when_owner_material_appears

@@ -9,7 +9,7 @@
     "build:pages": "node build-pages.mjs"
   },
   "dependencies": {
-    "@zip.js/zip.js": "2.28.0",
+    "@zip.js/zip.js": "2.31.0",
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {

@@ -90,7 +90,7 @@ test("the device policy accepts macOS desktops and rejects non-Mac or contradict
 test("the redirect target is always the official release host", () => {
   assert.equal(
     releaseUrl("1.4.104", "Skyrocket-1.4.104-macos.zip"),
-    "https://github.com/1056572031-boop/StockFloat-TargetPrice-Releases/releases/download/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0/Skyrocket-1.4.104-macos.zip",
+    "https://github.com/1056572031-boop/Skyrocket/releases/download/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0/Skyrocket-1.4.104-macos.zip",
   );
 });
 
@@ -994,7 +994,7 @@ test("a public download is recorded once and receives a 30-day cookie", async ()
   const response = await worker.fetch(request("/download?version=1.4.104&asset=Skyrocket-1.4.104-macos.zip"), context);
   assert.equal(response.status, 302);
   assert.match(response.headers.get("location"),
-    /^https:\/\/github\.com\/[^/]+\/StockFloat-TargetPrice-Releases\/releases\/download\//);
+    /^https:\/\/github\.com\/[^/]+\/Skyrocket\/releases\/download\//);
   assert.match(response.headers.get("set-cookie"), /Max-Age=2592000/);
   assert.equal(context.DB.inserted.length, 1);
   assert.equal(context.DB.inserted[0][4], "public");
