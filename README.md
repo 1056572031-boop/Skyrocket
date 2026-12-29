@@ -6,12 +6,7 @@
 
 **炒股盯盘，从此得心应手**
 
-1. 始终悬浮置顶，手机和股票软件无需来回切换，上涨全程可见；
-2. 怕被同事看见？开启“自动隐藏窗口”，有人靠近自动隐藏，人走又自动展开；（快至 0.016 秒）
-3. 目标价设好，到价就提醒你；
-4. A股、港股、美股、基金、ETF、可转债全支持！
-
-**Skyrocket，不再错过每一毫秒行情**
+悬浮盯盘，靠近自动隐藏，到价就提醒。支持 A 股、港股、美股、基金、ETF 和可转债。
 
 当前版本：**v1.50.0**。更新日期：2026-12-28。
 
@@ -70,12 +65,7 @@ QT_QPA_PLATFORM=offscreen ./run_tests.sh
 
 **Watching the market, now second nature.**
 
-1. The window stays on top, so you do not switch between your phone and a trading app. The rise stays visible the whole time.
-2. Worried someone nearby will see it? Turn on Auto-hide. It hides when a person comes close and opens again when they leave (as fast as 0.016 seconds).
-3. Set a target price, and you are reminded when it is reached.
-4. A-shares, Hong Kong stocks, US stocks, funds, ETFs, and convertible bonds are all supported.
-
-**Skyrocket. Don't miss a millisecond of the quote.**
+The window stays on top. It hides when someone comes close, and reminds you at your target price. A-shares, Hong Kong, the US, funds, ETFs, and convertible bonds.
 
 Current version: **v1.50.0**. Updated: 2026-12-28.
 
