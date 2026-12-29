@@ -2,38 +2,38 @@
   "schema": 1,
   "channel": "stable",
   "stage": "stable",
-  "version": "1.50.0",
-  "release_sequence": 11,
-  "published_at": "2026-12-28T06:36:06Z",
+  "version": "1.60.0",
+  "release_sequence": 12,
+  "published_at": "2026-12-29T07:03:12Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. The window is frosted glass as soon as it appears, with no clear flash first.\n2. On a Hong Kong market holiday, the last price stays on screen.\n3. US pre-market, after-hours, and overnight prices stay current instead of an older close.",
+  "notes": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
   "notes_by_locale": {
-    "en-US": "1. The window is frosted glass as soon as it appears, with no clear flash first.\n2. On a Hong Kong market holiday, the last price stays on screen.\n3. US pre-market, after-hours, and overnight prices stay current instead of an older close.",
-    "en-GB": "1. The window is frosted glass as soon as it appears, with no clear flash first.\n2. On a Hong Kong market holiday, the last price stays on screen.\n3. US pre-market, after-hours, and overnight prices stay current instead of an older close.",
-    "zh-Hans": "1. 窗口一出现就带毛玻璃，不再先闪一下透明底。\n2. 港股休市日仍显示最近一笔行情。\n3. 美股盘前、盘后和夜盘会显示更新的价格，不再停在更早的收盘价。",
-    "zh-Hant": "1. 視窗一出現就帶毛玻璃，不再先閃一下透明底。\n2. 港股休市日仍顯示最近一筆行情。\n3. 美股盤前、盤後和夜盤會顯示更新的價格，不再停在更早的收盤價。",
-    "ja": "1. ウィンドウは表示された瞬間からすりガラスで、透明な下地が一瞬見えることはありません。\n2. 香港市場の休場日も、直近の価格を表示し続けます。\n3. 米国株の時間外と夜間は、古い終値ではなく新しい価格を表示します。",
-    "ko": "1. 창이 나타나는 순간부터 반투명 유리가 적용되어, 투명한 바닥이 먼저 깜빡이지 않습니다.\n2. 홍콩 시장 휴장일에도 최근 가격이 그대로 표시됩니다.\n3. 미국 주식은 장전, 장후, 야간에도 더 새로운 가격을 보여 주고 이전 종가에 머물지 않습니다.",
-    "es": "1. La ventana aparece ya con vidrio esmerilado, sin un destello transparente.\n2. En un festivo de Hong Kong se sigue mostrando el último precio.\n3. En EE. UU., el precio previo, posterior y nocturno sustituye a un cierre más antiguo.",
-    "pt-BR": "1. A janela já abre com vidro fosco, sem um flash transparente.\n2. No feriado de Hong Kong, o último preço continua na tela.\n3. Nos EUA, o preço pré, pós e noturno substitui um fechamento mais antigo.",
-    "pt-PT": "1. A janela abre já com vidro fosco, sem um flash transparente.\n2. Num feriado de Hong Kong, o último preço mantém-se no ecrã.\n3. Nos EUA, o preço pré, pós e noturno substitui um fecho mais antigo.",
-    "fr": "1. La fenêtre apparaît déjà en verre dépoli, sans un flash transparent.\n2. Un jour férié à Hong Kong, le dernier cours reste affiché.\n3. Aux États-Unis, le cours hors séance et de nuit remplace une clôture plus ancienne.",
-    "de": "1. Das Fenster erscheint sofort mit Milchglas, ohne kurzes Durchscheinen.\n2. An einem Hongkong-Feiertag bleibt der letzte Kurs sichtbar.\n3. US-Kurse vor, nach und über Nacht zeigen den neueren Preis statt eines älteren Schlusses.",
-    "it": "1. La finestra appare subito con vetro smerigliato, senza un flash trasparente.\n2. In un giorno festivo di Hong Kong resta visibile l'ultimo prezzo.\n3. Per gli USA, il prezzo pre, post e notturno sostituisce una chiusura più vecchia.",
-    "ru": "1. Окно сразу с матовым стеклом, без прозрачной вспышки.\n2. В праздник Гонконга остаётся последняя цена.\n3. Для США цена до, после и ночью заменяет более старое закрытие.",
-    "tr": "1. Pencere açılır açılmaz buzlu camla gelir, önce şeffaf bir parlama olmaz.\n2. Hong Kong tatilinde son fiyat görünmeye devam eder.\n3. ABD hisselerinde seans öncesi, sonrası ve gece fiyatı eski kapanışın yerini alır.",
-    "id": "1. Jendela langsung tampil dengan kaca buram, tanpa kilat transparan.\n2. Pada hari libur Hong Kong, harga terakhir tetap tampil.\n3. Saham AS menampilkan harga pra-pasar, setelah jam, dan semalam, bukan penutupan yang lebih lama.",
-    "vi": "1. Cửa sổ vừa hiện đã có kính mờ, không lóe nền trong suốt.\n2. Ngày nghỉ Hồng Kông vẫn hiện giá gần nhất.\n3. Cổ phiếu Mỹ hiện giá trước giờ, sau giờ và đêm, không giữ giá đóng cửa cũ hơn."
+    "en-US": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
+    "en-GB": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
+    "zh-Hans": "1. 美股价格不对或过期时改用另一路；分时断了也能从开盘画到现在。\n2. 收盘后不再自己频繁醒来，分时图也不再一直重画。\n3. 程序坞图标改成白底，打开前后不再换成另一张。\n4. 更新下到最后超时，会用已下好的部分接着下。",
+    "zh-Hant": "1. 美股價格不對或過期時改用另一路；分時斷了也能從開盤畫到現在。\n2. 收盤後不再自己頻繁醒來，分時圖也不再一直重畫。\n3. 程式塢圖示改成白底，打開前後不再換成另一張。\n4. 更新下到最後逾時，會用已下好的部分接著下。",
+    "ja": "1. 米国株の不正または古い価格は別の情報源へ。分時が切れても寄りから描きます。\n2. 引け後は自分から起きず、分時線も描き直しません。\n3. Dock のアイコンは白地のままです。\n4. 更新が時間切れでも、済んだ部分から続けます。",
+    "ko": "1. 잘못된 미국 주가는 다른 시세로 바꿉니다. 분봉이 끊겨도 시가부터 그립니다.\n2. 장마감 뒤에는 스스로 깨지 않고 다시 그리지 않습니다.\n3. Dock 아이콘은 흰 배경으로 남습니다.\n4. 시간 초과되면 받은 부분부터 이어받습니다.",
+    "es": "1. Un precio de EE. UU. malo usa otra fuente. Si se corta, sale desde la apertura.\n2. Tras el cierre, la app ya no se despierta ni redibuja.\n3. El icono del Dock queda blanco.\n4. Si se acaba el tiempo, la actualización sigue desde lo ya bajado.",
+    "pt-BR": "1. Preço dos EUA ruim usa outra fonte. Se cair, desenha da abertura.\n2. Depois do fechamento, o app para de acordar e de redesenhar.\n3. O ícone do Dock fica branco.\n4. Se estourar o tempo, continua do que já baixou.",
+    "pt-PT": "1. Preço dos EUA ruim usa outra fonte. Se cair, desenha da abertura.\n2. Depois do fecho, a app deixa de acordar e de redesenhar.\n3. O ícone da Dock fica branco.\n4. Se esgotar o tempo, continua do que já transferiu.",
+    "fr": "1. Un cours US faux vient d'ailleurs. Si la courbe coupe, elle part de l'ouverture.\n2. Après la clôture, l'app ne se réveille plus.\n3. L'icône du Dock reste blanche.\n4. Si le temps manque, elle reprend ce qui est déjà chargé.",
+    "de": "1. Ein falscher US-Kurs kommt woanders her. Die Linie läuft ab Eröffnung.\n2. Nach Schluss weckt sich das Programm nicht mehr.\n3. Das Dock-Symbol bleibt weiß.\n4. Geht die Zeit aus, geht es mit dem fertigen Teil weiter.",
+    "it": "1. Un prezzo USA errato arriva altrove. Se la linea si ferma, parte dall'apertura.\n2. Dopo la chiusura l'app non si risveglia.\n3. L'icona del Dock resta bianca.\n4. Se il tempo finisce, continua da ciò che è già scaricato.",
+    "ru": "1. Неверная цена США берётся из другого источника. Обрыв рисуется от открытия.\n2. После закрытия программа сама не просыпается.\n3. Значок Dock остаётся белым.\n4. Если время кончается, загрузка идёт с готовых частей.",
+    "tr": "1. Yanlış ABD fiyatı başka kaynaktan gelir. Çizgi koparsa açılıştan çizilir.\n2. Kapanıştan sonra uygulama kendini uyandırmaz.\n3. Dock simgesi beyaz kalır.\n4. Süre dolunca inen parçadan devam eder.",
+    "id": "1. Harga AS yang salah diambil dari sumber lain. Garis putus digambar dari pembukaan.\n2. Setelah tutup, aplikasi tidak bangun sendiri.\n3. Ikon Dock tetap putih.\n4. Jika waktu habis, lanjut dari bagian yang sudah ada.",
+    "vi": "1. Giá Mỹ sai thì lấy nguồn khác. Đường đứt vẫn vẽ từ lúc mở cửa.\n2. Sau giờ đóng cửa, ứng dụng không tự thức.\n3. Biểu tượng Dock nền trắng.\n4. Hết giờ thì tải tiếp phần đã có."
   },
   "i18n_release": true,
   "archive": {
-    "url": "https://github.com/1056572031-boop/Skyrocket/releases/download/版本更新/Skyrocket-1.50.0-macos.zip",
-    "size": 27893667,
-    "sha256": "038d064ef1746bfd843b2d142321bd096b733dc5414ddd41a60ac09b6623d733"
+    "url": "https://github.com/1056572031-boop/Skyrocket/releases/download/版本更新/Skyrocket-1.60.0-macos.zip",
+    "size": 27903650,
+    "sha256": "d593c43d531976d425ed2665932adc7b16847ca663bea3c243cead1799ef0cf6"
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "d5ozZ4Q2OKET1edcxl7yLOmxaoz3CEm20C8O8lI2Y87ZB/LuFM+AopFK2B9ep77ETgMiKJfXkzuabIg3xw9jDA=="
+    "value": "p+z+YY+ZWueF/x2AXOiBNmihHRd4qFT1gZ4U1xlIFwgpV1XkQrEqRHOXQ7VfpLeYpCO88K8QMSVcXAlzP/EkDQ=="
   }
 }
