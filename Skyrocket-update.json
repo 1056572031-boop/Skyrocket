@@ -2,38 +2,38 @@
   "schema": 1,
   "channel": "stable",
   "stage": "stable",
-  "version": "1.60.0",
-  "release_sequence": 12,
-  "published_at": "2026-12-29T07:03:12Z",
+  "version": "1.70.0",
+  "release_sequence": 13,
+  "published_at": "2026-12-30T09:16:02Z",
   "bundle_id": "com.skyrocket.app",
   "app_name": "Skyrocket.app",
-  "notes": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
+  "notes": "1. The window's thin border is darker and no longer bright.\n2. The Feedback writing area no longer covers the frosted glass.\n3. Clearing the Dock icon no longer leaves a blank window.",
   "notes_by_locale": {
-    "en-US": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
-    "en-GB": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
-    "zh-Hans": "1. 美股价格不对或过期时改用另一路；分时断了也能从开盘画到现在。\n2. 收盘后不再自己频繁醒来，分时图也不再一直重画。\n3. 程序坞图标改成白底，打开前后不再换成另一张。\n4. 更新下到最后超时，会用已下好的部分接着下。",
-    "zh-Hant": "1. 美股價格不對或過期時改用另一路；分時斷了也能從開盤畫到現在。\n2. 收盤後不再自己頻繁醒來，分時圖也不再一直重畫。\n3. 程式塢圖示改成白底，打開前後不再換成另一張。\n4. 更新下到最後逾時，會用已下好的部分接著下。",
-    "ja": "1. 米国株の不正または古い価格は別の情報源へ。分時が切れても寄りから描きます。\n2. 引け後は自分から起きず、分時線も描き直しません。\n3. Dock のアイコンは白地のままです。\n4. 更新が時間切れでも、済んだ部分から続けます。",
-    "ko": "1. 잘못된 미국 주가는 다른 시세로 바꿉니다. 분봉이 끊겨도 시가부터 그립니다.\n2. 장마감 뒤에는 스스로 깨지 않고 다시 그리지 않습니다.\n3. Dock 아이콘은 흰 배경으로 남습니다.\n4. 시간 초과되면 받은 부분부터 이어받습니다.",
-    "es": "1. Un precio de EE. UU. malo usa otra fuente. Si se corta, sale desde la apertura.\n2. Tras el cierre, la app ya no se despierta ni redibuja.\n3. El icono del Dock queda blanco.\n4. Si se acaba el tiempo, la actualización sigue desde lo ya bajado.",
-    "pt-BR": "1. Preço dos EUA ruim usa outra fonte. Se cair, desenha da abertura.\n2. Depois do fechamento, o app para de acordar e de redesenhar.\n3. O ícone do Dock fica branco.\n4. Se estourar o tempo, continua do que já baixou.",
-    "pt-PT": "1. Preço dos EUA ruim usa outra fonte. Se cair, desenha da abertura.\n2. Depois do fecho, a app deixa de acordar e de redesenhar.\n3. O ícone da Dock fica branco.\n4. Se esgotar o tempo, continua do que já transferiu.",
-    "fr": "1. Un cours US faux vient d'ailleurs. Si la courbe coupe, elle part de l'ouverture.\n2. Après la clôture, l'app ne se réveille plus.\n3. L'icône du Dock reste blanche.\n4. Si le temps manque, elle reprend ce qui est déjà chargé.",
-    "de": "1. Ein falscher US-Kurs kommt woanders her. Die Linie läuft ab Eröffnung.\n2. Nach Schluss weckt sich das Programm nicht mehr.\n3. Das Dock-Symbol bleibt weiß.\n4. Geht die Zeit aus, geht es mit dem fertigen Teil weiter.",
-    "it": "1. Un prezzo USA errato arriva altrove. Se la linea si ferma, parte dall'apertura.\n2. Dopo la chiusura l'app non si risveglia.\n3. L'icona del Dock resta bianca.\n4. Se il tempo finisce, continua da ciò che è già scaricato.",
-    "ru": "1. Неверная цена США берётся из другого источника. Обрыв рисуется от открытия.\n2. После закрытия программа сама не просыпается.\n3. Значок Dock остаётся белым.\n4. Если время кончается, загрузка идёт с готовых частей.",
-    "tr": "1. Yanlış ABD fiyatı başka kaynaktan gelir. Çizgi koparsa açılıştan çizilir.\n2. Kapanıştan sonra uygulama kendini uyandırmaz.\n3. Dock simgesi beyaz kalır.\n4. Süre dolunca inen parçadan devam eder.",
-    "id": "1. Harga AS yang salah diambil dari sumber lain. Garis putus digambar dari pembukaan.\n2. Setelah tutup, aplikasi tidak bangun sendiri.\n3. Ikon Dock tetap putih.\n4. Jika waktu habis, lanjut dari bagian yang sudah ada.",
-    "vi": "1. Giá Mỹ sai thì lấy nguồn khác. Đường đứt vẫn vẽ từ lúc mở cửa.\n2. Sau giờ đóng cửa, ứng dụng không tự thức.\n3. Biểu tượng Dock nền trắng.\n4. Hết giờ thì tải tiếp phần đã có."
+    "en-US": "1. The window's thin border is darker and no longer bright.\n2. The Feedback writing area no longer covers the frosted glass.\n3. Clearing the Dock icon no longer leaves a blank window.",
+    "en-GB": "1. The window's thin border is darker and no longer bright.\n2. The Feedback writing area no longer covers the frosted glass.\n3. Clearing the Dock icon no longer leaves a blank window.",
+    "zh-Hans": "1. 窗口四周的细边改深，不再发亮。\n2. 反馈里写字的地方不再盖住毛玻璃。\n3. 清程序坞图标时，不再留下一块空白窗。",
+    "zh-Hant": "1. 視窗四周的細邊改深，不再發亮。\n2. 回饋裡寫字的地方不再蓋住毛玻璃。\n3. 清程式塢圖示時，不再留下一塊空白視窗。",
+    "ja": "1. ウィンドウの細い縁は濃い灰色になり、明るく見えません。\n2. フィードバックの入力欄がすりガラスを覆いません。\n3. Dock のアイコンを消しても、空白の窓は残りません。",
+    "ko": "1. 창 테두리가 더 어두워져 밝게 보이지 않습니다.\n2. 피드백 입력창이 반투명 유리를 가리지 않습니다.\n3. Dock 아이콘을 지워도 빈 창이 남지 않습니다.",
+    "es": "1. El borde fino de la ventana es más oscuro y ya no brilla.\n2. El área de texto de comentarios ya no tapa el vidrio esmerilado.\n3. Al quitar el icono del Dock ya no queda una ventana en blanco.",
+    "pt-BR": "1. A borda fina da janela ficou mais escura e não brilha.\n2. A área de texto do feedback não cobre mais o vidro fosco.\n3. Limpar o ícone do Dock não deixa mais uma janela em branco.",
+    "pt-PT": "1. O rebordo fino da janela ficou mais escuro e não brilha.\n2. A área de texto do feedback já não cobre o vidro fosco.\n3. Limpar o ícone da Dock já não deixa uma janela em branco.",
+    "fr": "1. Le fin bord de la fenêtre est plus sombre et ne brille plus.\n2. La zone de saisie du retour ne couvre plus le verre dépoli.\n3. Retirer l'icône du Dock ne laisse plus une fenêtre vide.",
+    "de": "1. Der dünne Fensterrand ist dunkler und leuchtet nicht mehr.\n2. Das Eingabefeld der Rückmeldung deckt das Milchglas nicht mehr ab.\n3. Beim Entfernen des Dock-Symbols bleibt kein leeres Fenster.",
+    "it": "1. Il bordo sottile della finestra è più scuro e non brilla.\n2. L'area di testo del feedback non copre più il vetro smerigliato.\n3. Togliere l'icona del Dock non lascia più una finestra vuota.",
+    "ru": "1. Тонкая рамка окна стала темнее и больше не светится.\n2. Поле отзыва больше не закрывает матовое стекло.\n3. При снятии значка Dock пустое окно не остаётся.",
+    "tr": "1. Pencerenin ince kenarı koyulaştı ve artık parlamıyor.\n2. Geri bildirim yazı alanı buzlu camı örtmez.\n3. Dock simgesi silinince boş bir pencere kalmaz.",
+    "id": "1. Tepi tipis jendela lebih gelap dan tidak lagi terang.\n2. Kotak tulis umpan balik tidak lagi menutupi kaca buram.\n3. Menghapus ikon Dock tidak lagi meninggalkan jendela kosong.",
+    "vi": "1. Viền mỏng của cửa sổ đậm hơn và không còn sáng.\n2. Ô nhập phản hồi không còn che kính mờ.\n3. Xóa biểu tượng Dock không còn để lại cửa sổ trống."
   },
   "i18n_release": true,
   "archive": {
-    "url": "https://github.com/1056572031-boop/Skyrocket/releases/download/版本更新/Skyrocket-1.60.0-macos.zip",
-    "size": 27903650,
-    "sha256": "d593c43d531976d425ed2665932adc7b16847ca663bea3c243cead1799ef0cf6"
+    "url": "https://github.com/1056572031-boop/Skyrocket/releases/download/版本更新/Skyrocket-1.70.0-macos.zip",
+    "size": 27901231,
+    "sha256": "cc65f09ab630611073185daab8c6fe46aceb2d02fae4a0bf186479d956c72134"
   },
   "signature": {
     "algorithm": "ed25519",
-    "value": "p+z+YY+ZWueF/x2AXOiBNmihHRd4qFT1gZ4U1xlIFwgpV1XkQrEqRHOXQ7VfpLeYpCO88K8QMSVcXAlzP/EkDQ=="
+    "value": "Sr/s4Weu7ptSTCtyGWyO6jsu+xEMnnvAbe0sJAKFHtLpv33w/9Ef+v0V0oBGs7lHgh8b9cgX2cn9gOrP805JDg=="
   }
 }
