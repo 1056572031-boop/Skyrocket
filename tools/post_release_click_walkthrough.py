@@ -9,7 +9,10 @@
 出来的窗口（`native_glass_probe.ProbeWindow`）。而本仓库反复踩过同一个坑：全量回归两年全绿、
 装机版却坏（改名漏改 OTA 助手、菜单首点无反应、降级态徽标画不出来……）。用户手上那份是
 打包字节码，不是源码。这个工具补的就是这一段：**跑的是 /Applications 里那个包**，
-鼠标和键盘都只投递给被测进程（`CGEventPostToPid`），不走 HID，不移动用户的光标。
+键盘只投递给被测进程（`CGEventPostToPid`）。鼠标改走当前会话：
+2026-12-29 实跑，定向投递的鼠标到不了窗口，窗口坐标不变。点下去之前先看
+最前面的窗口是不是被测进程（程序坞那块铺满屏幕的窗口不算），不是就拒绝，
+避免点到用户正在用的程序。光标会移到被测窗口上。
 
 判据只看可观测事实
 ------------------
@@ -30,11 +33,13 @@
 3. **只动自己拉的进程、自己写的文件。** 全隔离环境（config / 日志 / 单实例 socket / 字典缓存
    一律改道临时目录），前后各拍一次用户真实配置目录的 (size, mtime) 快照 —— 变了就是本工具
    的隔离失效，当场判红。绝不杀装机版、绝不改用户目标价。
-4. **鼠标和键盘一律 `CGEventPostToPid`，绝不走 HID 通道。** 这个程序是常驻浮动窗，
-   `frontmostApplication` 从来不是它（实测 `activate()`、`activateWithOptions_`、合成点击、
-   `AXFrontmost` 四种办法都做不到，为它白等过 90 秒）；把键发到 HID 等于把 1688 与六位代码
-   敲进用户此刻正在用的那个文档。2026-10-24 实测定向投递会正常落进它自己的输入框
-   （截图里看得见 1688 与 sh6005190000），所以既不需要"先把应用带到前台"，也不会打扰别的程序。
+4. **键盘一律 `CGEventPostToPid`，绝不走 HID。** 这个程序是常驻浮动窗，
+   `frontmostApplication` 从来不是它；把键发到 HID 等于把 1688 与六位代码敲进用户
+   此刻正在用的那个文档。2026-10-24 实测定向投递的键会落进它自己的输入框。
+   **鼠标不能再定向投递**：2026-12-29 源码启动和已装 1.60.0 都试过，
+   `CGEventPostToPid` 的鼠标到不了窗口。鼠标走当前会话，但只有最前面的窗口
+   （跳过程序坞铺满屏幕的那一块）属于被测进程才发；否则拒绝。
+   也不能再设 `SF_YIELD_INPUT=1`：那个开关会让窗口不接收鼠标。
 
 ⚠ 落点坐标是**由源码布局常量算出来的估算**（主窗是手绘控件，没有可枚举的子窗口），
 菜单那一行的纵向落点**不靠估算**：截图量第一行文字的墨迹中心（bounds 含阴影，按底色找顶边
@@ -505,9 +510,11 @@ def judge_user_data_untouched(before: dict, after: dict) -> dict:
     return {"ok": not changed, "changed": changed}
 
 
-# 鼠标和键盘只发给被测进程，用户正在操作也不用躲开。常量留下是为了旧调用还能传入。
+# 键盘只发给被测进程。鼠标走当前会话，但落点必须还在被测窗口上。
 USER_INPUT_IDLE_MIN_SEC = 2.0
 _TARGET_PID: int | None = None
+_GESTURE_OPEN = False
+_LAST_POINT: tuple[float, float] | None = None
 
 
 def input_idle_seconds() -> float | None:  # pragma: no cover - 真查系统输入状态
@@ -730,22 +737,122 @@ def capture_pixel(point: dict, out: pathlib.Path) -> Any:  # pragma: no cover - 
 
 
 def bind_input_pid(pid: int) -> None:
-    """之后的鼠标事件只发给这个进程。没有目标时拒绝发送，避免落到用户正在用的程序上。"""
-    global _TARGET_PID
+    """之后的鼠标只允许落在这个进程的窗口上。没有目标时拒绝发送。"""
+    global _TARGET_PID, _GESTURE_OPEN, _LAST_POINT
     _TARGET_PID = int(pid)
+    _GESTURE_OPEN = False
+    _LAST_POINT = None
+
+
+def on_screen_windows() -> list[dict]:  # pragma: no cover - 真查 WindowServer
+    """屏上窗口，从前到后。含桌面元素：程序坞那块铺满屏幕的窗口就在这里。"""
+    import Quartz
+    windows = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID) or []
+    found = []
+    for item in windows:
+        raw = item.get("kCGWindowBounds") or {}
+        found.append({
+            "X": int(raw.get("X", 0)), "Y": int(raw.get("Y", 0)),
+            "Width": int(raw.get("Width", 0)), "Height": int(raw.get("Height", 0)),
+            "pid": int(item.get("kCGWindowOwnerPID", -1)),
+            "owner": str(item.get("kCGWindowOwnerName") or ""),
+            "layer": int(item.get("kCGWindowLayer", -1)),
+        })
+    return found
+
+
+def dock_fullscreen_window(row: dict) -> bool:
+    """程序坞那块从左上角铺开的大窗口，判断落点时要跳过。
+
+    2026-12-29 关闭按钮被拒时，最前面的属主进程是 88671。本机现在仍是这块：
+    属主「程序坞」、层级 20、起点 (0, 0)、1470×956。层级以后变了也照跳，
+    不把程序坞上的小图标当成它。
+    """
+    if str(row.get("owner") or "") not in {"程序坞", "Dock"}:
+        return False
+    if int(row.get("Width", 0)) < 400 or int(row.get("Height", 0)) < 400:
+        return False
+    return int(row.get("X", 1)) <= 0 and int(row.get("Y", 1)) <= 0
+
+
+def window_contains(row: dict, x: float, y: float) -> bool:
+    left, top = int(row["X"]), int(row["Y"])
+    return (left <= x < left + int(row["Width"])
+            and top <= y < top + int(row["Height"]))
+
+
+def front_window_at(rows: list[dict], x: float, y: float) -> dict | None:
+    for row in rows:
+        if dock_fullscreen_window(row):
+            continue
+        if window_contains(row, x, y):
+            return row
+    return None
+
+
+def _quartz_kinds(quartz: Any, names: tuple[str, ...]) -> set[int]:
+    found: set[int] = set()
+    for name in names:
+        value = getattr(quartz, name, None)
+        if isinstance(value, int):
+            found.add(value)
+    return found
+
+
+def _point_owner(x: float, y: float) -> tuple[int | None, str]:
+    front = front_window_at(on_screen_windows(), x, y)
+    if front is None:
+        return None, ""
+    return int(front.get("pid", -1)), str(front.get("owner") or "")
 
 
 def _post_mouse(kind: int, x: float, y: float, button) -> None:  # pragma: no cover - 真发事件
+    global _GESTURE_OPEN, _LAST_POINT
     import Quartz
     if not _TARGET_PID:
-        raise RuntimeError("mouse event has no target pid; refusing the HID tap")
-    event = Quartz.CGEventCreateMouseEvent(None, kind, (float(x), float(y)), button)
-    Quartz.CGEventPostToPid(int(_TARGET_PID), event)
+        raise RuntimeError("mouse event has no target pid; refusing the session tap")
+    drags = _quartz_kinds(Quartz, ("kCGEventLeftMouseDragged", "kCGEventRightMouseDragged"))
+    ups = _quartz_kinds(Quartz, ("kCGEventLeftMouseUp", "kCGEventRightMouseUp"))
+    downs = _quartz_kinds(Quartz, ("kCGEventLeftMouseDown", "kCGEventRightMouseDown"))
+    post_x, post_y = float(x), float(y)
+    if kind in drags or kind in ups:
+        if not _GESTURE_OPEN:
+            raise RuntimeError("mouse drag or release without an accepted press on the target window")
+        owner, name = _point_owner(post_x, post_y)
+        if owner != int(_TARGET_PID):
+            if kind in drags:
+                return
+            if _LAST_POINT is None:
+                raise RuntimeError("mouse release left the target window")
+            post_x, post_y = _LAST_POINT
+            owner, name = _point_owner(post_x, post_y)
+            if owner != int(_TARGET_PID):
+                raise RuntimeError("refusing session mouse event; top window is not the target "
+                                   "(owner=%s pid=%s point=%s,%s)" % (name, owner, post_x, post_y))
+    else:
+        owner, name = _point_owner(post_x, post_y)
+        if owner != int(_TARGET_PID):
+            raise RuntimeError("refusing session mouse event; top window is not the target "
+                               "(owner=%s pid=%s point=%s,%s)" % (name, owner, post_x, post_y))
+        _LAST_POINT = (post_x, post_y)
+    event = Quartz.CGEventCreateMouseEvent(None, kind, (post_x, post_y), button)
+    Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
+    if kind in downs:
+        _GESTURE_OPEN = True
+        _LAST_POINT = (post_x, post_y)
+    elif kind in drags:
+        _LAST_POINT = (post_x, post_y)
+    elif kind in ups:
+        _GESTURE_OPEN = False
 
 
 def hid_click(x: float, y: float, right: bool = False, settle_sec: float = CLICK_SETTLE_SEC,
               hold_sec: float = CLICK_DOWN_UP_SEC) -> None:  # pragma: no cover - 真发事件
-    """把点击只发给被测进程，不移动用户的光标。
+    """把点击送到当前会话。光标会移到这个点上。
+
+    最前面的窗口必须是被测进程，否则拒绝，避免点到用户正在用的程序。
+    程序坞那块铺满屏幕的窗口不计入最前面。
 
     settle_sec 是"指针到位到按下"之间的停顿，hold_sec 是按下到松开。菜单那一行必须用
     慢档（0.25/0.2，实测）：QMenu 弹出后要先拿到系统鼠标抓取，快档那一下会被当成
@@ -762,7 +869,7 @@ def hid_click(x: float, y: float, right: bool = False, settle_sec: float = CLICK
     _post_mouse(up, x, y, button)
 
 
-def hid_drag(x: float, y: float, dx: float, dy: float) -> None:  # pragma: no cover - 真发 HID
+def hid_drag(x: float, y: float, dx: float, dy: float) -> None:  # pragma: no cover - 真发会话鼠标
     import Quartz
     button = Quartz.kCGMouseButtonLeft
     _post_mouse(Quartz.kCGEventMouseMoved, x, y, button)
@@ -847,7 +954,6 @@ def launch_frozen(app: pathlib.Path, home: pathlib.Path, seed: dict) -> subproce
     env.update({
         "HOME": str(home),
         "QT_QPA_PLATFORM": "cocoa",
-        "SF_YIELD_INPUT": "1",
         NETWORK_GUARD_ENV: "1",
         "http_proxy": NETWORK_BLOCK_PROXY,
         "https_proxy": NETWORK_BLOCK_PROXY,
@@ -858,6 +964,8 @@ def launch_frozen(app: pathlib.Path, home: pathlib.Path, seed: dict) -> subproce
         "no_proxy": "",
         "NO_PROXY": "",
     })
+    # 这个开关会让窗口不接收鼠标。冒烟可以设，走查不能设。
+    env.pop("SF_YIELD_INPUT", None)
     return subprocess.Popen([str(exe)], env=env, cwd=str(home),
                             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
 
@@ -1160,6 +1268,12 @@ def action_menu(ctx: Ctx) -> dict:
     return {"status": "pass" if colour["ok"] and trace["ok"] else "fail",
             "evidence": {"menu_bounds": menu, "pixel": colour, "first_row_center": center_pt,
                          "clicked_row": row, "method": method, "trace": trace}}
+
+
+def prime_window(ctx: Ctx) -> None:
+    """刚启动的第一下会被拿去激活。先点窗口空白，后面的 Esc 才会记成 reason=escape。"""
+    point = idle_point(ctx.main)
+    hid_click(point["x"], point["y"])
 
 
 def action_drag(ctx: Ctx) -> dict:
@@ -2554,26 +2668,33 @@ def run_walkthrough(app: pathlib.Path, out_dir: pathlib.Path, names: list[str]) 
                     ctx = Ctx(proc.pid, home, out_dir / "pixel.png", first, target_price,
                               app=app, proc=proc)
                     acted = False
-                    for name in names:
-                        acted = True
-                        if ctx.proc is not None and ctx.proc.poll() is not None:
-                            results.append({"name": name, "status": "fail",
-                                            "evidence": {"reason": "process_gone_before_action",
-                                                         "returncode": ctx.proc.poll()}})
-                            print("  [fail] %s｜进程已经不在，停止后续点击" % name)
-                            break
-                        started = _CLOCK.monotonic()
-                        try:
-                            result = getattr(sys.modules[__name__], _TABLE[name])(ctx)
-                        except Exception as exc:    # 单条炸掉不带走整轮，但必须留下名字与原因
-                            result = {"status": "fail", "evidence": {"error": repr(exc)}}
-                        result["name"] = name
-                        result["seconds"] = round(_CLOCK.monotonic() - started, 2)
-                        results.append(result)
-                        print("  [%-4s] %s｜%.1fs" % (result["status"], name, result["seconds"]))
-                        if result.get("evidence", {}).get("stop"):
-                            print("  [stop] 主窗没回来，不再继续点，避免点到别的程序")
-                            break
+                    try:
+                        prime_window(ctx)
+                    except RuntimeError as exc:
+                        results.append({"name": "prime", "status": "fail",
+                                        "evidence": {"error": repr(exc)}})
+                        print("  [fail] prime｜窗口空白处点不下去，停止后续点击")
+                    else:
+                        for name in names:
+                            acted = True
+                            if ctx.proc is not None and ctx.proc.poll() is not None:
+                                results.append({"name": name, "status": "fail",
+                                                "evidence": {"reason": "process_gone_before_action",
+                                                             "returncode": ctx.proc.poll()}})
+                                print("  [fail] %s｜进程已经不在，停止后续点击" % name)
+                                break
+                            started = _CLOCK.monotonic()
+                            try:
+                                result = getattr(sys.modules[__name__], _TABLE[name])(ctx)
+                            except Exception as exc:    # 单条炸掉不带走整轮，但必须留下名字与原因
+                                result = {"status": "fail", "evidence": {"error": repr(exc)}}
+                            result["name"] = name
+                            result["seconds"] = round(_CLOCK.monotonic() - started, 2)
+                            results.append(result)
+                            print("  [%-4s] %s｜%.1fs" % (result["status"], name, result["seconds"]))
+                            if result.get("evidence", {}).get("stop"):
+                                print("  [stop] 主窗没回来，不再继续点，避免点到别的程序")
+                                break
                     final_startup = judge_startup(SMOKE.scan_markers(read_log(home)))
                     if acted and not final_startup["ok"]:
                         results.append({"name": "runtime", "status": "fail",
@@ -2921,7 +3042,7 @@ def main(argv=None) -> int:
     out_dir = (pathlib.Path(args.out) if args.out
                else ROOT / "build" / ("click-%s-%s" % (bundle_version(app) or "unknown", stamp)))
     out_dir.mkdir(parents=True, exist_ok=True)
-    print("证据目录: %s（约 %d 秒，不移动鼠标和键盘焦点）"
+    print("证据目录: %s（约 %d 秒，鼠标会移到被测窗口上，键盘仍只发给被测进程）"
           % (out_dir, max(20, 25 * len(names))))
     evidence = run_walkthrough(app, out_dir, names)
     summary = evidence["summary"]

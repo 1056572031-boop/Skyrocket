@@ -122,9 +122,24 @@ class TestBundleIconMatchesAppearance(SFCase):
     def test_clearing_the_dock_icon_reports_success_and_failure(self):
         appkit = mock.Mock()
         app = appkit.NSApplication.sharedApplication.return_value
+        app.windows.return_value = []
         with mock.patch.dict(sys.modules, {"AppKit": appkit}):
             self.assertTrue(sf_icons.clear_application_dock_icon())
         app.setApplicationIconImage_.assert_called_once_with(None)
+        blank = mock.Mock()
+        blank.title.return_value = ""
+        blank.frame.return_value.size.width = 640
+        blank.frame.return_value.size.height = 480
+        titled = mock.Mock()
+        titled.title.return_value = "Skyrocket"
+        titled.frame.return_value.size.width = 184
+        titled.frame.return_value.size.height = 218
+        app.windows.return_value = [blank, titled]
+        with mock.patch.dict(sys.modules, {"AppKit": appkit}):
+            self.assertTrue(sf_icons.clear_application_dock_icon())
+        blank.orderOut_.assert_called_once_with(None)
+        titled.orderOut_.assert_not_called()
+        app.windows.return_value = []
         app.setApplicationIconImage_.side_effect = RuntimeError("no dock")
         with mock.patch.dict(sys.modules, {"AppKit": appkit}), \
                 mock.patch.object(sf_icons, "log_swallow") as swallow:

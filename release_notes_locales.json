@@ -1,4 +1,22 @@
 {
+  "1.70.0": {
+    "en-US": "1. The window's thin border is darker and no longer bright.\n2. The Feedback writing area no longer covers the frosted glass.\n3. Clearing the Dock icon no longer leaves a blank window.",
+    "en-GB": "1. The window's thin border is darker and no longer bright.\n2. The Feedback writing area no longer covers the frosted glass.\n3. Clearing the Dock icon no longer leaves a blank window.",
+    "zh-Hans": "1. 窗口四周的细边改深，不再发亮。\n2. 反馈里写字的地方不再盖住毛玻璃。\n3. 清程序坞图标时，不再留下一块空白窗。",
+    "zh-Hant": "1. 視窗四周的細邊改深，不再發亮。\n2. 回饋裡寫字的地方不再蓋住毛玻璃。\n3. 清程式塢圖示時，不再留下一塊空白視窗。",
+    "ja": "1. ウィンドウの細い縁は濃い灰色になり、明るく見えません。\n2. フィードバックの入力欄がすりガラスを覆いません。\n3. Dock のアイコンを消しても、空白の窓は残りません。",
+    "ko": "1. 창 테두리가 더 어두워져 밝게 보이지 않습니다.\n2. 피드백 입력창이 반투명 유리를 가리지 않습니다.\n3. Dock 아이콘을 지워도 빈 창이 남지 않습니다.",
+    "es": "1. El borde fino de la ventana es más oscuro y ya no brilla.\n2. El área de texto de comentarios ya no tapa el vidrio esmerilado.\n3. Al quitar el icono del Dock ya no queda una ventana en blanco.",
+    "pt-BR": "1. A borda fina da janela ficou mais escura e não brilha.\n2. A área de texto do feedback não cobre mais o vidro fosco.\n3. Limpar o ícone do Dock não deixa mais uma janela em branco.",
+    "pt-PT": "1. O rebordo fino da janela ficou mais escuro e não brilha.\n2. A área de texto do feedback já não cobre o vidro fosco.\n3. Limpar o ícone da Dock já não deixa uma janela em branco.",
+    "fr": "1. Le fin bord de la fenêtre est plus sombre et ne brille plus.\n2. La zone de saisie du retour ne couvre plus le verre dépoli.\n3. Retirer l'icône du Dock ne laisse plus une fenêtre vide.",
+    "de": "1. Der dünne Fensterrand ist dunkler und leuchtet nicht mehr.\n2. Das Eingabefeld der Rückmeldung deckt das Milchglas nicht mehr ab.\n3. Beim Entfernen des Dock-Symbols bleibt kein leeres Fenster.",
+    "it": "1. Il bordo sottile della finestra è più scuro e non brilla.\n2. L'area di testo del feedback non copre più il vetro smerigliato.\n3. Togliere l'icona del Dock non lascia più una finestra vuota.",
+    "ru": "1. Тонкая рамка окна стала темнее и больше не светится.\n2. Поле отзыва больше не закрывает матовое стекло.\n3. При снятии значка Dock пустое окно не остаётся.",
+    "tr": "1. Pencerenin ince kenarı koyulaştı ve artık parlamıyor.\n2. Geri bildirim yazı alanı buzlu camı örtmez.\n3. Dock simgesi silinince boş bir pencere kalmaz.",
+    "id": "1. Tepi tipis jendela lebih gelap dan tidak lagi terang.\n2. Kotak tulis umpan balik tidak lagi menutupi kaca buram.\n3. Menghapus ikon Dock tidak lagi meninggalkan jendela kosong.",
+    "vi": "1. Viền mỏng của cửa sổ đậm hơn và không còn sáng.\n2. Ô nhập phản hồi không còn che kính mờ.\n3. Xóa biểu tượng Dock không còn để lại cửa sổ trống."
+  },
   "1.60.0": {
     "en-US": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",
     "en-GB": "1. A bad or old US price uses another source. A broken line still draws.\n2. After the close, the app stops waking and redrawing.\n3. The Dock icon stays white and does not change on open.\n4. A timed-out update continues from parts already saved.",

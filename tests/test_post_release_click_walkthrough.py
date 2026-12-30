@@ -1174,7 +1174,7 @@ class ReadingAndCli(WalkthroughStage):
             self.assertEqual(env["https_proxy"], W.NETWORK_BLOCK_PROXY)
             self.assertEqual(env["HTTPS_PROXY"], W.NETWORK_BLOCK_PROXY)
             self.assertEqual(env["QT_QPA_PLATFORM"], "cocoa")
-            self.assertEqual(env["SF_YIELD_INPUT"], "1")
+            self.assertNotIn("SF_YIELD_INPUT", env)
             self.assertTrue((home / "config.json").exists())
 
     def test_启动没画首帧就必须判红且不执行动作(self):
@@ -1369,12 +1369,15 @@ class ReadingAndCli(WalkthroughStage):
         self.assertEqual(W.preflight_reasons(*args, idle_seconds=0.0), [])
         self.assertEqual(W.preflight_reasons(*args, idle_seconds=None), [])
 
-    def test_鼠标事件只发给被测进程_没有目标就拒绝(self):
+    def test_鼠标只在被测窗口最前面时走会话_没有目标或被挡住就拒绝(self):
         posted = []
 
         class Quartz:
             kCGMouseButtonLeft = 0
             kCGEventLeftMouseDown = 1
+            kCGEventLeftMouseDragged = 2
+            kCGEventLeftMouseUp = 3
+            kCGSessionEventTap = 4
 
             @staticmethod
             def CGEventCreateMouseEvent(src, kind, point, button):
@@ -1382,21 +1385,112 @@ class ReadingAndCli(WalkthroughStage):
 
             @staticmethod
             def CGEventPost(tap, event):
-                posted.append(("hid", tap, event))
+                posted.append(("session", tap, event))
 
             @staticmethod
             def CGEventPostToPid(pid, event):
                 posted.append(("pid", pid, event))
 
+        target = {"X": 0, "Y": 0, "Width": 100, "Height": 100, "pid": 4242,
+                  "owner": "Skyrocket", "layer": 25}
+        dock = {"X": 0, "Y": 0, "Width": 1470, "Height": 956, "pid": 7,
+                "owner": "程序坞", "layer": 20}
+        other = {"X": 0, "Y": 0, "Width": 100, "Height": 100, "pid": 9,
+                 "owner": "别的程序", "layer": 0}
         W.bind_input_pid(4242)
-        with mock.patch.dict(sys.modules, {"Quartz": Quartz}):
-            W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口，测的就是只发给被测进程
-        self.assertEqual(posted, [("pid", 4242, ("event", Quartz.kCGEventLeftMouseDown, (10.0, 20.0), 0))])
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}), \
+                mock.patch.object(W, "on_screen_windows", return_value=[dock, target]):
+            W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口，测的就是落点归属
+            W._post_mouse(Quartz.kCGEventLeftMouseDragged, 80, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 还在被测窗口上的拖动仍然送出
+        self.assertEqual(posted, [
+            ("session", Quartz.kCGSessionEventTap, ("event", Quartz.kCGEventLeftMouseDown, (10.0, 20.0), 0)),
+            ("session", Quartz.kCGSessionEventTap, ("event", Quartz.kCGEventLeftMouseDragged, (80.0, 20.0), 0)),
+        ])
+        posted.clear()
+        W.bind_input_pid(4242)
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}), \
+                mock.patch.object(W, "on_screen_windows", return_value=[other, target]):
+            with self.assertRaises(RuntimeError):
+                W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 别的程序在最前面时必须拒绝
+        W.bind_input_pid(4242)
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}), \
+                mock.patch.object(W, "on_screen_windows", return_value=[]):
+            with self.assertRaises(RuntimeError):
+                W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 落点没有窗口时也必须拒绝
         W._TARGET_PID = None  # discipline-ok(R5): 清掉投递目标才能证明没有目标时拒绝，而不是发到前台
+        W._GESTURE_OPEN = False  # discipline-ok(R5): 清掉未完成的按下，才能证明没有目标时拒绝
         with mock.patch.dict(sys.modules, {"Quartz": Quartz}):
             with self.assertRaises(RuntimeError):
                 W._post_mouse(Quartz.kCGEventLeftMouseDown, 1, 2, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 同上，没有目标时必须拒绝
-        self.assertFalse(any(item[0] == "hid" for item in posted))
+        self.assertEqual(posted, [])
+
+    def test_拖出被测窗口的移动不送出_松开留在最后的安全点(self):
+        posted = []
+
+        class Quartz:
+            kCGMouseButtonLeft = 0
+            kCGEventLeftMouseDown = 1
+            kCGEventLeftMouseDragged = 2
+            kCGEventLeftMouseUp = 3
+            kCGSessionEventTap = 4
+
+            @staticmethod
+            def CGEventCreateMouseEvent(src, kind, point, button):
+                return ("event", kind, point, button)
+
+            @staticmethod
+            def CGEventPost(tap, event):
+                posted.append((tap, event))
+
+        target = {"X": 0, "Y": 0, "Width": 40, "Height": 40, "pid": 4242,
+                  "owner": "Skyrocket", "layer": 25}
+        other = {"X": 60, "Y": 0, "Width": 50, "Height": 50, "pid": 9,
+                 "owner": "别的程序", "layer": 0}
+        W.bind_input_pid(4242)
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}), \
+                mock.patch.object(W, "on_screen_windows", return_value=[target, other]):
+            W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口
+            W._post_mouse(Quartz.kCGEventLeftMouseDragged, 80, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口
+            W._post_mouse(Quartz.kCGEventLeftMouseUp, 80, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口
+        self.assertEqual(posted, [
+            (Quartz.kCGSessionEventTap, ("event", Quartz.kCGEventLeftMouseDown, (10.0, 20.0), 0)),
+            (Quartz.kCGSessionEventTap, ("event", Quartz.kCGEventLeftMouseUp, (10.0, 20.0), 0)),
+        ])
+        posted.clear()
+        covered = {"rows": [other]}
+        W.bind_input_pid(4242)
+        with mock.patch.dict(sys.modules, {"Quartz": Quartz}), \
+                mock.patch.object(W, "on_screen_windows", side_effect=lambda: covered["rows"]):
+            with self.assertRaises(RuntimeError):
+                W._post_mouse(Quartz.kCGEventLeftMouseUp, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口
+            covered["rows"] = [target]
+            W._post_mouse(Quartz.kCGEventLeftMouseDown, 10, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口
+            covered["rows"] = [other]
+            W._LAST_POINT = None  # discipline-ok(R5): 安全点丢失时松开必须拒绝，不能送到别的程序
+            with self.assertRaises(RuntimeError):
+                W._post_mouse(Quartz.kCGEventLeftMouseUp, 80, 20, Quartz.kCGMouseButtonLeft)  # discipline-ok(R5): 鼠标投递没有公开入口
+        self.assertEqual(len(posted), 1)
+
+    def test_程序坞铺满屏幕的窗口不挡住落点判断(self):
+        dock = {"X": 0, "Y": 0, "Width": 1470, "Height": 956, "pid": 88671,
+                "owner": "程序坞", "layer": 20}
+        target = {"X": 10, "Y": 10, "Width": 40, "Height": 40, "pid": 4242,
+                  "owner": "Skyrocket", "layer": 25}
+        self.assertEqual(W.front_window_at([dock, target], 20, 20)["pid"], 4242)
+        self.assertIsNone(W.front_window_at([dock], 20, 20))
+        self.assertTrue(W.dock_fullscreen_window(dock))
+        self.assertTrue(W.dock_fullscreen_window({**dock, "owner": "Dock", "layer": 8}))
+        self.assertFalse(W.dock_fullscreen_window(target))
+        self.assertFalse(W.dock_fullscreen_window(
+            {**dock, "X": 700, "Y": 900, "Width": 64, "Height": 64}))
+
+    def test_启动后先点窗口空白_不点按钮(self):
+        ctx = mock.Mock()
+        ctx.main = {"X": 100, "Y": 200, "Width": 280, "Height": 400}
+        with mock.patch.object(W, "hid_click") as click:
+            W.prime_window(ctx)
+        point = W.idle_point(ctx.main)
+        click.assert_called_once_with(point["x"], point["y"])
 
     def test_未知参数退2(self):
         with self.assertRaises(SystemExit) as caught:

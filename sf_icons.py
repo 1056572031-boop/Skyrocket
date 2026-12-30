@@ -169,6 +169,17 @@ def clear_application_dock_icon():
         if app is None:
             return False
         app.setApplicationIconImage_(None)
+        # 取出系统应用对象时，会附带一块没标题的默认窗。清掉程序坞图标后它会留在屏幕上，
+        # 看起来是一块黑的，右键走查也会把它当成菜单。
+        for window in list(app.windows()):
+            if str(window.title() or ""):
+                continue
+            size = window.frame().size
+            width, height = float(size.width), float(size.height)
+            blank = ((abs(width - 640) < 1 and abs(height - 480) < 1)
+                     or (abs(width - 500) < 1 and abs(height - 500) < 1))
+            if blank:
+                window.orderOut_(None)
         return True
     except Exception as exc:
         log_swallow("sf_icons.clear_application_dock_icon", exc)

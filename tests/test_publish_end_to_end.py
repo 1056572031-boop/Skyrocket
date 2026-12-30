@@ -1004,6 +1004,59 @@ class PublishEndToEndTest(SFCase):
         self.assertEqual(self.state.blobs[ARCHIVE_NAME], ARCHIVE_BYTES)
         self.assertIn(("PUT", "contents"), self.state.log)
 
+    def test_resume_with_matching_digest_does_not_download_the_archive_again(self):
+        asset = {"name": ARCHIVE_NAME, "size": len(ARCHIVE_BYTES),
+                 "digest": "sha256:" + hashlib.sha256(ARCHIVE_BYTES).hexdigest()}
+        with patch.object(self.tool, "download_asset", side_effect=AssertionError("摘要已一致，不应整包下载")):
+            got = self.tool.reuse_uploaded_archive(
+                "token", {"assets": [asset]}, pathlib.Path(ARCHIVE_NAME), ARCHIVE_BYTES)
+        self.assertEqual(got, asset)
+
+    def test_timed_out_upload_continues_when_the_same_file_already_landed(self):
+        assets, _notes = self._workspace()
+        archive = next(assets.glob("*.zip"))
+        landed = {"id": 77, "assets": [{
+            "id": 777, "name": archive.name, "size": len(ARCHIVE_BYTES),
+            "digest": "sha256:" + hashlib.sha256(ARCHIVE_BYTES).hexdigest(),
+            "url": "http://127.0.0.1/asset",
+        }]}
+
+        def request(url, token, method="GET", data=None, content_type="application/json", timeout=None):
+            if method == "POST":
+                raise urllib.error.URLError("timed out")
+            raise AssertionError("timeout path should not make another request: " + method)
+
+        with patch.object(self.tool, "request", request), \
+                patch.object(self.tool, "load_release", return_value=landed):
+            asset = self.tool.upload_archive("token", {"id": 77, "assets": []}, archive,
+                                              ARCHIVE_BYTES, resume=True)
+        self.assertEqual(asset["id"], 777)
+
+    def test_timed_out_upload_stops_when_the_landed_copy_cannot_be_read(self):
+        assets, _notes = self._workspace()
+        archive = next(assets.glob("*.zip"))
+
+        def request(url, token, method="GET", data=None, content_type="application/json", timeout=None):
+            if method == "POST":
+                raise urllib.error.URLError("timed out")
+            raise AssertionError(method)
+
+        with patch.object(self.tool, "request", request), \
+                patch.object(self.tool, "load_release", side_effect=OSError("read failed")):
+            with self.assertRaises(SystemExit) as got:
+                self.tool.upload_archive("token", {"id": 77, "assets": []}, archive,
+                                          ARCHIVE_BYTES, resume=True)
+        self.assertIn("不能从半截继续", str(got.exception))
+
+    def test_public_asset_matching_digest_skips_the_download(self):
+        expected = self._public_asset_expected()
+        release = self._public_release(expected)
+        for asset in release["assets"]:
+            asset["digest"] = "sha256:" + hashlib.sha256(expected[asset["name"]]).hexdigest()
+        with patch.object(self.tool, "download_asset", side_effect=AssertionError("摘要已一致")):
+            verified = self.tool.verify_public_release_assets(release, "1.4.17", expected)
+        self.assertEqual(set(verified), set(expected))
+
     def test_resume_never_overwrites_an_asset_whose_bytes_differ(self):
         assets, notes = self._workspace()
         different = bytes([ARCHIVE_BYTES[0] ^ 1]) + ARCHIVE_BYTES[1:]

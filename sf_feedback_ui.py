@@ -20,7 +20,7 @@ from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 
 from PyQt6.QtCore import QPoint, Qt, QTimer
-from PyQt6.QtGui import QGuiApplication, QPainter
+from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPalette
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
     QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
@@ -281,6 +281,17 @@ _HISTORY_STYLE = (
     % (FG_HINT_HEX, FG_TEXT_HEX))
 
 
+def _clear_editor_fill(edit):
+    """输入区再铺一层底，会把窗口材质盖成一块实心板。"""
+    view = edit.viewport()
+    view.setAutoFillBackground(False)
+    palette = view.palette()
+    clear = QColor(0, 0, 0, 0)
+    palette.setColor(QPalette.ColorRole.Base, clear)
+    palette.setColor(QPalette.ColorRole.Window, clear)
+    view.setPalette(palette)
+
+
 def _history_time(value):
     """ISO 时间转成本机时区的“月-日 时:分”；解析不了就原样显示，不丢信息。"""
     try:
@@ -516,7 +527,7 @@ class FeedbackDialog(_TitleDragDialog):
         self.setSizeGripEnabled(True)
         self.setStyleSheet(popup_stylesheet(
             "QLabel{font-size:12px;} QLabel#feedbackTitle{font-size:14px;font-weight:bold;}"
-            "QPlainTextEdit{background:rgba(255,255,255,0.06);border:1px solid rgba(154,163,181,0.30);"
+            "QPlainTextEdit{background:transparent;border:1px solid rgba(154,163,181,0.30);"
             "border-radius:6px;padding:8px;font-size:12px;selection-background-color:rgba(79,124,255,0.65);}"
             "QPlainTextEdit:focus{border:1px solid rgba(174,190,212,0.70);}"
             "QToolButton{background:rgba(255,255,255,0.10);color:%s;border:none;border-radius:6px;"
@@ -612,6 +623,7 @@ class FeedbackDialog(_TitleDragDialog):
         self.description.setTabChangesFocus(True)
         self.description.setAccessibleName(i18n_text(self, 'feedback.description_optional'))
         self.description.setPlaceholderText(i18n_text(self, 'feedback.description_hint'))
+        _clear_editor_fill(self.description)
         layout.addWidget(self.description, 1)
         # 描述框下的提示行：字数接近或超过上限时才出现；有待处理反馈占着窗口时给出“新建反馈”。
         # 两者平时都隐藏，整行不占位。
@@ -636,6 +648,7 @@ class FeedbackDialog(_TitleDragDialog):
         self.preview.setTabChangesFocus(True)
         self.preview.setReadOnly(True)
         self.preview.setAccessibleName(i18n_text(self, 'feedback.upload_preview'))
+        _clear_editor_fill(self.preview)
         self.preview.hide()
         self.consent = QCheckBox(i18n_text(self, 'feedback.consent_checkbox'), self)
         self.consent.hide()

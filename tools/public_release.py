@@ -64,11 +64,16 @@ NUMERIC_CONTACT = re.compile(
     r"[\s:=\"']*([0-9]{5,12})(?![0-9])".encode())
 
 
+# 公开提交不用私人邮箱。必须用账号编号开头的 noreply：
+# 只写用户名@users.noreply.github.com 会被 GitHub 记到先注册了这个用户名的旧账号上。
+PUBLIC_COMMIT_NAME = "Skyrocket maintainers"
+PUBLIC_COMMIT_EMAIL = "326915094+1056572031-boop@users.noreply.github.com"
+
+
 def git_env() -> dict:
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env.update(GIT_AUTHOR_NAME="Skyrocket maintainers", GIT_COMMITTER_NAME="Skyrocket maintainers",
-               GIT_AUTHOR_EMAIL="skyrocket@users.noreply.github.com",
-               GIT_COMMITTER_EMAIL="skyrocket@users.noreply.github.com")
+    env.update(GIT_AUTHOR_NAME=PUBLIC_COMMIT_NAME, GIT_COMMITTER_NAME=PUBLIC_COMMIT_NAME,
+               GIT_AUTHOR_EMAIL=PUBLIC_COMMIT_EMAIL, GIT_COMMITTER_EMAIL=PUBLIC_COMMIT_EMAIL)
     return env
 
 
@@ -107,6 +112,10 @@ def privacy_problems(data: bytes, home: str, secrets=()) -> list[str]:
     public_data = re.sub(
         rb"(?<![A-Za-z0-9._%+\-])" + re.escape(SUPPORT_EMAIL.encode())
         + rb"(?![A-Za-z0-9._%+@\-])", b"public-support-mailbox", data)
+    # 带账号编号的 noreply 是公开提交身份。只放行这一整个地址，换一个数字仍然拒绝。
+    public_data = re.sub(
+        rb"(?<![A-Za-z0-9._%+\-])" + re.escape(PUBLIC_COMMIT_EMAIL.encode())
+        + rb"(?![A-Za-z0-9._%+@\-])", b"public-noreply-mailbox", public_data)
     if PERSONAL_MAIL.search(public_data):
         bad.append("personal contact")
     # Exempt the exact repository slug and real GitHub owner URL components,
@@ -159,12 +168,15 @@ def object_privacy_problems(data: bytes, home: str, secrets=(), kind="blob") -> 
     owner = REPO.split("/", 1)[0].encode()
     identity = re.compile(re.escape(owner + b" <" + SUPPORT_EMAIL.encode() + b">")
                           + rb" [0-9]+ [+-][0-9]{4}")
+    noreply_identity = re.compile(
+        re.escape(PUBLIC_COMMIT_NAME.encode() + b" <" + PUBLIC_COMMIT_EMAIL.encode() + b">")
+        + rb" [0-9]+ [+-][0-9]{4}")
     fields = (b"author", b"committer") if kind == "commit" else (b"tagger",)
     normalized = []
     recognized = False
     for line in header.split(b"\n"):
         key, space, value = line.partition(b" ")
-        if space and key in fields and identity.fullmatch(value):
+        if space and key in fields and (identity.fullmatch(value) or noreply_identity.fullmatch(value)):
             line = (key + b" github-public-namespace <" + SUPPORT_EMAIL.encode()
                     + b"> " + value.rsplit(b"> ", 1)[1])
             recognized = True
@@ -645,17 +657,31 @@ def push_source(out: Path) -> str:
     return run(["git", "rev-parse", "HEAD"], out).strip()
 
 
-def upload_asset(path: Path) -> None:
-    # Never overwrite immutable same-name assets. A retry must verify identical content.
+def _reuse_published_asset(path: Path, digest: str) -> bool:
+    """True when this exact file is already on the release. Different bytes still refuse."""
     assets = json.loads(run(["gh", "api", "repos/%s/releases/tags/%s" % (REPO, TAG)]))["assets"]
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     for asset in assets:
         if asset["name"] == path.name:
             if asset.get("digest") != "sha256:" + digest:
                 raise ValueError("Existing immutable asset differs: " + path.name)
             print("Already published identical asset: " + path.name)
+            return True
+    return False
+
+
+def upload_asset(path: Path) -> None:
+    # Never overwrite immutable same-name assets. A retry must verify identical content.
+    # A dropped upload is not resumed byte by byte: GitHub only keeps a finished asset.
+    # If that finished asset is the same file, skip it instead of sending the whole file again.
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if _reuse_published_asset(path, digest):
+        return
+    try:
+        run(["gh", "release", "upload", TAG, str(path), "--repo", REPO])
+    except subprocess.CalledProcessError:
+        if _reuse_published_asset(path, digest):
             return
-    run(["gh", "release", "upload", TAG, str(path), "--repo", REPO])
+        raise
 
 
 def publish_documents(source: Path) -> None:

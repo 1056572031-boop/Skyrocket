@@ -20,7 +20,18 @@
 #                  为什么开这条而不是让人用 --allow-stale-feature：申报要留在受版本控制的
 #                  文件里才能被 review，命令行开关只活在一次日志里。
 
-version 1.60.0
+version 1.70.0
+# ---- v1.70.0：细边改深；反馈输入区不再盖住毛玻璃；清程序坞图标时关掉空白窗。正式版。 ----
+# sf_constants 只改了细边颜色这个字面量，没有新名字。
+# sf_icons 的空白窗处理写在既有的 clear_application_dock_icon 里，没有新名字。
+check sf_feedback_ui::_clear_editor_fill
+checkfile Contents/Resources/docs/README.md::v1.70.0**
+checkfile Contents/Resources/docs/INSTALL.md::v1.70.0
+testref tests/test_liquid_glass.py::LiquidPaintTests::test_straight_edges_have_the_same_thin_profile_along_the_whole_card
+testref tests/test_feedback_materials.py::FeedbackMaterialTests::test_description_lets_the_window_material_show_through
+testref tests/test_app_icon_appearance.py::TestBundleIconMatchesAppearance::test_clearing_the_dock_icon_reports_success_and_failure
+
+# version 1.60.0
 # ---- v1.60.0：美股改走另一路；收盘后不再空醒；程序坞白底且打开前后不换图。正式版。 ----
 check sf_icons::dock_should_keep_bundle_icon
 check sf_icons::bundle_icon_mode
@@ -28,8 +39,8 @@ check sf_runtime::SystemWakeWatch
 check sf_quote::_usable_us_quote
 check sf_update::_DOWNLOAD_ROUNDS
 testref tests/test_update_download_reuse.py::TestDownloadReuse::test_timeout_after_finished_parts_continues_instead_of_failing
-checkfile Contents/Resources/docs/README.md::v1.60.0**
-checkfile Contents/Resources/docs/INSTALL.md::v1.60.0
+# checkfile Contents/Resources/docs/README.md::v1.60.0**
+# checkfile Contents/Resources/docs/INSTALL.md::v1.60.0
 testref tests/test_app_icon_appearance.py::TestBundleIconMatchesAppearance::test_a_frozen_white_bundle_is_kept_in_both_appearances
 testref tests/test_idle_power.py::TestNapWiring::test_armed_watch_releases_the_cap
 testref tests/test_overseas_quote_display.py::UnitedStatesLiveGapTests::test_zero_sina_quote_uses_tencent_and_keeps_internal_code

@@ -45,12 +45,23 @@ class FeedbackMaterialTests(_FeedbackCase):
         self.assertTrue(self.dialog.isSizeGripEnabled())
         self.assertTrue(self.dialog.windowFlags() & Qt.WindowType.FramelessWindowHint)
         self.assertIs(vars(self.dialog)["_surface_owner_ref"](), self.owner)
-        self.assertIn("QPlainTextEdit{background:rgba", self.dialog.styleSheet())
+        self.assertIn("QPlainTextEdit{background:transparent", self.dialog.styleSheet())
         with patch("sf_feedback_ui.paint_popup_surface", wraps=sf_glass.paint_popup_surface) as paint:
             self.dialog.show()
             QApplication.processEvents()
             self.dialog.repaint()
             self.assertTrue(any(call.args[0] is self.dialog for call in paint.call_args_list))
+
+    def test_description_lets_the_window_material_show_through(self):
+        self.dialog.show()
+        QApplication.processEvents()
+        image = self.dialog.grab().toImage()
+        margin = image.pixelColor(12, self.dialog.height() // 2)
+        box = self.dialog.description.geometry()
+        inside = image.pixelColor(box.x() + 24, box.bottom() - 16)
+        self.assertLess(abs(inside.alpha() - margin.alpha()), 8)
+        self.assertLess(inside.red(), 20)
+        self.assertFalse(self.dialog.description.viewport().autoFillBackground())
 
     def test_show_installs_glass_before_the_event_loop_turns(self):
         shots = []

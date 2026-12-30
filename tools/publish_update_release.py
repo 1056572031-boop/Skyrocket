@@ -504,9 +504,12 @@ def verify_public_release_assets(release, version, expected, token=None):
         browser_url = asset.get("browser_download_url")
         if browser_url and urllib.parse.unquote(browser_url) != public_asset_download_url(name):
             raise SystemExit("公开资产 %s 下载地址不匹配" % name)
-        remote = download_asset(token or "", asset)
-        if remote != local:
-            raise SystemExit("公开资产 %s 原始字节不匹配" % name)
+        if asset.get("digest") == _sha256_digest(local):
+            remote = local
+        else:
+            remote = download_asset(token or "", asset)
+            if remote != local:
+                raise SystemExit("公开资产 %s 原始字节不匹配" % name)
         verified[name] = {
             "name": name,
             "size": len(remote),
@@ -558,18 +561,26 @@ def download_asset(token, asset):
     raise SystemExit("上传后资产原始字节读回失败（读了 %d 次）：%r" % (attempt, last)) from last
 
 
+def _sha256_digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
 def reuse_uploaded_archive(token, release, archive, archive_bytes):
-    """续做用：同名资产已在线上，且读回的字节与本地固定快照逐字节相同，才复用它；否则照旧拒绝。
+    """续做用：同名资产已在线上，且内容和本地固定快照相同，才复用它；否则照旧拒绝。
 
     场景（v1.4.104、v1.4.105 连续两次）：ZIP 已上传成功，读回中途断线，发布工具停在清单切换之前；
     重新运行会因“同名资产”被拒，此前只能手写脚本接着做。这里不放宽“绝不覆盖”：字节不同、大小不同
-    一律仍然拒绝，复用的资产照样要过读回比对。"""
+    一律仍然拒绝。GitHub 已给出且与本地一致的 sha256 就不用再把整包下载一遍；没有摘要时仍逐字节读回。
+    """
     existing = [a for a in release.get("assets", []) if a.get("name") == archive.name]
     if len(existing) != 1:
         raise SystemExit("固定 Release 里有 %d 个同名版本 ZIP，无法确定复用哪一个，拒绝复用，也拒绝覆盖" % len(existing))
     if existing[0].get("size") != len(archive_bytes):
         raise SystemExit("固定 Release 里的同名版本 ZIP 大小与本地快照不同（线上 %s 字节，本地 %d 字节），"
                          "拒绝复用，也拒绝覆盖" % (existing[0].get("size"), len(archive_bytes)))
+    if existing[0].get("digest") == _sha256_digest(archive_bytes):
+        print("   续做：线上已有同名版本 ZIP，sha256 与本地快照一致，接着做，不重新上传，也不再整包下载")
+        return existing[0]
     try:
         remote = download_asset(token, existing[0])
     except SystemExit as exc:
@@ -652,9 +663,22 @@ def upload_archive(token, release, archive, archive_bytes, resume=False, reuse_e
         if not (resume or reuse_existing):
             raise SystemExit("固定 Release 已有同名版本 ZIP，拒绝覆盖")
         return reuse_uploaded_archive(token, release, archive, archive_bytes)
-    request(upload_url(release["id"], archive.name), token, method="POST",
-            data=archive_bytes, content_type="application/zip",
-            timeout=resolve_timeouts()[0])
+    try:
+        request(upload_url(release["id"], archive.name), token, method="POST",
+                data=archive_bytes, content_type="application/zip",
+                timeout=resolve_timeouts()[0])
+    except (TimeoutError, urllib.error.URLError, http.client.HTTPException, ConnectionError) as exc:
+        # 客户端超时不代表 GitHub 没收到。只在允许续做时回头看一眼：已经是同一份就接着用。
+        # GitHub 不收半截续传，网上没有完整文件就停，不能从中间字节接着传。
+        if resume or reuse_existing:
+            try:
+                landed = load_release(token)
+            except (OSError, urllib.error.URLError, http.client.HTTPException, TimeoutError, ValueError, KeyError):
+                landed = None
+            if landed is not None and any(asset.get("name") == archive.name for asset in landed.get("assets", [])):
+                print("   上传中断后，线上已有同名版本 ZIP，改为核对后续做，不从头再传")
+                return reuse_uploaded_archive(token, landed, archive, archive_bytes)
+        raise SystemExit("版本 ZIP 上传中断，且线上没有可接着用的同名文件，不能从半截继续：%r" % (exc,)) from exc
     asset = verified_asset(load_release(token), archive, len(archive_bytes))
     downloaded = download_asset(token, asset)
     if downloaded != archive_bytes:

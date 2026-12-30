@@ -1520,7 +1520,7 @@ class TestLocalReleaseBoundaries(SFCase):
         end = source.index('if [ "$LOCAL_ONLY" -eq 1 ]; then\n  "$VENV_PY" tools/render_install_guide.py --local-only', start)
         return "release_lock() { :; }\n" + source[start:end]
 
-    def run_precheck(self, prepare_only, fail_export=False):
+    def run_precheck(self, prepare_only, fail_export=False, extra=None):
         """真跑前置核验那一段；解释器换成只记参数的桩，看它到底调用了哪些工具。"""
         import tempfile
         with tempfile.TemporaryDirectory(prefix="sf_precheck_") as directory:
@@ -1535,9 +1535,12 @@ class TestLocalReleaseBoundaries(SFCase):
                 'fi\n'
                 'exit 0\n')
             stub.chmod(0o755)
-            done = self.run_block(self.precheck_block(), root, 0, str(stub), {
+            env = {
                 "PREPARE_ONLY": str(prepare_only), "STUB_LOG": str(log), "TMPDIR": str(root),
-                "FAIL_EXPORT": "1" if fail_export else "0"})
+                "FAIL_EXPORT": "1" if fail_export else "0"}
+            if extra:
+                env.update(extra)
+            done = self.run_block(self.precheck_block(), root, 0, str(stub), env)
             calls = log.read_text().splitlines() if log.exists() else []
         return done, calls
 
@@ -1593,6 +1596,18 @@ class TestLocalReleaseBoundaries(SFCase):
         self.assertIn("stub: snapshot regression red", done.stdout)
         self.assertIn("公开快照回归未通过", done.stderr)
         self.assertIn("未移动旧产物", done.stderr)
+
+    def test_unchanged_prepared_package_skips_the_repeated_public_audit(self):
+        done, calls = self.run_precheck(0, extra={
+            "USE_PREPARED": "1",
+            "RELEASE_STATE": "build/release-state.json",
+        })
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(any("same-package" in call for call in calls))
+        self.assertFalse(any(call == "tools/public_release.py" or call.startswith("tools/public_release.py ")
+                             for call in calls))
+        self.assertTrue(any("stable_signing.py preflight" in call for call in calls))
+        self.assertTrue(any("public_docs_check.py" in call for call in calls))
 
     def test_prepare_only_also_runs_the_read_only_public_export_audit(self):
         # v1.4.105：公开源码审计到发布阶段才拒绝（注释里的示例邮箱），那时候选已冻结，

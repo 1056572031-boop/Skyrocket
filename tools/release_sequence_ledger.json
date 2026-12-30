@@ -108,6 +108,15 @@
       "allocated_at": "2026-12-29T00:28:19Z",
       "notes": "",
       "skip_reason": null
+    },
+    {
+      "sequence": 13,
+      "version": "1.70.0",
+      "stage": "stable",
+      "status": "allocated",
+      "allocated_at": "2026-12-30T07:06:23Z",
+      "notes": "",
+      "skip_reason": null
     }
   ]
 }

@@ -13,22 +13,21 @@
 
 **Skyrocket，不再错过每一毫秒行情**
 
-当前版本：**v1.60.0**。更新日期：2026-12-29。
+当前版本：**v1.70.0**。更新日期：2026-12-30。
 
 ## 这版改了什么
 
-1. 美股价格不对或过期时改用另一路；分时断了也能从开盘画到现在。
-2. 收盘后不再自己频繁醒来，分时图也不再一直重画。
-3. 程序坞图标改成白底，打开前后不再换成另一张。
-4. 更新下到最后超时，会用已下好的部分接着下。
+1. 窗口四周的细边改深，不再发亮。
+2. 反馈里写字的地方不再盖住毛玻璃。
+3. 清程序坞图标时，不再留下一块空白窗。
 
 ## 下载与安装
 
 仅 **Apple 芯片**、**macOS 26 或更高版本**。
 
-1. [下载 `Skyrocket-V1.60.0.dmg`](https://skyrocket-downloads.pages.dev/download?version=1.60.0&asset=Skyrocket-V1.60.0.dmg)。不要下载 GitHub 页面底部自动生成的 Source code。打不开时用[官方发行页](https://github.com/1056572031-boop/Skyrocket/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0)。
+1. [下载 `Skyrocket-V1.70.0.dmg`](https://skyrocket-downloads.pages.dev/download?version=1.70.0&asset=Skyrocket-V1.70.0.dmg)。不要下载 GitHub 页面底部自动生成的 Source code。打不开时用[官方发行页](https://github.com/1056572031-boop/Skyrocket/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0)。
 2. 打开磁盘，双击「一键安装」。
-3. 打开 Skyrocket。若被系统拦住，先看[安装说明](docs/INSTALL.md)，并核对 `Skyrocket-1.60.0-SHA256SUMS.txt`。
+3. 打开 Skyrocket。若被系统拦住，先看[安装说明](docs/INSTALL.md)，并核对 `Skyrocket-1.70.0-SHA256SUMS.txt`。
 
 **未签名、未公证：本项目没有 Apple Developer ID 开发者签名，也没有 Apple 公证。** 固定签名只用来核对是不是这一版。校验对不上或来源不明时，不要打开。
 
@@ -78,23 +77,21 @@ QT_QPA_PLATFORM=offscreen ./run_tests.sh
 
 **Skyrocket. Don't miss a millisecond of the quote.**
 
-Current version: **v1.60.0**. Updated: 2026-12-29.
+Current version: **v1.70.0**. Updated: 2026-12-30.
 
 ## What changed in this version
 
-1. A bad or old US price uses another source. A broken line still draws.
-2. After the close, the app stops waking and redrawing.
-3. The Dock icon stays white and does not change on open.
-4. A timed-out update continues from parts already saved.
-4. An update that runs out of time near the end continues from parts already downloaded.
+1. The window's thin border is darker and no longer bright.
+2. The Feedback writing area no longer covers the frosted glass.
+3. Clearing the Dock icon no longer leaves a blank window.
 
 ## Download and install
 
 Apple silicon only, and only macOS 26 or later.
 
-1. Download `Skyrocket-V1.60.0.dmg` from the [download page](https://skyrocket-downloads.pages.dev/). Do not use the Source code archive at the bottom of a GitHub release. If that page will not start, use the [release page](https://github.com/1056572031-boop/Skyrocket/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0).
+1. Download `Skyrocket-V1.70.0.dmg` from the [download page](https://skyrocket-downloads.pages.dev/). Do not use the Source code archive at the bottom of a GitHub release. If that page will not start, use the [release page](https://github.com/1056572031-boop/Skyrocket/releases/tag/%E7%89%88%E6%9C%AC%E6%9B%B4%E6%96%B0).
 2. Open the disk and double-click「一键安装」.
-3. Open Skyrocket. If macOS blocks it, read the [install guide](docs/INSTALL.md) and check `Skyrocket-1.60.0-SHA256SUMS.txt`.
+3. Open Skyrocket. If macOS blocks it, read the [install guide](docs/INSTALL.md) and check `Skyrocket-1.70.0-SHA256SUMS.txt`.
 
 **Not signed with an Apple Developer ID, and not notarized.** A fixed signature only checks that this is the right build. If the checksum does not match, or the source is unclear, do not open it.
 

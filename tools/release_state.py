@@ -164,6 +164,26 @@ def validate(root: Path, path: Path, expected_stage: str | None = None) -> dict[
     return state
 
 
+def same_prepared_package(root: Path, path: Path) -> dict[str, Any]:
+    """准备阶段已经冻结、而且安装包和当时核对过的文档都没变时，发布可以不把那些检查再跑一遍。
+
+    产物对不上、文档变了、或者还没冻结，都返回失败，调用方必须照常再查。
+    """
+    path = _bound_path(root, Path(path), "发布状态")
+    loaded = _load_state(path, None, active=True)
+    if loaded.get("stage") not in STAGES[2:]:
+        raise ValueError("还没有冻结候选，不能沿用准备阶段的检查")
+    state = validate_frozen(root, path, loaded["stage"])
+    docs = state.get("source", {}).get("docs") if isinstance(state.get("source"), dict) else None
+    if not isinstance(docs, dict) or not docs:
+        raise ValueError("冻结状态没有文档指纹，不能沿用准备阶段的检查")
+    for name, digest in docs.items():
+        current = evidence.sha256_file(Path(root) / name)
+        if current != digest:
+            raise ValueError("文档已变化，不能沿用准备阶段的检查: " + str(name))
+    return {"unchanged": True, "stage": state["stage"], "version": state["version"]}
+
+
 def validate_frozen(root: Path, path: Path, expected_stage: str | None = None) -> dict[str, Any]:
     """Validate an anchor-bound candidate without rebuilding it from current HEAD."""
     path = _bound_path(root, Path(path), "发布状态")
@@ -248,6 +268,7 @@ def _cas_transition(root: Path, path: Path, expected_stage: str,
                     expected_generation: int | None, next_stage: str | None = None,
                     update: Any | None = None, *, historical: bool = False,
                     frozen: bool = False) -> dict[str, Any]:
+    path = _bound_path(root, Path(path), "发布状态")
     if next_stage is not None:
         if next_stage not in STAGES:
             raise ValueError("发布状态阶段无效")
@@ -753,9 +774,13 @@ def finish(root: Path, path: Path, record_path: Path, readback: Path,
            walkthrough: Path | None = None, *, frozen: bool = False) -> dict[str, Any]:
     """Finish a historical release using its frozen source/artifact identity.
 
+    相对状态路径按发布树补成绝对路径。安全打开不接受相对路径，留到这里才报
+    unsafe directory path 会让已经做完的读回无法收口。
+
     Maintenance commits after publication must not invalidate a release that has
     already passed independent readback and real-device walkthrough checks.
     """
+    path = _bound_path(root, Path(path), "发布状态")
     state = validate_frozen(root, path, "released_pending_acceptance") if frozen else validate(root, path, "released_pending_acceptance")
     quality_reference = reference(record_path)
     manifest_reference = reference(record_path.with_suffix(".manifest.json"))
@@ -1035,7 +1060,7 @@ def main(argv: list[str] | None = None) -> int:
         if raw != ["--self-test"]:
             parser.error("--self-test 不可与发布状态操作混用")
         return self_test()
-    parser.add_argument("command", choices=("init", "prepare-open", "qualify-source", "prepare-source", "candidate", "recover-candidate", "validate-frozen", "ota-preflight", "begin-publish", "complete", "validate", "report"))
+    parser.add_argument("command", choices=("init", "prepare-open", "qualify-source", "prepare-source", "candidate", "recover-candidate", "validate-frozen", "same-package", "ota-preflight", "begin-publish", "complete", "validate", "report"))
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--state", type=Path, required=True)
     for name in ("app", "dmg", "zip", "ota", "quality", "readback", "walkthrough", "delivery", "out", "manifest"):
@@ -1066,6 +1091,8 @@ def main(argv: list[str] | None = None) -> int:
             value = recover_candidate_transaction(root, args.state)
         elif args.command == "validate-frozen":
             value = validate_frozen(root, args.state, args.stage or "candidate_ready")
+        elif args.command == "same-package":
+            value = same_prepared_package(root, args.state)
         elif args.command == "ota-preflight":
             value = ota_preflight(root, args.state, args.manifest, args.zip)
         elif args.command == "begin-publish":

@@ -339,30 +339,52 @@ cleanup_prechecks() {
 }
 trap 'cleanup_prechecks; release_lock' EXIT
 step_begin "前置核验（签名/公开文档/公开历史/公开树，并行）"
-echo "== 发版前置核验：固定签名 / 公开文档 / 既有公开历史 / 公开树（并行）=="
+# 已冻结候选的安装包和当时核对过的文档都没变时，公开树导出和公开历史不再在这里做第二遍。
+# 上传前 public_release.py --publish 仍会审一次公开历史，通过之前不会传文件。
+SKIP_REPEATED_CHECKS=0
+if [ "${USE_PREPARED:-0}" -eq 1 ]; then
+  if "$VENV_PY" tools/release_state.py same-package --root "$PROJ" --state "${RELEASE_STATE:-$PROJ/build/missing-release-state.json}"; then
+    SKIP_REPEATED_CHECKS=1
+  else
+    echo "   安装包和准备时对不上，发布阶段照常再查一遍" >&2
+  fi
+fi
+if [ "$SKIP_REPEATED_CHECKS" -eq 1 ]; then
+  echo "== 发版前置核验：安装包未变，只复查签名和文档；公开树与公开历史留到上传前 =="
+else
+  echo "== 发版前置核验：固定签名 / 公开文档 / 既有公开历史 / 公开树（并行）=="
+fi
 "$VENV_PY" tools/stable_signing.py preflight >"$PRECHECK_DIR/signing.log" 2>&1 &
 PRECHECK_SIGNING=$!
 "$VENV_PY" tools/public_docs_check.py >"$PRECHECK_DIR/docs.log" 2>&1 &
 PRECHECK_DOCS=$!
-if [ "$LOCAL_ONLY" -eq 0 ]; then
+PRECHECK_HISTORY=0
+PRECHECK_PUBLIC=0
+if [ "$SKIP_REPEATED_CHECKS" -eq 1 ]; then
+  printf '%s\n' 'prepared package unchanged: public history is audited again before upload' >"$PRECHECK_DIR/history.log"
+  printf '%s\n' 'prepared package unchanged: public tree export is repeated before upload' >"$PRECHECK_DIR/public.log"
+elif [ "$LOCAL_ONLY" -eq 0 ]; then
   "$VENV_PY" tools/public_release.py --audit-public-history >"$PRECHECK_DIR/history.log" 2>&1 &
   PRECHECK_HISTORY=$!
 else
   printf '%s\n' 'local-only: no public history/network preflight requested' >"$PRECHECK_DIR/history.log"
-  PRECHECK_HISTORY=0
 fi
 # 公开导出审计只读：不带 --publish 时只把已提交的树导进 build/ 并扫一遍，不提交、不推送、不上传。
 # 所以 --prepare-only 也要跑：v1.4.105 的公开源码审计到发布阶段才拒绝（示例邮箱写进了一条注释），
 # 那时候候选已经冻结，只能退役整个候选再重做，白白多花一轮完整回归与打包。
-"$VENV_PY" tools/public_release.py >"$PRECHECK_DIR/public.log" 2>&1 &
-PRECHECK_PUBLIC=$!
+if [ "$SKIP_REPEATED_CHECKS" -eq 0 ]; then
+  "$VENV_PY" tools/public_release.py >"$PRECHECK_DIR/public.log" 2>&1 &
+  PRECHECK_PUBLIC=$!
+fi
 PRECHECK_FAILED=0
 wait "$PRECHECK_SIGNING" || PRECHECK_FAILED=1
 wait "$PRECHECK_DOCS" || PRECHECK_FAILED=1
 if [ "$PRECHECK_HISTORY" -ne 0 ]; then
   wait "$PRECHECK_HISTORY" || PRECHECK_FAILED=1
 fi
-wait "$PRECHECK_PUBLIC" || PRECHECK_FAILED=1
+if [ "$PRECHECK_PUBLIC" -ne 0 ]; then
+  wait "$PRECHECK_PUBLIC" || PRECHECK_FAILED=1
+fi
 for precheck_log in "$PRECHECK_DIR"/*.log; do
   cat "$precheck_log"
 done
@@ -564,8 +586,12 @@ fi
 #   ③ smoke_frozen_app：把产物真起一次、等首帧、再干净退出（v1.4.18 下载完退出
 #      必崩 rc=139、以及"双击没反应一行日志都不写"的缺插件类故障）。
 # 想跳过请显式改脚本并说明理由：这里刻意不提供 --skip 开关。
+# 唯一例外：--publish-prepared 且冻结候选的安装包、文档都没变。准备阶段已经对这一份查过。
 step_begin "3.6 产物核验（特征/import 闭包/真产物冒烟）"
 echo "== 3.6 产物核验：本轮特征 / import 闭包 / 真产物冒烟 =="
+if [ "${SKIP_REPEATED_CHECKS:-0}" -eq 1 ]; then
+  echo "   安装包与准备时一致，这三项不再重跑"
+else
 "$VENV_PY" tools/release_feature_check.py "$PROJ/dist/$APP_BUNDLE" \
   || { echo "!! 本轮产物特征核验未过：不要把证明不了本次改动的包发出去" >&2; exit 1; }
 "$VENV_PY" tools/bundle_closure_check.py "$PROJ/dist/$APP_BUNDLE" \
@@ -573,11 +599,16 @@ echo "== 3.6 产物核验：本轮特征 / import 闭包 / 真产物冒烟 =="
 "$VENV_PY" tools/smoke_frozen_app.py "$PROJ/dist/$APP_BUNDLE" --timeout 30 \
   || { echo "!! 真产物冒烟未过：产物起不来/没画首帧/退出链炸，别发" >&2; exit 1; }
 echo "   产物核验三件套全部通过"
+fi
 
 # ---- 3.65) Permanent card-corner gate (2026-10-15) ----
-# Always runs, including --skip-tests/--skip-build retries; keep it before DMG/install/OTA.
+# Runs on a new package, including --skip-tests/--skip-build retries; keep it before DMG/install/OTA.
+# An unchanged frozen package already passed this in prepare, so publish does not repeat it.
 step_begin "3.65 卡片圆角（含重试）"
 echo "== 3.65 卡片圆角：像素矩阵 / 包内几何同源 / 原生四角与交互走查 =="
+if [ "${SKIP_REPEATED_CHECKS:-0}" -eq 1 ]; then
+  echo "   安装包与准备时一致，卡片圆角不再重跑"
+else
 CARD_OK=0
 for card_attempt in 1 2 3; do
   CARD_OUT="$PROJ/build/card-corners-v$VERSION-attempt-$card_attempt"
@@ -588,6 +619,7 @@ for card_attempt in 1 2 3; do
   [ "$card_attempt" -lt 3 ] && sleep 2
 done
 [ "$CARD_OK" -eq 1 ] || { echo "!! 卡片圆角门禁未过：三次独立采集均失败，拒绝发布" >&2; exit 1; }
+fi
 
 # ---- 3.7) 逃逸复盘闸门（2026-10-09 起，进 DMG / 安装 / OTA 之前）----
 # 为什么放这里：负责人定的进度指标只有两个 —— 线上逃逸数、平均定位时长。要让它们真的
@@ -617,8 +649,12 @@ fi
 # ---- 3.75) Real binary compatibility, before DMG/install/OTA ----
 step_begin "3.75 二进制与 Qt 运行库兼容"
 echo "== 3.75 macOS 26/27 二进制与 Qt 运行库兼容核验 =="
+if [ "${SKIP_REPEATED_CHECKS:-0}" -eq 1 ]; then
+  echo "   安装包与准备时一致，二进制兼容不再重跑"
+else
 "$VENV_PY" tools/verify_macos_compat.py "$PROJ/dist/$APP_BUNDLE" --runtime \
   || { echo "!! 包内系统门槛、架构或依赖不兼容，拒绝发布" >&2; exit 1; }
+fi
 
 # 记录结构已在最早的只读前置阶段校验；这里保留阶段说明，正式资格仍需等
 # APP、DMG、ZIP 和 OTA 清单全部固定后执行 qualify。
@@ -631,8 +667,12 @@ echo "== 3.75 macOS 26/27 二进制与 Qt 运行库兼容核验 =="
 # archive_layout_invalid —— 也就是改名之后自动更新从未成功过，而全量回归一直是绿的。
 step_begin "3.8 首装与更新路线"
 echo "== 3.8 首装路线：curl 零放行 / DMG 双击 / 助手认两代包名 =="
+if [ "${SKIP_REPEATED_CHECKS:-0}" -eq 1 ]; then
+  echo "   安装包与准备时一致，首装路线不再重跑"
+else
 "$VENV_PY" tools/verify_install_paths.py --require-all \
   || { echo "!! 安装路线核验未过：照指引装完仍会被拦，或助手认不出本轮包名" >&2; exit 1; }
+fi
 # ⚠ 安装说明的渲染**不在这里**，在第 6.2 步（OTA 发布之后）。原因见那里的注释。
 
 # ---- 3.9) 诊断覆盖闸门（2026-10-13 起，负责人口径："每次发版都必须检查"）----
@@ -654,9 +694,13 @@ if [ "$USE_PREPARED" -eq 1 ]; then
   DESKTOP_DMG="$DESKTOP_OUTPUT_DIR/${DMG_NAME}-V${VERSION}.dmg"
   DMG_OUT="$PROJ/build/${DMG_NAME}-V${VERSION}.dmg"
   [ -f "$DMG_OUT" ] || { echo "!! 缺少已准备 DMG：$DMG_OUT" >&2; exit 1; }
+  if [ "${SKIP_REPEATED_CHECKS:-0}" -eq 1 ]; then
+    echo "== 使用已准备 DMG（与准备时同一份，不再挂载复验）=="
+  else
   "$VENV_PY" tools/verify_install_paths.py --prepared-dmg "$DMG_OUT" \
     || { echo "!! 已准备 DMG 的卷内结构、安装器外观或安装路线核验未过，拒绝继续发布" >&2; exit 1; }
   echo "== 使用已准备 DMG（已重新挂载并完成卷内安装复验）=="
+  fi
 else
 DESKTOP_DMG="$DESKTOP_OUTPUT_DIR/${DMG_NAME}-V${VERSION}.dmg"
 DMG_ROOT="$PROJ/build/dmg_root"

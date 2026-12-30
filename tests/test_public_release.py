@@ -300,6 +300,13 @@ class PublicReleaseCase(SFCase):
                 self.assertTrue(public.object_privacy_problems(data, "/private-home", secrets, kind))
         tag = b"object " + b"a" * 40 + b"\ntagger " + identity + b"\n\nsafe tag\n"
         self.assertEqual(public.object_privacy_problems(tag, "/private-home", kind="tag"), [])
+        self.assertEqual(public.git_env()["GIT_AUTHOR_EMAIL"], public.PUBLIC_COMMIT_EMAIL)
+        self.assertNotIn("skyrocket@users.noreply.github.com", public.PUBLIC_COMMIT_EMAIL)
+        noreply = (public.PUBLIC_COMMIT_NAME + " <" + public.PUBLIC_COMMIT_EMAIL + "> 1792169467 +0800").encode()
+        noreply_commit = b"tree " + b"a" * 40 + b"\nauthor " + noreply + b"\ncommitter " + noreply + b"\n\nsafe\n"
+        self.assertEqual(public.object_privacy_problems(noreply_commit, "/private-home", kind="commit"), [])
+        self.assertEqual(public.privacy_problems(public.PUBLIC_COMMIT_EMAIL.encode(), "/private-home"), [])
+        self.assertTrue(public.privacy_problems(b"1+" + public.PUBLIC_COMMIT_EMAIL.encode(), "/private-home"))
         self.assertEqual(public.object_privacy_problems(b"tree x\nauthor safe <public@example.invalid> 1 +0000\n\nsafe\n",
                                                       "/private-home", kind="commit"), [])
 
@@ -940,6 +947,33 @@ class PublicReleaseCase(SFCase):
         with self.assertRaisesRegex(ValueError, "Existing immutable asset differs"):
             with patch.object(public, "run", return_value=json.dumps({"assets": [{"name": asset.name,
                                                                         "digest": "sha256:wrong"}]})):
+                public.upload_asset(asset)
+        digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+        calls = []
+
+        def run(args, cwd=public.ROOT, binary=False):
+            calls.append(args)
+            if args[:3] == ["gh", "release", "upload"]:
+                raise subprocess.CalledProcessError(1, args)
+            if len(calls) == 1:
+                return json.dumps({"assets": []})
+            return json.dumps({"assets": [{"name": asset.name, "digest": "sha256:" + digest}]})
+
+        with patch.object(public, "run", run):
+            public.upload_asset(asset)
+        self.assertEqual(calls[0][:2], ["gh", "api"])
+        self.assertEqual(calls[1][:3], ["gh", "release", "upload"])
+        self.assertEqual(calls[2][:2], ["gh", "api"])
+        calls.clear()
+
+        def still_missing(args, cwd=public.ROOT, binary=False):
+            calls.append(args)
+            if args[:3] == ["gh", "release", "upload"]:
+                raise subprocess.CalledProcessError(1, args)
+            return json.dumps({"assets": []})
+
+        with patch.object(public, "run", still_missing):
+            with self.assertRaises(subprocess.CalledProcessError):
                 public.upload_asset(asset)
         with self.assertRaisesRegex(OSError, "read denied"):
             with patch.object(Path, "read_bytes", side_effect=OSError("read denied")):

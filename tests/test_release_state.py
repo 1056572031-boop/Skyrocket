@@ -198,6 +198,32 @@ class ReleaseStateCase(SFCase):
         return release.make_candidate(self.root, self.state, self.version, self.app, self.dmg,
                                       self.archive, self.ota)
 
+    def test_same_prepared_package_accepts_unchanged_bytes_and_rejects_a_changed_dmg(self):
+        self.candidate()
+        same = release.same_prepared_package(self.root, self.state)
+        self.assertTrue(same["unchanged"])
+        self.assertEqual(release.main(["same-package", "--root", str(self.root), "--state", str(self.state)]), 0)
+        self.dmg.write_bytes(self.dmg.read_bytes() + b"x")
+        with self.assertRaises(ValueError):
+            release.same_prepared_package(self.root, self.state)
+
+    def test_same_prepared_package_rejects_an_unfrozen_state_missing_docs_and_changed_docs(self):
+        with self.assertRaisesRegex(ValueError, "还没有冻结候选"):
+            release.same_prepared_package(self.root, self.state)
+        self.candidate()
+        path = self.state
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        no_docs = json.loads(json.dumps(saved))
+        no_docs["source"]["docs"] = {}
+        path.write_text(json.dumps(no_docs), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "没有文档指纹"):
+            release.same_prepared_package(self.root, self.state)
+        path.write_text(json.dumps(saved), encoding="utf-8")
+        readme = self.root / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "文档已变化"):
+            release.same_prepared_package(self.root, self.state)
+
     def record(self, complete=False):
         path = self.root / ("build/complete.json" if complete else "build/quality.json")
         state = release.validate(self.root, self.state)
@@ -578,6 +604,15 @@ class ReleaseStateCase(SFCase):
 
         self.assertEqual(state["stage"], "source_open")
         self.assertEqual(release.validate(alias_root, alias_state)["anchor_id"], state["anchor_id"])
+
+    def test_relative_state_path_is_bound_to_release_root_before_opening(self):
+        previous = os.getcwd()
+        os.chdir(self.root.parent)
+        self.addCleanup(lambda: os.chdir(previous))
+        with self.assertRaises(ValueError) as caught:
+            release._cas_transition(self.root, Path("build/state.json"), "source_open", 0, "complete")  # discipline-ok(R5): 相对路径必须在打开锁之前按发布树补全
+        self.assertIn("不允许跳跃", str(caught.exception))
+        self.assertEqual(release.validate(self.root, self.state)["generation"], 0)
 
     def test_relative_anchor_path_resolves_from_state_directory_not_cwd(self):
         import os
